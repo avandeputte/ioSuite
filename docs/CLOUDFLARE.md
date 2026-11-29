@@ -26,7 +26,7 @@ The two zone permissions are for the custom domain: Wrangler adds the `iosuite` 
 
 ## 2. The repository secrets
 
-In GitHub: **avandeputte/ioSuite › Settings › Secrets and variables › Actions › New repository secret**:
+In GitHub: **avandeputte/iosuite › Settings › Secrets and variables › Actions › New repository secret**:
 
 | Secret | Value |
 | --- | --- |
@@ -36,8 +36,8 @@ In GitHub: **avandeputte/ioSuite › Settings › Secrets and variables › Acti
 Or with the GitHub CLI:
 
 ```bash
-gh secret set CLOUDFLARE_API_TOKEN --repo avandeputte/ioSuite
-gh secret set CLOUDFLARE_ACCOUNT_ID --repo avandeputte/ioSuite
+gh secret set CLOUDFLARE_API_TOKEN --repo avandeputte/iosuite
+gh secret set CLOUDFLARE_ACCOUNT_ID --repo avandeputte/iosuite
 ```
 
 Until both are set, the workflow still builds and checks every push but skips the deploy step.
@@ -65,8 +65,7 @@ not exist.
 
 - **`Authentication error [code: 10000]`**: the token lacks Workers Scripts › Edit on the account of
   `CLOUDFLARE_ACCOUNT_ID`.
-- **The deploy fails on the custom domain**: the token lacks the zone permissions on `iothing.net`, or an older DNS
-  record for `iosuite.iothing.net` (such as a CNAME to a Pages project) is in the way; delete that record and deploy
-  again.
+- **The deploy fails on the custom domain**: the token lacks the zone permissions on `iothing.net`, or another DNS
+  record for `iosuite.iothing.net` is in the way; delete that record and deploy again.
 - **`/docs/` is missing**: the deploy ran without a build; `wrangler deploy` uploads whatever is in `site/`, so run
   `sh build.sh` first.

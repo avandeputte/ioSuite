@@ -279,7 +279,7 @@ The package `iohealth/` of the repository:
 
 | path | what |
 |---|---|
-| `*.py` | the FastAPI service: the upload API (`/v1`), the web app's API (`/api`), the database and its migrations; accounts through the suite's [iosuite_shared](../iosuite_shared/) |
+| `*.py` | the FastAPI service: the upload API (`/v1`), the web app's API (`/api`), the database and its tables; accounts through the suite's [iosuite_shared](../iosuite_shared/) |
 | `static/` | the web app (one page, `app.js`, `app.css`, the chart and map libraries, icons) |
 | `tests/` | the tests, on a real MariaDB |
 

@@ -454,14 +454,14 @@
       "label": "Model behind search",
       "type": "text",
       "default": "clip",
-      "hint": "clip, siglip2 or jinaclip; Settings › Search picks one of the models installed here.",
+      "hint": "clip, siglip2 or jinaclip; Settings › AI picks one of the models installed here.",
       "byApp": true
     },
     {
       "name": "FACE_DETECTOR",
       "label": "Model that finds faces",
       "type": "text",
-      "hint": "Empty: the first one installed. Settings › People picks one.",
+      "hint": "Empty: the first one installed. Settings › AI picks one.",
       "byApp": true
     },
     {

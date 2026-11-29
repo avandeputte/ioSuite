@@ -67,9 +67,9 @@ address for devices:
 
 | App | Paths for devices |
 | --- | --- |
-| ioCalendar | `/dav`, `/.well-known/`, `/ics/` |
-| ioTask | `/dav`, `/.well-known/` |
-| ioContact | `/dav`, `/.well-known/`, `/cal/` |
+| ioCalendar | `/dav` |
+| ioTask | `/dav` |
+| ioContact | `/dav`, `/cal/` |
 | ioHealth | `/v1/` |
 | ioStart | `/dav/` (bookmark sync) |
 | every app | `/mcp` to the MCP port |
@@ -78,6 +78,9 @@ address for devices:
 iosuite set iocalendar SYNC_URL https://calendar.example.com
 iosuite set iocalendar MCP_URL  https://calendar.example.com
 ```
+
+The subscription links (`/ics/`) and the `/.well-known/` lookups stay with the pages: the device port does not
+serve them.
 
 Store an app's `SYNC_URL` or `MCP_URL` at its own name **only when the proxy sends those paths to those ports**: a
 device path that arrives with the pages is sent on to the address stored for devices, and that would be the same
@@ -110,7 +113,7 @@ A name per app, its device paths included:
 
 ```caddy
 calendar.example.com {
-    @devices path /dav /dav/* /.well-known/* /ics/*
+    @devices path /dav /dav/*
     reverse_proxy @devices 192.168.1.10:8443
     reverse_proxy /mcp* 192.168.1.10:8444
     reverse_proxy 192.168.1.10:80

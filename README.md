@@ -4,8 +4,7 @@
 
 This repository is ioSuite as **one program**. The thirteen apps are packages of it; a copy of the program runs the
 ones it is told to, and several copies against the same Shared ioSuite database are one suite (ioPix on a server of
-its own, the rest on another, say). It follows [avandeputte/iosuite-old](https://github.com/avandeputte/iosuite-old), where
-every app was a program and a service of its own.
+its own, the rest on another, say).
 
 ## Install
 

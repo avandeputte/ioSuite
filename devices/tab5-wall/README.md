@@ -97,7 +97,7 @@ never updates itself; `WALL_VERSION=1.2 idf.py build` gives it a version.
 | `main/fonts/` | Inter (SIL Open Font License, `OFL.txt`) |
 | `tools/sim/` | the screens on a PC: what each touch costs to draw, and pictures of every screen |
 
-The server side is in the start page: `iostart/app/wall.py`.
+The server side is in the start page: `iostart/wall.py`.
 
 ## What keeps it quick
 
@@ -107,14 +107,14 @@ draws, for every area that changed, the topmost thing that covers the area and a
 that, and is worth keeping when a screen is added or changed:
 
 - **A panel is part of the screen it opens over** (`kit_panel`), not of LVGL's top layer: nothing on the top layer
-  ever counts as covering, so a panel there had the photo and the whole wall drawn again under it at every frame of
-  a scroll. What scrolls in a panel is a plain rectangle in the card's colour: round corners cover nothing.
+  ever counts as covering, so a panel there would have the photo and the whole wall drawn again under it at every
+  frame of a scroll. What scrolls in a panel is a plain rectangle in the card's colour: round corners cover nothing.
 - **A panel's rows are drawn once and kept as a picture** (`kit_panel` in `ui.c`), as wide and as tall as all of
   them. A frame of a scroll is then a copy of the part in view and the drawing of the strip that comes into view, not
   every text, slider and button a few pixels further up. A row that changes (a switch, a text, the cursor) is drawn
   again where it is: LVGL says which area is no longer right. Only the rows in view are kept right, and a picture
-  there is no memory for is done without (the log says so). `kit_panel_keep(false)` draws every row each time, as
-  before, to compare.
+  there is no memory for is done without (the log says so). `kit_panel_keep(false)` draws every row each time, to
+  compare.
 - **One layer behind the wall's text.** A photo's shades (darker where the text is, as dark as the photo is bright)
   are worked into its pixels once, when it is decoded (`wall_shade_photo`), on the photos' task. The sky and its two
   see-through shades are drawn only while no photo fills the screen.
@@ -129,7 +129,7 @@ that, and is worth keeping when a screen is added or changed:
   the photos have theirs.
 - **See-through drawing has loops of its own** (`main/wall_blend.h`, which LVGL's blending code includes: LVGL's
   hook for assembly). LVGL mixes two colours in a function it calls for every pixel: black at 3/4 over a photo, as
-  under a view, took about 130 ms a screen on the board. The loops here draw the same to the bit: a view's and a
+  under a view, takes about 130 ms a screen on the board that way. The loops here draw the same to the bit: a view's and a
   panel's darkening, a photo fading in, every letter and every round corner.
 - **A turned screen's frames are turned beside the drawing of the next** (`main/send.c`). The P4's pixel processor
   turns what was drawn before the panel shows it: by a quarter on the Tab5, whose panel stands on its side, and by
@@ -138,15 +138,14 @@ that, and is worth keeping when a screen is added or changed:
   each frame straight into the panel's frame while LVGL draws the next into its other buffer: a scroll comes as
   fast as the slower of the two, not as their sum. A quarter turn is the pixel processor's; half a turn is the same
   pixels in the opposite order, which a loop on the second core writes. The first frames of each turn are
-  compared with what was drawn, and the port's way is gone back to if they differ. The 7B's panel was also tried for
-  the half turn (its driver chip, an EK79007, has a command to scan the other way round): the glass on this board
-  ignores it.
+  compared with what was drawn, and the port's way is gone back to if they differ. The 7B's driver chip, an EK79007,
+  has a command to scan the other way round, but the glass on this board ignores it, so the half turn stays a loop.
 - **Each object keeps which style properties it has set** (`CONFIG_LV_OBJ_STYLE_CACHE`): LVGL asks for dozens of
-  them for every object it lays out and draws, and goes through the object's styles for each. On the board that was
-  a fifth of a swipe to a view.
+  them for every object it lays out and draws, and goes through the object's styles for each. Without the cache that is
+  a fifth of a swipe to a view on the board.
 - **Nothing is drawn under a panel's card that the card hides** (`on_cull` in `main/ui.c`). LVGL draws an area that
   changed from the topmost thing that covers all of it; the whole screen, as when a panel opens or the next photo
-  comes behind it, is covered by nothing, and the photo, the wall and the panel's shade were drawn under the card
+  comes behind it, is covered by nothing, so the photo, the wall and the panel's shade would be drawn under the card
   too. Such an area is cut into the part within the card and the strips around it before the frame is drawn.
 - **A weather icon is made once at the size it is shown at** (`kit_icon`): the 7B shows the icons at four fifths of
   the size they are drawn at, both boards show the hours' at half, and LVGL resized each at every redraw of it.
@@ -154,7 +153,7 @@ that, and is worth keeping when a screen is added or changed:
   they were laid out, and only drawn.
 - **A touch is on the screen.** The touch driver counts a mirrored edge as one pixel past the last, LVGL writes a
   warning to the log for every reading of such a point and goes on reading it after the finger is gone: measured on
-  the board, writing those lines was three quarters of what the screen's task did until the next touch elsewhere.
+  the board, writing those lines is three quarters of what the screen's task does until the next touch elsewhere.
   `touch_read` in `main/ui.c` brings what the panel reports onto the screen first.
 
 `tools/sim/run.sh` builds LVGL and the firmware's screens for a PC, goes through the wall, the panels and the views
@@ -187,8 +186,8 @@ the one before it ended: they go further the longer a frame takes.
 Between the scenes the board itself is probed (`The board with Settings open: …`): on the screen's task, a sum that
 needs no memory, bytes read from all over the PSRAM, a megabyte of it filled and the open panel's rows drawn into
 their picture, three times each, with the memory left inside. After each scene and each probe a `bench: beside it`
-line names the tasks each processor ran meanwhile, from the same timer. The same pixels were drawn several times
-slower in some runs than in others, and these tell the reasons apart: a slower sum is the processor taken away, a
+line names the tasks each processor ran meanwhile, from the same timer. When the same pixels are drawn several times
+slower in one run than in another, these tell the reasons apart: a slower sum is the processor taken away, a
 slower read the memory, and the tasks at work beside it are named. Twice the probe is made with something set going
 on the other processor on purpose (memory copied, then a sum), and once the rows are drawn over and over while the
 wall fetches its next photo. While it measures, the feed, the photos and the look for a newer version wait: what is
@@ -196,9 +195,9 @@ fetched beside a scene is the measuring's own to ask for.
 
 A `Memory …` line says what malloc has left of each kind of memory inside (the P4's own RAM, the LP RAM, TCM, and
 the pool kept for drivers, which "free inside" adds up as one), how long each kind takes to fill, and where a small
-block comes from at that moment; each scene's line says where the masks it drew through were kept. This is how
-the LP RAM was found out: ESP-IDF adds it to the heap, the P4's own RAM is used up once a panel is open, and a
-byte of the LP RAM takes 130 ns to write where one inside takes 2. With half of LVGL's masks in it a frame of rows
-took 75 ms and not 31, and which run was slow depended on what was being fetched beside. `sdkconfig.defaults`
+block comes from at that moment; each scene's line says where the masks it drew through were kept. It shows why
+the LP RAM is kept out of the heap: ESP-IDF adds it to the heap, the P4's own RAM is used up once a panel is open, and
+a byte of the LP RAM takes 130 ns to write where one inside takes 2. With half of LVGL's masks in it a frame of rows
+takes 75 ms and not 31, and which run is slow depends on what is being fetched beside. `sdkconfig.defaults`
 keeps it out of the heap (`CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n`): malloc goes on to the PSRAM, which
 costs nothing that could be measured.

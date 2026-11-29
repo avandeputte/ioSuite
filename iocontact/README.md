@@ -8,7 +8,7 @@ A self-hosted contact manager: a web app for the whole family, and the standard 
 
 - **Contacts** with names (prefix, first, middle, last, suffix, nickname, maiden name, phonetic names), any number of phone numbers, emails and addresses (with labels and a preferred one), birthday (with or without the year), anniversaries and other dates, company, department, job title, social profiles (LinkedIn, Facebook, Instagram, X, Threads, Bluesky, Mastodon, TikTok, YouTube, GitHub, WhatsApp, Telegram, Signal and more), websites, labels, notes and a photo.
 - **Relations** between contacts: parents, children, siblings, spouses and partners, grandparents, aunts and uncles, cousins, in-laws, step-family, godparents, friends, colleagues, managers… The other side is kept automatically (make Tim Mary's son and Mary becomes Tim's mother), labels follow the other person's gender (Brother, Sister, Sibling), and a **family tree** page lays the family out by generation. A relation can also name someone who is not a contact.
-- **The family and private books**: everyone shares the Family address book; each member also has a private Personal one and can make more private ones; editors also make shared ones. Roles as in the rest of the suite: viewers only read the shared books, members (the default) also keep their own private books, editors change shared contacts, admins also manage users and settings.
+- **The family and private books**: everyone shares the Family address book; each member also has a private Personal one and can make more private ones; editors also make shared ones. Roles as in the rest of the suite: viewers only read the shared books, members (the default) also keep their own private books, editors change shared contacts, admins also manage the app's settings (people, roles and updates are the suite admins').
 - **Sign-in as in iopix**: the sign-in screen is a pick list of the accounts (each with the face of the contact it is linked to as *me*). Sign-in, passwords, sessions, app passwords and the users admin are iosuite_shared's routes (`/api/auth/*`, `/api/suite-admin/*`), the same in every app; repeated wrong passwords are slowed down per visitor and name, at the web sign-in, over HTTP Basic / Bearer and at the LDAP bind. An account whose password an admin removed (Settings › People › People › No password) signs in with one click, but only at home: from outside those accounts are not offered and their sessions do not work. *Other* types a user name.
 - **Birthdays**: the upcoming birthdays and anniversaries, with ages, and a **family birthday calendar** to subscribe to.
 - **ioPix**: link a contact to a person named in ioPix. The face from ioPix is the contact's photo, and the only one: ioContact stores no photos of its own, and serves the ioPix face to the web app, phones (CardDAV), vCard exports and the LDAP directory (`jpegPhoto`). A photo in an imported or synced vCard is not kept. The contact links to that person's photos, and *Link by name* links every contact whose name matches exactly one ioPix person. The ioPix people page lists everyone in ioPix and makes a contact from any of them.
@@ -80,7 +80,7 @@ machine's file and the three ports are in the guide's [Configuration](../docs/do
 
 ### ioPix
 
-Nothing to set up: ioContact finds ioPix in the suite's list of apps (the Shared ioSuite database) and reads from it from the server as its own service account (`iocontact-app`) with a read-only app password, both made by itself on first use and listed on the start page's Settings › People, where a suite admin can revoke them (a new one is made the next time). Behind Cloudflare Access, the suite's Cloudflare Access service token (Settings › Keys) goes along. The people list comes from ioPix's People (the named people with photos) and the faces from ioPix's face crops.
+Nothing to set up: ioContact finds ioPix in the suite's list of apps (the Shared ioSuite database) and reads from it from the server as its own service account with a read-only app password, both made by itself on first use and kept by the suite (they are not listed among people). Behind Cloudflare Access, the suite's Cloudflare Access service token (Settings › Keys) goes along. The people list comes from ioPix's People (the named people with photos) and the faces from ioPix's face crops.
 
 ## Updates
 
@@ -92,8 +92,7 @@ The suite runs one version, so **Settings › Servers › Updates** shows it wit
 each line marked with its app: suite admins read it under **Settings › Servers › Logs**.
 
 Everything about the app is under one Settings page (the sidebar and the avatar menu; a change is saved the moment it
-is made): your own tabs (account, display, apps and devices, address books), then for admins server, and for suite admins
-security and global settings. Tidying the contacts is **Clean up** in the sidebar (below).
+is made): your own tabs (Account, Display, Apps and devices, Address books), then **This app** for the app's admins, and for suite admins **People**, **Apps**, **Servers** and **Keys**. Tidying the contacts is **Clean up** in the sidebar (below).
 
 ## Reverse proxy and HTTPS
 

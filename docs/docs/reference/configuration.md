@@ -81,15 +81,15 @@ helper process beside the copy:
 - it starts when there is work and ends after a minute and a half without, so a model it loaded (ioNote's text
   reader, a few hundred MB) does not stay in memory;
 - each copy has its own, on its own machine: an app never asks another server's helper, so running some apps on one
-  server and others on another works as before.
+  server and others on another works.
 
 It reads the same machine's file and settings as the copy, and its log lines go to the copy's log. `HELPER=off` runs
-the work inside the copy, as before.
+the work inside the copy.
 
 ioPix's AI jobs take the same helper's other lane: one process that stays between jobs, so a model loaded for one
 job serves the next, with ioPix's own memory numbers (`JOBS_MEMORY_MB`, `MEMORY_RESERVE_MB`) instead of
 `HELPER_MEMORY_MB`, and no time limit. It ends when ioPix's queue runs dry, which gives the models' memory back.
-`JOBS_PROCESS=0` runs those jobs inside the copy. ioPix makes its thumbnails itself, as before.
+`JOBS_PROCESS=0` runs those jobs inside the copy. ioPix makes its thumbnails itself, in the copy.
 
 ## The three ports
 
@@ -170,7 +170,7 @@ iosuite apps                                  # the suite's apps: which this mac
 iosuite settings [APP]                        # every setting with the value stored now
 iosuite set suite PUBLIC_URL https://home.example.com
 iosuite set iopix PHOTOS_ROOT /srv/photos     # an empty value puts the default back
-iosuite install                               # add or remove apps on this machine (see Getting started)
+iosuite install                               # add or remove apps on this machine
 iosuite list                                  # every account and its roles
 iosuite admin NAME                            # make NAME an admin
 iosuite password NAME                         # set an account's password

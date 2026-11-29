@@ -39,8 +39,8 @@ and sign-in (Cloudflare Access too), the same installer, updater, Docker image a
   or in one of its attached files, through MariaDB's full-text index.
 - **Text in pictures**: read on the device where the picture was taken (Apple's Vision framework, on the Mac and
   iPhone), and sent along; for pictures added in the web app the server reads it itself with RapidOCR.
-- **Settings**: Account (with your app passwords) and Display for everyone signed in (the same panels as every io app), Server for admins; a change is saved the moment it is made.
-- **Settings › People** (suite admins): the whole suite's people and their role in every app, app passwords, keys and tokens, the apps (default role, sign-in required) and sign-in at the proxy; the same panel as on the start page and in every io app (iosuite_shared's `/api/suite-admin/ui.js`).
+- **Settings**: Account (with your app passwords) and Display for everyone signed in (the same panels as every io app), This app for its admins; a change is saved the moment it is made.
+- **Settings › People, Apps, Servers and Keys** (suite admins): the whole suite's people and their role in every app, app passwords, sign-in at the proxy, the apps (default role, sign-in required) and their settings, updates, the log, the keys and tokens; the same panel as on the start page and in every io app (iosuite_shared's `/api/suite-admin/ui.js`).
 - **Offline**: the apps keep a full copy and send their changes when the server can be reached; the API settles
   conflicts per note by the time of the edit (below).
 - **The clipboard Inbox stays on each device.** Only notes you save go to the server.
@@ -265,7 +265,8 @@ images.py        pictures as BLOBs with a thumbnail
 attachments.py   files attached to notes (PDFs and the like), with the text read from them
 ocr.py           RapidOCR for pictures added in the web app
 backup.py        export and import
-auth.py          accounts, sessions and roles, the updater (iosuite_shared; proxy sign-in: iosuite_shared.proxyauth through auth.proxy)
+suiteitems.py    its answers to the suite's standard endpoints: notes found, one note, its picture
+persondata.py    what a person keeps here, counted or removed when their account is deleted
 routes/          the HTTP API
 mcp/             the MCP server: read, write and operator tools
 static/            the web app (index.html, app.css, js/*.js modules, service worker, icons)

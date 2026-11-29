@@ -33,7 +33,7 @@ An app can have a name of its own as well (`calendar.example.com`): add it as a 
 service as `home.example.com` and store it as the app's own `PUBLIC_URL`, with `COOKIE_DOMAIN` for one sign-in across
 the names; see [A name per app](reverse-proxy.md#a-name-per-app). For that name to serve the app's devices too, add
 the hostname a second time **above** the first with a path, pointing at the device port: `calendar.example.com`,
-path `^/(dav|\.well-known|ics)(/|$)`, service `http://192.168.1.10:8443`.
+path `^/dav(/|$)`, service `http://192.168.1.10:8443`.
 
 ## Access: one application for the pages
 
@@ -58,18 +58,20 @@ suite's own sign-in, which reads no browser cookie and no proxy header on those 
 
 | At the name for devices | Used by | Protected by |
 | --- | --- | --- |
-| `/calendar/dav/`, `/tasks/dav/`, `/contacts/dav/`, `/.well-known/…` | CalDAV and CardDAV clients, the Apple profile | user name and app password |
-| `/calendar/ics/…`, `/contacts/cal/…` | subscription links, free/busy, the birthdays feed | the private token in the link |
+| `/calendar/dav/`, `/tasks/dav/`, `/contacts/dav/` | CalDAV and CardDAV clients, the Apple profile | user name and app password |
+| `/contacts/cal/…` | the birthdays calendar a contacts profile adds | the profile's app password |
 | `/dav/…` | bookmark sync: the browser extension, the iPhone app | an app password |
 | `/health/v1/…` | the ioHealthSync iPhone app | user name and password |
-| `/pix/api/…`, `/notes/api/…` | the ioPix and ioNote apps: the calls they make, and no other part of the API | an app password |
-| `/api/auth/device`, `/pix/api/auth/device`, `/notes/…`, `/health/…` | a native app or the browser extension signing its person in: it gets an app password of its own and keeps that | user name and password, and the code of two-step sign-in; repeated wrong ones are slowed down |
+| `/pix/api/…`, `/notes/api/…`, `/recipes/api/…`, `/money/api/…`, `/api/news…` | the ioPix, ioNote, ioRecipe, ioMoney and ioStart apps: the calls they make, and no other part of the API | an app password |
+| `/api/auth/device`, `/pix/api/auth/device`, `/notes/…`, `/recipes/…`, `/money/…`, `/health/…` | a native app or the browser extension signing its person in: it gets an app password of its own and keeps that | user name and password, and the code of two-step sign-in; repeated wrong ones are slowed down |
 | `/pix/thumb/…`, `/pix/preview/…`, `/pix/face/…`, `/pix/video/…` | ioPix's pictures and videos, for an app that shows them | an app password |
 
 That table is everything the name for devices answers. Pages, the scripts the pages load, the reference of the API,
 the suite's settings, e-ink screens and the wall display, and the apps without a native app are not served there, so
 it is the one name that needs to be reachable from the internet for phones; `home.example.com` can stay behind Access,
-or at home only.
+or at home only. Subscription links (`/calendar/ics/…`, `/contacts/cal/…` with the secret in the link) and the
+`/.well-known/` lookups are served at the pages' names only: for Google Calendar or Outlook to read a subscription
+link, give it a Bypass at `home.example.com` (`/calendar/ics/*`, `/contacts/cal/*`).
 
 | At the name for MCP | Used by | Protected by |
 | --- | --- | --- |

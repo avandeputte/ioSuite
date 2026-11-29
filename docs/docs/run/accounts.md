@@ -86,7 +86,6 @@ or tool, made under Settings › Account › App passwords, revocable on its own
 | --- | --- |
 | everything | what the account may do: the REST API, MCP, sync |
 | sync only | the app's sync protocols (CalDAV, CardDAV, LDAP) and nothing else |
-| read only | GET requests, outside MCP and sync |
 
 An app password belongs to the app it was made in; one made in ioStart for everything also signs in at every app's
 MCP address. An app password is taken at the suite's addresses for devices and for MCP, and for an app's `/api/` at
@@ -97,7 +96,7 @@ the pages' address as well; from outside your network it never signs in or chang
 
 Sessions are random tokens in an HttpOnly cookie, valid for 30 days and renewed while in use; each records where it
 began and was last seen. Passwords are hashed with Argon2id, and wrong passwords cost a growing wait. Sign out ends this
-browser's session; an admin can end any session under Security › People.
+browser's session; a suite admin can end any of someone's sessions by opening them under Settings › People › People.
 
 ## Who added and changed what
 

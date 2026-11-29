@@ -17,7 +17,7 @@ A self-hosted recipe book: a web app for the whole family to keep recipes with t
 - **Cooking from it**: the amounts follow the servings you want (half, double, ten times: `1 1/2 cups` becomes `3 cups`, `2-3 tbsp` becomes `4-6 tbsp`), the ingredients have boxes to tick off as they go in, a step is struck out with a click, and **Print** gives the recipe alone on paper, with the amounts as they are shown.
 - **The shopping list**, when [ioTask](../iotask/) is part of the suite: a recipe's ingredients (for the servings shown, without the ones ticked off) become tasks in one of your lists there. Nothing to set up; ioTask is asked as you.
 - **Family and private recipes**: a family recipe is seen by everyone; a private one only by its owner. A recipe can be moved from one to the other.
-- **Roles as in the other io apps**: viewers only read the family's recipes, members (the default) also keep private recipes of their own, editors change the family's recipes too, admins also manage users and settings. The same accounts, passwords and app passwords as the other io apps; one sign-in for all of them with a shared cookie domain.
+- **Roles as in the other io apps**: viewers only read the family's recipes, members (the default) also keep private recipes of their own, editors change the family's recipes too, admins also manage the app's settings (people, roles and updates are the suite admins'). The same accounts, passwords and app passwords as the other io apps; one sign-in for all of them with a shared cookie domain.
 - **Settings › People, Apps, Servers and Keys** (suite admins): the whole suite's people and their role in every app, app passwords and sign-in at the proxy; the apps, keys and tokens; the same panel as on the start page and in every io app (iosuite_shared's `/api/suite-admin/ui.js`).
 - Light and dark, phone-sized screens, installable as an app.
 
@@ -128,7 +128,7 @@ The suite is one program with one version, so every app is updated together: **S
 The suite runs one version, so **Settings › Servers › Updates** shows it with a line and a **Restart** button for each server the suite runs on. The log is one for the whole copy of the program,
 each line marked with its app: suite admins read it under **Settings › Servers › Logs**.
 
-Everything is under one Settings page (the sidebar and the avatar menu); a change is saved the moment it is made: your own tabs (account, display), then for admins server, and for suite admins security and global settings. Import from the web is a page of its own in the sidebar.
+Everything is under one Settings page (the sidebar and the avatar menu); a change is saved the moment it is made: your own tabs (Account, Display), then **This app** for the app's admins, and for suite admins **People**, **Apps**, **Servers** and **Keys**. Import from the web is a page of its own in the sidebar.
 
 ## Reverse proxy and HTTPS
 
@@ -229,8 +229,9 @@ portable.py        recipes as files: the export, and imports of it and of Mealie
 shopping.py        the ingredients as tasks in ioTask, asked as the person signed in
 images.py          a photo: checked, turned upright, kept as two JPEGs
 mcp/               the MCP server: base (the server, finding a recipe; who is asking comes from iosuite_shared.mcp), recipes and admin tools
-access.py          who may call a route (the markers come from iosuite_shared)
-users.py           accounts and app passwords (the suite's, through iosuite_shared)
+commands.py        its own commands from a shell (`iosuite iorecipe import URL`)
+suiteitems.py      its answers to the suite's standard endpoints: recipes found, one recipe, its picture
+persondata.py      what a person keeps here, counted or removed when their account is deleted
 static/            the web app (index.html, app.js, app.css, icons)
 ```
 
