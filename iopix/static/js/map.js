@@ -27,11 +27,15 @@ export function loadLeaflet(cluster) {
 
 
 export async function loadMaps() { if (S.mapsLoaded) return S.MAPS; try { S.MAPS = await api('api/maps'); if (S.MAPS.error) toast(S.MAPS.error, null, null, TOAST_LONG); } catch { /* keep OSM */ } S.mapsLoaded = true; return S.MAPS; }
-export const tiles = () => window.L.tileLayer(S.MAPS.url, { maxZoom: S.MAPS.maxZoom, attribution: S.MAPS.attribution });
+// The page's Referrer-Policy (same-origin) would send tile requests without a Referer: OpenStreetMap's tile usage
+// policy refuses those, and a Google key restricted by HTTP referrer does too, so the map stays grey. Send the
+// tile server only the site's origin.
+const layer = (t) => window.L.tileLayer(t.url, { maxZoom: t.maxZoom, attribution: t.attribution, referrerPolicy: 'strict-origin-when-cross-origin' });
+export const tiles = () => layer(S.MAPS);
 /** Map and Satellite base layers with a switcher; the choice is remembered. Returns the layer shown. */
 export function baseLayers(map, position = 'topright') {
   const L = window.L, road = tiles();
-  const sat = S.MAPS.satellite ? L.tileLayer(S.MAPS.satellite.url, { maxZoom: S.MAPS.satellite.maxZoom, attribution: S.MAPS.satellite.attribution }) : null;
+  const sat = S.MAPS.satellite ? layer(S.MAPS.satellite) : null;
   const first = sat && store.get(PREF.mapLayer, 'map') === 'satellite' ? sat : road;
   first.addTo(map);
   if (sat) {
