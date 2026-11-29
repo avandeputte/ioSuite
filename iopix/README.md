@@ -2,6 +2,8 @@
 
 *A web companion for your digiKam library.*
 
+<a href="https://apple.co/3XBqfTQ"><img src="static/icons/app-store-badge.svg" alt="Download ioPix on the App Store" height="40"></a>
+
 A web front end for a digiKam library, for browsing, searching and managing photos from any browser: FastAPI + a single-page vanilla JS app. It reads digiKam's database and your photos, keeps everything it builds in its own `data/` folder, and writes to the library only for the editing features you turn on.
 
 You don't need digiKam to use it: point it at a folder of photos and it keeps the library itself (see [Working without digiKam](#working-without-digikam)).

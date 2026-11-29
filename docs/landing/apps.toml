@@ -11,6 +11,7 @@
 #   alone                       what it needs to run on its own
 #   together                    what it does with each other app (app = the other app's key)
 #   links                       more links for the top of the page (optional)
+#   appstore                    the App Store link of its iPhone app, shown as Apple's badge at the top of the page (optional)
 #
 # Keep it true to the app: the guide's page (docs/apps/<key>.md) is the reference for what each app does.
 
@@ -90,6 +91,7 @@ hero = "iopix-explore.jpg"
 hero_alt = "ioPix Explore: library totals, photos from this day in past years and a shuffle of older ones"
 alone = "ioPix needs the photos (a folder, read-only unless you turn on editing), a MariaDB or MySQL database for what it builds, and the Shared ioSuite database for its accounts. digiKam is optional."
 links = [["iopix.net", "https://iopix.net"]]
+appstore = "https://apple.co/3XBqfTQ"
 
 [[iopix.highlights]]
 title = "This day, and every day since"
@@ -123,7 +125,7 @@ title = "With digiKam, or without"
 text = "A web companion for a digiKam library, or point it at a folder of photos and it keeps the library itself."
 [[iopix.features]]
 title = "Native apps"
-text = "The web app in a native shell on iPhone, iPad, Mac and Apple TV, Send to ioPix from the share sheet, and a menu bar uploader on the Mac."
+text = "Apps for iPhone, iPad, Mac and Apple TV (the iPhone and iPad app is on the App Store), Send to ioPix from the share sheet, and a menu bar uploader on the Mac."
 [[iopix.features]]
 title = "For AI assistants"
 text = "An MCP server: ask an assistant for the photos of a place, a person or a day."

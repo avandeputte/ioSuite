@@ -47,6 +47,10 @@ Cloudflare, AI assistants (MCP), updates, configuration, and a page for each app
 | [`iosuite_shared/`](iosuite_shared/) | | what every app uses: accounts, sign-in, roles, settings, the host, the `iosuite` command | |
 | [`iosuite_demo/`](iosuite_demo/) | | the demo data (a made-up family of four) | |
 
+ioPix has an app for iPhone and iPad:
+
+<a href="https://apple.co/3XBqfTQ"><img src="iopix/static/icons/app-store-badge.svg" alt="Download ioPix on the App Store" height="40"></a>
+
 ## One program, the apps it is told to
 
 ```sh

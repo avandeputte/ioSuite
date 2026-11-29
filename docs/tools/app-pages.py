@@ -71,6 +71,9 @@ def page(key, a, apps, order):
     title = f"{name} — {a['tag']} · ioThing suite"
     desc = html.unescape(a["lede"].replace("<strong>", "").replace("</strong>", ""))
     links = "".join(f'<a class="btn btn-ghost" href="{e(u)}" rel="noopener">{e(t)}</a>' for t, u in a.get("links", []))
+    # Apple's badge as Apple draws it (landing/img/app-store-badge.svg), 40 px high, with a quarter of its height clear around it
+    appstore = (f'<a class="appstore" href="{e(a["appstore"])}" rel="noopener"><img src="/img/app-store-badge.svg" '
+                f'alt="Download {e(name)} on the App Store" width="120" height="40"></a>' if a.get("appstore") else "")
     phone = ""
     if a.get("phone"):
         phone = (f'<button class="phone" data-full="/img/{e(a["phone"])}" data-cap="{e(a["phone_alt"])}">'
@@ -140,6 +143,7 @@ def page(key, a, apps, order):
           <a class="btn btn-primary" href="#install"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v8.6L4.7 6.3 3.3 7.7 8 12.4l4.7-4.7-1.4-1.4L8 9.6V1H8zM2 13h12v2H2v-2z"/></svg>Install {e(name)}</a>
           <a class="btn btn-ghost" href="{docs}">The guide</a>
           {links}
+          {appstore}
         </div>
       </div>
       <div class="stage">

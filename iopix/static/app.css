@@ -516,6 +516,8 @@ body.managing .tacts { display: inline-flex; }
 .srow { display: flex; gap: 16px; align-items: center; justify-content: space-between; max-width: 820px; padding: 12px 0; border-top: 1px solid var(--line); }
 .srow > div:first-child { flex: 1; min-width: 0; }
 .srow > :not(:first-child) { flex: none; max-width: 60%; }
+.appstore { display: block; flex: none; padding: 10px; line-height: 0; }
+.appstore img { display: block; height: 40px; width: auto; }
 .stable { border-collapse: collapse; font-size: var(--fs-m); margin-top: 8px; }
 .stable td { padding: 4px 24px 4px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .stable td:first-child { color: var(--fg2); }
@@ -918,6 +920,7 @@ button.lnk:hover { text-decoration: underline; }
   .srow { flex-direction: column; align-items: stretch; gap: 8px; }
   .srow > :not(:first-child) { max-width: none; }
   .srow .iprefs { max-width: none; }
+  .srow > .appstore { align-self: flex-start; padding-left: 0; }
   .stable { display: block; overflow-x: auto; }
   .modal-back { padding: 0; align-items: flex-end; }
   .modal { width: 100%; max-width: none; max-height: calc(100dvh - env(safe-area-inset-top) - 24px); overflow-y: auto; border-radius: var(--r-l) var(--r-l) 0 0; padding: 16px 16px calc(14px + env(safe-area-inset-bottom)); }
