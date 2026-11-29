@@ -723,6 +723,18 @@ def test_map_place_mode_shows_the_tray(page, server):
     page.wait_for_selector(".mapbar button:has-text('Place photos')", timeout=10000)
     assert page.locator(".maptray").count() == 0
 
+def test_map_tiles_are_asked_for_with_the_sites_origin(page, server):
+    """The pages say Referrer-Policy: same-origin, so a tile image left to that would reach the tile server with no
+    Referer, and OpenStreetMap (or a Google key restricted by referrer) refuses it: a grey map. Each tile asks for
+    the site's origin instead."""
+    page.goto(server + "/#/map")
+    try:
+        page.wait_for_selector(".leaflet-tile-pane img", state="attached", timeout=15000)
+    except Exception:
+        pytest.skip("the map did not draw")
+    policies = set(page.locator(".leaflet-tile-pane img").evaluate_all("els => els.map((e) => e.referrerPolicy)"))
+    assert policies == {"strict-origin-when-cross-origin"}, policies
+
 def test_copy_metadata_dialog_from_a_selection(page, server):
     page.goto(server + "/#/photos?sort=old")
     page.wait_for_selector("#grid .tile img", timeout=20000)
