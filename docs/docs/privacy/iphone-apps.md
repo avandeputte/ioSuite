@@ -2,7 +2,7 @@
 
 *Last updated 27 November 2026.*
 
-This policy covers the ioSuite apps for iPhone and iPad: **ioStart**, **ioNote** and **ioHealthSync** (ioPix has
+This policy covers the ioSuite apps for iPhone and iPad: **ioStart**, **ioNote**, **ioHealthSync**, **ioRecipe** and **ioMoney** (ioPix has
 [its own](https://iopix.net/privacy/)). Each one is an app for an ioSuite server: a self-hosted program that you, or
 someone in your household, runs on your own computer or server. The apps' author does not run a server for them.
 
@@ -33,6 +33,13 @@ the start page under *Settings › Account*; *Sign out* in the app removes it to
   data and copies it to your own server; it never writes to Health. Health data is used only for that copy: it is
   not used for advertising or marketing, not shared with anyone other than your own server, and not stored
   anywhere in iCloud by the app.
+- **ioRecipe**: the family's recipes, their photos, your favourites and ratings. A photo you take or pick (of a dish,
+  or of a recipe to import) is sent to your server. A copy of what the server said last is kept on the device so the
+  recipes can be read offline.
+- **ioMoney**: the household's accounts, transactions, spending, bills and portfolio, as your server shows them to
+  you, and receipts you add from the camera, the photo library or a file. Nothing of the money is kept on the device:
+  every screen asks the server, and an opened receipt is a temporary file removed at the next start. Face ID or the
+  passcode is asked by iOS; the app never sees your face or passcode.
 
 ## Where it goes
 

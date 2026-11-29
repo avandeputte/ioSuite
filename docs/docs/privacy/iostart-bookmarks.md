@@ -18,7 +18,7 @@ sent to the extension's author or to anyone else. Nothing is sold, shared, or us
 - **Your sign-in for the start page**: the start page's address, your account name, and an app password that the
   start page makes for the extension when you sign in. The app password is for bookmark sync only; you can see and
   remove it on the start page under *Settings › Account*.
-- **What you type to sign in** (from version 1.1): your account name and password on the start page and, when your
+- **What you type to sign in**: your account name and password on the start page and, when your
   account has two-step sign-in, the code from your code app. They are sent once to your start page, which checks
   them and answers with the app password above. The extension does not keep your password or the code.
 
@@ -54,9 +54,6 @@ stops the extension from syncing at once.
 
 If the extension ever handles other data or sends it anywhere else, this page will say so first, with a new date at
 the top.
-
-- **24 November 2026**, version 1.1: you can sign in by typing your name and password in the extension. They go to
-  your start page once and are not kept. Before, the only way was to say yes on the start page, which is still there.
 
 ## Contact
 

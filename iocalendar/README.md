@@ -12,15 +12,15 @@ A self-hosted calendar: a web app for the whole family, and the standard protoco
 - **Views**: month, week, day and agenda, with a small month to jump around, drag and drop to move an event (to another day, or another time in the week and day views), a line at the current time, search across titles, places, people and notes, and keyboard shortcuts (`t` today, `n` new, `d`/`w`/`m`/`a` the views, ←/→ earlier and later, `/` search, `e` change the open event).
 - **ioContact (optional)**: the people on an event come from your contacts (picked as you type, with a link back to each), and a shared, read-only **Birthdays** calendar shows the birthdays and anniversaries kept in ioContact, brought up to date every six hours.
 - **ioTask (optional)**: the tasks that are due show on their day, beside the events, in every view: a round tick in the list's colour, at their time when they have one. Tick one off (or open it again) right on the calendar; a repeating task moves on to its next day. Click the title to open the task in ioTask. Each person sees the lists they see in ioTask, the Family filter applies to tasks too, and **Tasks due** in the sidebar hides them.
-- **Place suggestions**: typing an event's place suggests addresses and places from Google Places, near the start page's weather place, when the suite has a Google key (ioPix's Google server key, else its Google Maps API key, in Settings › People › Keys and tokens; it needs Places API (New) enabled). The key stays on the server: the page asks ioCalendar, ioCalendar asks Google. No key: a plain text field.
-- **Weather**: the forecast on each of the next seven days (the day headers of the month, week and agenda views) at the start page's weather place, and on an event that has a place, the weather there at its time. Nothing to set up: the place comes from ioStart (Settings › Weather), the forecast from Open-Meteo (free, no key), an event's place is looked up once with OpenStreetMap's Nominatim (only the place's text leaves the server). No ioStart place: no weather on the days; events with a place still get theirs.
+- **Place suggestions**: typing an event's place suggests addresses and places from Google Places, near the start page's weather place, when the suite has a Google key (ioPix's Google server key, else its Google Maps API key, in Settings › Keys; it needs Places API (New) enabled). The key stays on the server: the page asks ioCalendar, ioCalendar asks Google. No key: a plain text field.
+- **Weather**: the forecast on each of the next seven days (the day headers of the month, week and agenda views) at the start page's weather place, and on an event that has a place, the weather there at its time. Nothing to set up: the place comes from ioStart (Settings › Home page › Weather), the forecast from Open-Meteo (free, no key), an event's place is looked up once with OpenStreetMap's Nominatim (only the place's text leaves the server). No ioStart place: no weather on the days; events with a place still get theirs.
 - **ioMoney (optional)**: the household's coming bills (Monarch Money's recurring transactions) show on the day they are due, with the payee and the amount, to the people who have a role in ioMoney; nobody else sees them or the sidebar's **Bills due**, which hides them. Click one to see its payments in ioMoney.
 - **ioDocs (optional)**: the day a passport, a driver's license or an insurance policy expires shows on the calendar,
   for the people ioDocs shows that document to; **Documents expiring** in the sidebar hides them.
 - **Public holidays**: shared, read-only **Holidays** calendars with the public holidays of one or more countries and, if you like, a state or province for each (Settings › Holidays and birthdays; it starts with the country of the family's time zone, else the United States). Worked out on the server with the `holidays` package (nothing is fetched), last year to three years ahead, renewed daily; anyone can hide each one in the sidebar.
 - **Outside calendars**: subscribe to a calendar by its web address (`https://`, `http://` or `webcal://`: a school's, a sports club's, the bin collection) from the + beside Shared or Mine. It is kept as a read-only calendar beside the family's own, fetched again on a schedule (hourly to weekly, Settings › Calendars, or Fetch now), with its reminders dropped. The server only fetches hosts on the internet (not itself, the home network or link-local; every redirect checked the same way), at most 16 MB within 20 s; the address is shown only to those who manage the calendar (members their own, editors the shared ones).
 - **Family members on events**: tag an event with the people of the family it is for ("For Emma"). The tags show as coloured initials on the calendar, the sidebar's Family list shows only one person's (or a few people's) events, and the tag is kept as an iCalendar `CATEGORIES` value with the member's name, so phones and calendar apps show it and a category typed there tags the event here too. The REST API, the subscription links (`?member=emma`) and MCP filter by member as well. The family is the suite's one list (Settings › People › Family, suite admins), the same in every app: each member's colour, initials and face (their ioPix person, else their ioContact card) match everywhere. An account that is not a person (an admin or guest) can be taken out there: it is not offered as a tag and gets no private calendar.
-- **Roles as in the other io apps**: viewers only read the shared calendars, members (the default) also keep their own private calendars, editors change shared events, admins also manage users and settings. The same accounts, passwords and app passwords as ioPix, ioNote and ioContact; one sign-in for all of them with a shared cookie domain.
+- **Roles as in the other io apps**: viewers only read the shared calendars, members (the default) also keep their own private calendars, editors change shared events, admins also manage the app's settings (people, roles and updates are the suite admins'). The same accounts, passwords and app passwords as ioPix, ioNote and ioContact; one sign-in for all of them with a shared cookie domain.
 - **Settings › People, Apps, Servers and Keys** (suite admins): the whole suite's people and their role in every app, app passwords and sign-in at the proxy; the apps, keys and tokens; the same panel as on the start page and in every io app (iosuite_shared's `/api/suite-admin/ui.js`).
 - Light and dark, phone-sized screens, installable as an app.
 
@@ -50,7 +50,7 @@ and [one app or all of them](../docs/docs/start/one-or-all.md).
 | | |
 | --- | --- |
 | Address | `/calendar/` at the suite's address (`https://home.example.com/calendar/`), and a name of its own if you give it one |
-| Devices | CalDAV at `/calendar/dav/`, subscription links at `/calendar/ics/…`, at the [address for devices](../docs/docs/reference/configuration.md#the-three-ports) |
+| Devices | CalDAV at `/calendar/dav/`, at the [address for devices](../docs/docs/reference/configuration.md#the-three-ports); subscription links (`/calendar/ics/…`) at the pages' address |
 | MCP | `/calendar/mcp` at the address for MCP ([AI assistants](../docs/docs/run/assistants.md)) |
 | Database | `iocalendar`, beside the Shared ioSuite database (the accounts and every setting), both under the suite's one login; the tables are made on the first start and brought up to date by later versions by themselves |
 
@@ -96,9 +96,8 @@ machine's file and the three ports are in the guide's [Configuration](../docs/do
 ### ioContact
 
 Nothing to set up. ioCalendar finds ioContact in the suite's list of apps (the Shared ioSuite database) and reads from
-it from the server as its own service account (`iocalendar-app`) with a read-only app password, both made by itself on
-first use and listed on the start page's Settings › People, where a suite admin can revoke them (a new one is made the
-next time). Behind Cloudflare Access, the suite's Cloudflare Access service token (Settings › Keys)
+it from the server as its own service account with a read-only app password, both made by itself on first use and
+kept by the suite (they are not listed among people). Behind Cloudflare Access, the suite's Cloudflare Access service token (Settings › Keys)
 goes along. The Birthdays calendar is filled from ioContact's birthday feed and brought up to date every six hours
 (and on request from Settings › Holidays and birthdays, which has the Birthdays switch, or `iosuite iocalendar sync-birthdays`).
 
@@ -132,9 +131,8 @@ The suite is one program with one version, so every app is updated together: **S
 The suite runs one version, so **Settings › Servers › Updates** shows it with a line and a **Restart** button for each server the suite runs on. The log is one for the whole copy of the program,
 each line marked with its app: suite admins read it under **Settings › Servers › Logs**.
 
-Everything is under one Settings page (the sidebar and the avatar menu); a change is saved the moment it is made: your own tabs (account, display, apps and
-devices, calendars, holidays and birthdays), then for admins family and server (with Export: each calendar as an
-.ics file), and for suite admins security and global settings. Import is a page of its own in the sidebar.
+Everything is under one Settings page (the sidebar and the avatar menu); a change is saved the moment it is made: your own tabs (Account, Display, Apps and
+devices, Calendars (with Export: each calendar as an .ics file), Holidays and birthdays), then **This app** for the app's admins, and for suite admins **People**, **Apps**, **Servers** and **Keys**. Import is a page of its own in the sidebar.
 
 ## Reverse proxy and HTTPS
 

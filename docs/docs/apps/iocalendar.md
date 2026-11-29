@@ -39,7 +39,7 @@ should sync away from home.
 - **ioMoney**: the household's coming bills show on the day they are due, to the people with a role in ioMoney. Open one for its card: the amount, the account and how often it comes; once paid, the links of the transaction that paid it (the event it was for, a thing, a note), which you can open, add and remove right there.
 - **ioDocs**: the day a passport, a license or a policy expires, for the people who see that document in ioDocs.
 - **ioStart**: today's events on the tile, a This week card, and "Quick add" from the search box ("dentist tomorrow 9am").
-  The other way round, the calendar shows the weather at the start page's place (Settings › Weather there) on each of
+  The other way round, the calendar shows the weather at the start page's place (Settings › Home page › Weather there) on each of
   the next seven days, and an event with a place shows the weather there at its time. The forecast is Open-Meteo's
   (free, no key), so the start page's AccuWeather allowance is not touched; an event's place is looked up once with
   OpenStreetMap, and only the place's text leaves the server.
@@ -55,6 +55,6 @@ iosuite install --add iocalendar
 | | |
 | --- | --- |
 | Address | `/calendar/` at the suite's address (`https://home.example.com/calendar/`), and a name of its own if you give it one |
-| Devices | CalDAV at `/calendar/dav/`, subscription links at `/calendar/ics/…`, at the [address for devices](../reference/configuration.md#the-three-ports) |
+| Devices | CalDAV at `/calendar/dav/`, at the [address for devices](../reference/configuration.md#the-three-ports); subscription links (`/calendar/ics/…`) at the pages' address |
 | MCP | `/calendar/mcp` at the address for MCP ([AI assistants](../run/assistants.md)) |
 | Source | [iosuite/iocalendar](https://github.com/avandeputte/iosuite/tree/main/iocalendar) |

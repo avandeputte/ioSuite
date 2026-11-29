@@ -6,8 +6,8 @@
 
 A self-hosted home page for the family: a tile per app, signed in with the suite's shared accounts ([`iosuite_shared`](../iosuite_shared/)), so
 one sign-in here is a sign-in everywhere the page links to. FastAPI and a single-page vanilla JS app, built the same
-way as the other io apps, with its few settings in MariaDB / MySQL. For now the tiles are links; each one keeps room for
-what the app will show on the start page later (today's events, the newest photos, last night's sleep…).
+way as the other io apps, with its few settings in MariaDB / MySQL. Each tile shows what matters today in its app (today's events, photos from
+this day, last night's sleep…).
 
 ## What it does
 
@@ -92,10 +92,10 @@ what the app will show on the start page later (today's events, the newest photo
   rings (Move, Exercise, Stand, in black alone) and the week's steps as bars, Money what falls due on each of the
   week's days, Weather the hours' temperatures as a curve: pictures the markup writes itself, as SVG. On a TRMNL X
   (the framework's `lg:` classes) the text is larger and the halves and quadrants list more, so the larger screen
-  is filled; a plugin imported before this needs importing again to look so. On a screen of coloured inks (the
+  is filled. On a screen of coloured inks (the
   framework's `screen--color-6a`, such as the reTerminal E1004) the screens have colour: the rings in red, green and
   blue, the bars blue, what is late, expired or low red, the events and tasks marked in their calendar's or list's
-  colour, the weather pictures in colour; a screen of grays shows them as before (the markup's `1bit:` `2bit:` `4bit:`
+  colour, the weather pictures in colour; a screen of grays shows them in grays (the markup's `1bit:` `2bit:` `4bit:`
   classes).
 - **A TRMNL server of its own** (Settings › TRMNL › Straight from the start page): the start page answers a TRMNL
   device itself, so a TRMNL needs no TRMNL account, plugin or webhook, and nothing leaves the network. In the device's
@@ -192,7 +192,7 @@ what the app will show on the start page later (today's events, the newest photo
   start page too. An app that is down, or not open to that account, leaves its tile as it was. Nothing is kept.
 - **The weather**, from AccuWeather: the conditions now, "Rain from 15:00" when the next hours bring some, and the
   five days ahead, at the top of the page; a click on the conditions opens the next 12 hours. Settings ›
-  Weather (admins) takes a free API key from developer.accuweather.com and finds the place by its name. The server
+  Home page (admins) takes a free API key from developer.accuweather.com and finds the place by its name. The server
   keeps a copy and asks AccuWeather at most every hour (conditions), 90 minutes (the next 12 hours) and 6 hours
   (forecast), and only while someone opens the page: 44 calls on a day the page stays open from morning to night, so
   a free key's 50 a day are enough; browsers never talk to AccuWeather.
@@ -206,7 +206,7 @@ what the app will show on the start page later (today's events, the newest photo
   nor talk to Home Assistant. The server holds one websocket to Home Assistant for state changes and streams the card
   to every open page (server-sent events) when something on the card or one of the alerts changes, so a light switched
   at the wall shows within a second; without the
-  websocket (HA_FEED=0, or an old install) the states come in one call kept five seconds.
+  websocket (HA_FEED=0) the states come in one call kept five seconds.
 - **Bookmarks**: one tree of folders and links, as a browser keeps them, on a page of its own
   (`#/bookmarks`, from the start page and the gear menu). Each person's bookmarks are their own (members, editors and
   admins keep some; nobody else sees them), and the start page's admins share folders and links with everyone (the
@@ -254,9 +254,10 @@ what the app will show on the start page later (today's events, the newest photo
     everything else at the top, so every browser shows the same. It sends what changed in the browser in one request
     (`/dav/ext`, `iostart/bookmarks/ext.py`) and makes the browser the tree that comes back, so a delete here or in another
     browser goes everywhere. It signs in with the name and password typed in it (`POST /api/auth/device`, as every native app does) for an app password of its own, for sync only.
-    Install it from the [Chrome Web Store](https://chromewebstore.google.com/detail/iosuite-bookmarks/nldealkpbjiholobfadimblcmdlphkoe) (Chrome, Edge, Vivaldi, Brave, Opera); Firefox and builds of your own
-    from Settings › Bookmarks or a release. `.github/workflows/extension.yml` packages each version as a release and,
-    with an addons.mozilla.org API key in the repository's secrets, has Mozilla sign the Firefox file.
+    Install it from the [Chrome Web Store](https://chromewebstore.google.com/detail/iosuite-bookmarks/nldealkpbjiholobfadimblcmdlphkoe) (Chrome, Edge, Vivaldi, Brave, Opera); builds of your own
+    from the Bookmarks page or a release. `.github/workflows/extension.yml` packages each version as a release and
+    uploads it to the Chrome Web Store; with an addons.mozilla.org API key in the repository's secrets it would also
+    have Mozilla sign a Firefox file (there is none now, so Firefox loads it only as a temporary add-on).
   - App passwords live in the Shared ioSuite database like all others (Settings › Account, Settings › People). A
     viewer's browser can read; changing takes an editor or admin. Behind Cloudflare Access, `/dav/*` needs the same
     bypass as the other apps' CalDAV / CardDAV paths. A bookmark is in one folder (the same address in two folders is
@@ -269,10 +270,10 @@ what the app will show on the start page later (today's events, the newest photo
   whole suite. **People**: add, rename and delete accounts, email, sign-in list, suite admin, set or remove a password,
   their role in every app, their sessions (end one or all) and app passwords. **Roles**: a grid of everyone against
   every app (or "default", the app's default role). **App passwords**: everyone's, in every app, with their scope
-  (everything, sync only, or read only), revoke one or make one for someone. **Keys and tokens**: every app's keys for
+  (everything, or sync only), revoke one or make one for someone. **Keys and tokens**: every app's keys for
   services outside the suite (this page's Home Assistant token and AccuWeather key, ioPix's Google keys, the suite's
-  Cloudflare Access service token), replace or clear, never shown back. The apps' own **service accounts**
-  (`iocalendar-app`…, under People), with which apps read from each other without any setup. **Apps**: each app's default role (none makes it
+  Cloudflare Access service token), replace or clear, never shown back. The apps' own **service accounts**, with which apps read from each other without any setup, are kept by the suite
+  and not listed. **Apps**: each app's default role (none makes it
   invitation-only) and sign-in requirement; forget an uninstalled app. **Sign-in at the proxy** for the whole suite. The
   panel is iosuite_shared's (`/api/suite-admin/ui.js` on `/api/suite-admin`), so every io app shows the same one.
 - **Updates**: the suite has one version, the same for every app. When a newer one is out, suite admins see one note on the start page with **Update now**; Settings › Servers › Updates shows the installed version against GitHub with one **Update** button and a line, with its own **Restart**, for each server the suite runs on. The log is under Settings › Servers › Logs, as in every app of the suite.
@@ -337,14 +338,16 @@ iosuite set iostart HA_FEED 0    # no value: back to the default
 | `HA_FEED` | follow Home Assistant live (`1` or `0`; on by default). Off: no standing connection to Home Assistant; the page asks every few seconds instead |
 | `PHOTO_STRIP` | photos under the tiles for everyone (`rediscover`, `onthisday` or `off`); each person may pick another in Customize |
 | `WEATHER_UNITS` | the weather in `metric` or `imperial`; each person may pick their own in Customize |
-| `WEATHER_LOCATION`, `WEATHER_LOCATION_NAME` | the place Settings › Weather picked (AccuWeather's own key for it, and its name): that screen writes them |
+| `WEATHER_LOCATION`, `WEATHER_LOCATION_NAME` | the place Settings › Home page › Weather picked (AccuWeather's own key for it, and its name): that screen writes them |
 | `HA_URL` | where Home Assistant answers (`http://homeassistant.local:8123`); its token is under Settings › Keys |
-| `HA_NAME`, `HA_ENTITIES` | what Home Assistant calls the house and the things picked in Settings › Home Assistant: that screen writes them |
+| `HA_NAME`, `HA_ENTITIES` | what Home Assistant calls the house and the things picked in Settings › Home page › Home Assistant: that screen writes them |
 | `HA_BUILTIN_ALERTS` | show the warnings Home Assistant itself raises (`1` or `0`; on by default) |
 | `SITE_ICONS` | fetch the bookmarked sites' icons (`1` or `0`; on by default) |
 | `TIMERS_LOOP` | send “timer done” notifications (`1` or `0`; on by default) |
 | `NEWS_LOOP` | fetch followed feeds in the background (`1` or `0`; on by default) |
 | `TRMNL_PUSH` | push TRMNL screens (`1` or `0`; on by default) |
+| `MAIL_ON`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_FOLDER` | the suite's inbox: read the mailbox or not, its IMAP server, port (`993`), user name and folder (`INBOX`); set on the Inbox page's settings, the password under Settings › Keys |
+| `INBOX_LOOP` | read the suite's mailbox in the background (`1` or `0`; on by default) |
 
 The suite's own settings (its address, the domain the sign-in is shared on, the time zone, how long deletions are kept), the
 machine's file and the three ports are in the guide's [Configuration](../docs/docs/reference/configuration.md).
@@ -379,7 +382,7 @@ Covered: status and sign-in, the tiles and where they point (this host, the forw
 the environment), hiding an app, the weather (AccuWeather mocked: set-up, the place search, the server's copy and its
 age, a stale reading when AccuWeather is down), Home Assistant (its API mocked: set-up, the card's entities and
 their wording, the allowlist for switching, the search, the alerts), the tiles' glimpses (the apps' answers mocked: On this day and
-Rediscover, the rest of today and what's next, steps and rings, the week's bills, an app that refuses or is down), the search box's finds in ioMoney, ioDocs and ioPix, one search ranked across the apps (a slow app late, a refused one left out), the ioDocs tile, a task and a note from the search box, the bookmarks (groups, links, order, moves, the homepage import; Tidy up's check against a server made in the test, and its duplicates) and
+Rediscover, the rest of today and what's next, steps and rings, the week's bills, an app that refuses or is down), the search box's finds in ioMoney, ioDocs and ioPix, one search ranked across the apps (a slow app late, a refused one left out), the ioDocs tile, a task and a note from the search box, the bookmarks (groups, links, order, moves; Tidy up's check against a server made in the test, and its duplicates) and
 what a viewer may not change. CI runs them against MariaDB.
 
 ## Layout
@@ -389,7 +392,6 @@ The package `iostart/` of the repository:
 ```
 main.py            the application: what is ioStart's own (its jobs, routes and two pages), handed to iosuite_shared.application
 mcp.py             the suite's one MCP server (/mcp): every app's tools passed on as the person asking, suite_apps, suite_version and update_suite
-access.py          who may call a route: the markers every /api route carries (public, signed_in, editor, admin)
 api.py             the page's own routes: the apps and the layout, the weather, the search, the tiles, the timers, the rates, the wall display
                    (sign-in, accounts, status, the server, updates and the log are iosuite_shared's routers)
 apps.py            the suite's apps as they registered (iosuite_shared.suite) and the order of their tiles
@@ -413,7 +415,8 @@ homeassistant/     Home Assistant: __init__.py the settings, the chosen entities
                    alerts; api.py its routes (/api/ha); feed.py its websocket: state changes folded into the copy, streamed to the pages
 trmnl/             TRMNL e-ink screens: __init__.py the screens and their data; api.py the routes; push.py the pushes to TRMNL's
                    cloud; server.py the devices that ask this server; draw.py the screens drawn without a browser; markup/, fonts/
-auth.py            the shared accounts and the updater (iosuite_shared), as ioStart uses them
+keys.py            its keys and tokens (Home Assistant, AccuWeather, the mailbox password), kept with the suite's (Settings › Keys)
+persondata.py      what a person keeps here, counted or removed when their account is deleted
 db.py              MariaDB access and the schema (prt_state: what it wrote down for itself; the bookmarks)
 config.py          the settings: the suite's standard names (iosuite_shared.config) and ioStart's own
 static/            the web app: index.html, app.css, the icons (each app's tile shows the icon it registered, served by that app),

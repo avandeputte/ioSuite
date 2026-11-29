@@ -30,7 +30,7 @@ wrangler.jsonc      the Worker: serves site/ as static assets at iosuite.iothing
 
 Edit the markdown in `docs/`, add a page to the `nav` in `mkdocs.yml`, push. The guide is the suite-level view: what
 every app shares, how to install the suite with one app or several, how to run it. What belongs to one app in depth stays in that app's
-README (and, for ioPix, at [iopix.net](https://iopix.net/docs/)); link there rather than copy it.
+README; link there rather than copy it.
 
 Each app has its own page on the website, at `/<App>/` (`/ioContact/`, `/ioMoney/`, ...), for someone who wants that
 one app: a desktop and a phone screenshot, three or four screens with a line each, what it does, how it works with

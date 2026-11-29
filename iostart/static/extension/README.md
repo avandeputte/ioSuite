@@ -25,8 +25,9 @@ For a build of your own (or a version not yet in the store): download the .zip f
 *Developer mode*, *Load unpacked*, pick the folder. Keep the folder where it is: the browser loads the extension from
 it. To update, replace the folder's contents and press the reload arrow on the extension's card.
 
-**Firefox**: open the signed `.xpi` of a release (`extension-v…` in the repository's releases). Firefox only keeps
-extensions Mozilla has signed; unsigned, it can be tried until the next restart from `about:debugging` › *This
+**Firefox**: the extension is not on Firefox's add-ons site, and the releases carry no signed `.xpi` unless the
+repository has an addons.mozilla.org key (below). Firefox only keeps extensions Mozilla has signed; unsigned, it can
+be tried until the next restart from `about:debugging` › *This
 Firefox* › *Load Temporary Add-on* (pick `manifest.json`).
 
 Then type the start page's address (or the address your server has for devices, when it has one of its own), your

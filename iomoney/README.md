@@ -15,7 +15,7 @@ and a single-page vanilla JS app, with everything stored in MariaDB / MySQL, and
   is changed in Monarch. Monarch has no public API; ioMoney uses the community's Python library
   ([`monarchmoneycommunity`](https://pypi.org/project/monarchmoneycommunity/)), which speaks to the API Monarch's web
   app uses. A sync runs in the background: Sync now waits a few seconds, then the page follows it (its stage and count
-  every two seconds) and says how it went at the end, so a long first sync is no longer reported as failed.
+  every two seconds) and says how it went at the end.
 - **One account synced again** (admins, an account's menu › Sync this account again): its transactions of the past
   two years, five years or all Monarch has fetched again, with its history and holdings; changes made here stay,
   what Monarch no longer has or hides goes. The regular sync's window is not moved by it.

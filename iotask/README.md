@@ -20,7 +20,7 @@ Self-hosted task lists: a web app for the whole family, and the standard protoco
 - **Print**: a list prints as a checklist (the list's ⋯ menu, or the browser's Print).
 - **Family members on tasks**: tag a task with the people of the family it is for. The tags show as coloured initials, the sidebar's Family list shows only one person's (or a few people's) tasks, and the tag is kept as an iCalendar `CATEGORIES` value with the member's name. The REST API (`?member=emma`) and MCP filter by member as well. The family is the suite's one list (Settings › People › Family, suite admins), the same in every app: each member's colour, initials and face (their ioPix person, else their ioContact card) match everywhere. An account that is not a person (an admin or guest) can be taken out there: it is not offered as a tag and gets no private list.
 - **Search** across titles and notes, **import** of .ics files with to-dos, **export** of each list, and keyboard shortcuts (`n` new, `t` today, `s` scheduled, `a` all, `/` search).
-- **Roles as in the other io apps**: viewers only read the shared lists, members (the default) also keep their own private lists, editors change the shared lists too, admins also manage users and settings. The same accounts, passwords and app passwords as the other io apps; one sign-in for all of them with a shared cookie domain.
+- **Roles as in the other io apps**: viewers only read the shared lists, members (the default) also keep their own private lists, editors change the shared lists too, admins also manage the app's settings (people, roles and updates are the suite admins'). The same accounts, passwords and app passwords as the other io apps; one sign-in for all of them with a shared cookie domain.
 - **Settings › People, Apps, Servers and Keys** (suite admins): the whole suite's people and their role in every app, app passwords and sign-in at the proxy; the apps, keys and tokens; the same panel as on the start page and in every io app (iosuite_shared's `/api/suite-admin/ui.js`).
 - Light and dark, phone-sized screens, installable as an app.
 
@@ -95,9 +95,8 @@ The suite is one program with one version, so every app is updated together: **S
 The suite runs one version, so **Settings › Servers › Updates** shows it with a line and a **Restart** button for each server the suite runs on. The log is one for the whole copy of the program,
 each line marked with its app: suite admins read it under **Settings › Servers › Logs**.
 
-Everything is under one Settings page (the sidebar and the avatar menu); a change is saved the moment it is made: your own tabs (account, display, apps and
-devices, lists), then for admins family and server (with Export: each list as an
-.ics file), and for suite admins security and global settings. Import is a page of its own in the sidebar.
+Everything is under one Settings page (the sidebar and the avatar menu); a change is saved the moment it is made: your own tabs (Account, Display, Apps and
+devices, Lists (with Export: each list as an .ics file)), then **This app** for the app's admins, and for suite admins **People**, **Apps**, **Servers** and **Keys**. Import is a page of its own in the sidebar.
 
 ## Reverse proxy and HTTPS
 

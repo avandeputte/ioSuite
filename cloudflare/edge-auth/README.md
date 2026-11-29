@@ -5,8 +5,8 @@ app password and turns away a request whose app password is wrong before it reac
 
 | App | Paths | Devices |
 |---|---|---|
-| ioCalendar, ioContact | `/dav*` | Apple Calendar and Contacts, DAVx5, Thunderbird (HTTP Basic) |
-| ioSuite (the start page) | `/dav*` | the ioStart Bookmarks browser extension and the iPhone app: bookmark sync at `/dav/ext` (HTTP Basic) |
+| ioCalendar, ioTask, ioContact | `/dav*` | Apple Calendar, Reminders and Contacts, DAVx5, Thunderbird (HTTP Basic) |
+| ioStart (the start page) | `/dav*` | the ioStart Bookmarks browser extension and the iPhone app: bookmark sync at `/dav/ext` (Bearer) |
 | ioHealth | `/v1/*` | the iPhone app's uploads (HTTP Basic, or Bearer) |
 
 Someone guessing passwords there then never touches the server, and a WAF rate limit on the DAV paths stops them
@@ -27,9 +27,10 @@ In Zero Trust › Access › Applications, add a self-hosted application per hos
 Nothing else of the host is opened: the web app, `/api` and `/mcp` stay behind Access. On `/dav*` the server asks for an
 app password itself, and this Worker turns wrong ones away first.
 
-Bookmark sync on the start page (the ioStart Bookmarks extension, the iPhone app) signs in through a page under `/dav`
-too. It is opened in your browser, where you are signed in to ioSuite already, and
-it only ever hands out an app password after you press Allow there.
+Bookmark sync on the start page (the ioStart Bookmarks extension, the iPhone app) gets its app password at
+`/api/auth/device`, which is not under `/dav` and so stays behind Access on such a host: give the extension and the
+app the suite's address for devices, which stays outside Access (the guide's
+[Cloudflare page](../../docs/docs/run/cloudflare.md)), or add a Bypass for `/api/auth/device` on that host as well.
 
 ## How it works
 
@@ -97,8 +98,8 @@ Then step 3 with the ids it prints and that token file. By hand:
 
 ## After an update of the suite
 
-The Worker at Cloudflare runs the `worker.js` it was last sent. When an update of the suite changes `worker.js` (its
-release note says so), send it again. `deploy.py` sends only the script, to the Worker that is there: its routes, its
+The Worker at Cloudflare runs the `worker.js` it was last sent. When an update of the suite changes `worker.js`, send it
+again. `deploy.py` sends only the script, to the Worker that is there: its routes, its
 KV namespace and its variables (`APPS`, `MODE`) stay as they are, so it needs no `wrangler.toml` and no host names. It
 looks first (no Worker of that name, or none with `APP_PASSWORDS` bound: nothing is sent), and afterwards reads the
 script back and says whether Cloudflare has what is in this folder.

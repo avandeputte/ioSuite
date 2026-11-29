@@ -43,7 +43,8 @@ bookmarks bar, Other bookmarks (and Firefox's bookmarks menu) match folders on t
 delete in one browser reaches every other browser within a minute.
 
 - **Chrome, Edge, Vivaldi, Brave, Opera**: [install it from the Chrome Web Store](https://chromewebstore.google.com/detail/iosuite-bookmarks/nldealkpbjiholobfadimblcmdlphkoe).
-- **Firefox**: open the signed `.xpi` of the newest `extension-v…` [release](https://github.com/avandeputte/iosuite-old/releases?q=extension).
+- **Firefox**: the extension is not on Firefox's add-ons site. It runs there as a temporary add-on, or signed with an
+  addons.mozilla.org key of your own; its [README](https://github.com/avandeputte/iosuite/tree/main/iostart/static/extension) has the steps.
 
 Then type the start page's address in the extension (away from home: the suite's
 [address for devices](../reference/configuration.md#the-three-ports)), your name and password, choose how the first sync goes,
