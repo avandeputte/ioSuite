@@ -489,6 +489,16 @@ function appSection() {
   return box;
 }
 
+/** Settings › This app: where to get ioPix for iPhone and iPad, as Apple's badge (static/icons/app-store-badge.svg,
+ *  Apple's artwork unchanged, 40 px high with a quarter of its height clear around it). */
+const APP_STORE = 'https://apple.co/3XBqfTQ';
+function appStoreSection({ row }) {
+  return [h('h2', null, 'iPhone and iPad'),
+    row(`${S.APP_NAME} for iPhone and iPad`, 'The app browses, searches and edits this library, and sends photos to it from the share sheet.',
+      h('a', { class: 'appstore', href: APP_STORE, target: '_blank', rel: 'noopener' },
+        h('img', { src: 'static/icons/app-store-badge.svg', alt: 'Download on the App Store', width: 120, height: 40 })))];
+}
+
 async function settingsPage(view) {
   let m;
   if (!main.querySelector('.spage:not(.tpage)')) main.replaceChildren(h('div', { class: 'page spage' }, loadingBox('Loading the settings…')));
@@ -505,7 +515,7 @@ async function settingsPage(view) {
     S.IS_ADMIN && S.EDITING ? editingTab(c) : null,
     S.IS_ADMIN ? libraryTab(c) : null,
     S.IS_ADMIN ? [stab('ai'), aiSection(view)] : null,
-    S.IS_ADMIN ? [stab('app'), appSection()] : null,
+    S.IS_ADMIN ? [stab('app'), ...appStoreSection(c), appSection()] : null,
     ...(suite ? ['people', 'apps', 'servers', 'keys'].map((k) => [stab(k), suiteSection(k)]) : []),
   ));
   settingsTabs(main.querySelector('.spage'), view);

@@ -11,6 +11,8 @@ folder of photos and it keeps the library itself.
 [The ioPix page on the website, with more screenshots →](https://iosuite.iothing.net/ioPix/)
 { .md-button }
 
+[![Download ioPix on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apple.co/3XBqfTQ)
+
 ![ioPix Explore: library totals, photos from this day in past years and a shuffle of older ones](../img/iopix-explore.jpg)
 
 **The full ioPix guide is at [iopix.net](https://iopix.net/docs/)**; this page is the short version.

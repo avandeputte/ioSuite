@@ -110,6 +110,8 @@ header{
   text-decoration:none;border:1px solid transparent;cursor:pointer;font-family:inherit;
 }
 .btn:hover{text-decoration:none}
+.appstore{display:inline-flex;align-items:center;padding:0 10px;line-height:0}
+.appstore img{height:40px;width:auto;display:block}
 .btn-primary{background:var(--gold);color:var(--gold-ink)}
 .btn-primary:hover{background:#e9bb55}
 .btn-ghost{border-color:var(--line);color:var(--ink);background:var(--card)}
