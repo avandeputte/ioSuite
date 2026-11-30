@@ -141,12 +141,42 @@ def pcm(data: bytes, rate: int) -> tuple[bytes, int]:
     return data, rate
 
 
+def _wav(ws, until: float, said: str, pipeline: str) -> str:
+    """The answer said as a WAV file (16 kHz, 16-bit, mono) → its name, or "". For a device that plays bare sound and
+    decodes no MP3: Home Assistant's text-to-speech is asked for that form (POST /api/tts_get_url), with the voice of
+    the assistant that answered. The pipeline's own spoken answer comes in the form Home Assistant prefers (MP3)."""
+    ha = _ha()
+    ws.send(json.dumps({"id": 2, "type": "assist_pipeline/pipeline/list"}))
+    while True:
+        m = _recv(ws, until)
+        if m.get("type") == "result" and m.get("id") == 2:
+            break
+    r = (m.get("result") or {}) if m.get("success") else {}
+    want = pipeline or r.get("preferred_pipeline")
+    pipe = next((p for p in r.get("pipelines") or [] if isinstance(p, dict) and p.get("id") == want), None)
+    if not pipe or not pipe.get("tts_engine"):
+        return ""
+    options = {"preferred_format": "wav", "preferred_sample_rate": 16000, "preferred_sample_channels": 1, "preferred_sample_bytes": 2}
+    if pipe.get("tts_voice"):
+        options["voice"] = pipe["tts_voice"]
+    body = {"engine_id": pipe["tts_engine"], "message": said, "options": options}
+    if pipe.get("tts_language"):
+        body["language"] = pipe["tts_language"]
+    try:
+        got = ha._call("POST", "/api/tts_get_url", body)
+    except ha.HAError:
+        return ""   # the words are there; only their sound is not
+    path = str((got or {}).get("path") or "") if isinstance(got, dict) else ""
+    name = path.rsplit("/", 1)[-1]
+    return name if path.startswith("/api/tts_proxy/") and _SAY_RE.match(name) and name.endswith(".wav") else ""
+
+
 def ask(text: str = "", audio: bytes | None = None, rate: int = 16000, conversation: str = "", speak: bool = False,
-        pipeline: str = "") -> dict:
+        pipeline: str = "", wav: bool = False) -> dict:
     """One question to Assist → {heard, said, conversation, more, audio}. heard: the question as Home Assistant took
     it (what it made of the sound, when spoken); said: its answer; conversation: what to send back with a follow-up;
     more: Home Assistant asked something and waits for the answer; audio: the name of the spoken answer (fetched with
-    `say`), or "" when not asked for or there is no voice."""
+    `say`), or "" when not asked for or there is no voice. wav: the spoken answer as a WAV file (see _wav)."""
     ha = _ha()
     text = " ".join(str(text or "").split())[:MAX_TEXT]
     if audio is None and not text:
@@ -156,7 +186,7 @@ def ask(text: str = "", audio: bytes | None = None, rate: int = 16000, conversat
             raise ha.HAError("That was too long: a sentence or two at a time", 413)
         audio, rate = pcm(audio, int(rate or 16000))
     run = {"id": 1, "type": "assist_pipeline/run", "start_stage": "stt" if audio is not None else "intent",
-           "end_stage": "tts" if speak else "intent", "timeout": TIMEOUT,
+           "end_stage": "tts" if speak and not wav else "intent", "timeout": TIMEOUT,
            "input": {"sample_rate": rate} if audio is not None else {"text": text}}
     if pipeline:
         run["pipeline"] = pipeline
@@ -205,10 +235,13 @@ def ask(text: str = "", audio: bytes | None = None, rate: int = 16000, conversat
                 if code == "stt-no-text-recognized":
                     raise ha.HAError(_WHY[code], 422)
                 if out["said"]:   # the answer is there, only its voice failed
-                    return out
+                    break
                 raise ha.HAError(_WHY.get(code) or f"Home Assistant: {data.get('message') or code or 'an error'}")
             elif kind == "run-end":
-                return out
+                break
+        if speak and wav and out["said"]:
+            out["audio"] = _wav(ws, until, out["said"], pipeline)
+        return out
     return _session(go)
 
 

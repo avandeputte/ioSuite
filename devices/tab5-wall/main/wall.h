@@ -10,6 +10,7 @@
  * ui*.c       the screens (LVGL): the wall, the views a swipe away from it, setting up, settings, the panels that
  *             open over the wall
  * alarm.c     timers and alarms, and the sound (the board's speaker)
+ * voice.c     "Jarvis": the microphone, the wake word, a question for Home Assistant by way of the start page
  * ota.c       a newer firmware from GitHub, over the air
  * power.c     the battery's level, on a board that measures it
  * boot.c      what stopped the last start, shown on the screen
@@ -73,6 +74,11 @@ void settings_reset(void);
 /** The views (ui_views.c) not swiped to, a bit each; kept beside the rest, so adding it did not ask for a new set-up. */
 extern uint32_t VIEWS_OFF;
 void settings_save_views(void);
+/** Listening for "Jarvis" (voice.c): 0 off, 1 on, 2 on and just starting. Kept beside the rest, as the views are. A 2
+ *  read back at a start means the display stopped while the microphone was starting: it is then off, and says so. */
+extern uint8_t VOICE_ON;
+extern bool VOICE_STOPPED;
+void settings_save_voice(void);
 
 /* ------------------------------------------------------------------ net.c */
 
@@ -110,6 +116,8 @@ api_resp_t api_request(const char *method, const char *path, const char *body, s
 /** The same with an Authorization header of its own ("Basic …": signing in with a name and a password). */
 api_resp_t api_request_auth(const char *method, const char *path, const char *body, size_t max, const char *base,
                             const char *authorization);
+/** POST of something that is not JSON (a recording): its bytes, its Content-Type, and how long to wait for the answer. */
+api_resp_t api_post_data(const char *path, const void *data, size_t len, const char *ctype, size_t max, int timeout_ms);
 void api_free(api_resp_t *r);
 /** The address as typed ("192.168.1.20:8600", "start.example.com") made a URL; false when it cannot be one. */
 bool api_normalize(const char *in, char *out, size_t n);
@@ -221,6 +229,7 @@ typedef struct {
 
     wall_photo_t photos[24]; int nphotos;
     bool can_add_task, can_add_event, can_fav, can_home;
+    bool can_ask;          /* the start page offers Home Assistant's assistant */
 } wall_feed_t;
 
 /** The feed the screens show (read it holding the UI lock); never NULL once feed_init ran, and always the same
@@ -277,6 +286,7 @@ const char *ui_views_name(int i);
 bool ui_views_has(int i);        /* the start page has it for this person */
 void views_poll(void);           /* on the feed's task, after each feed */
 void ui_toast(const char *text);
+void ui_toast_ms(const char *text, int ms);   /* the same, shown this long */
 void ui_show_settings(void);
 void ui_open_event(const wall_event_t *ev);
 void ui_open_add(void);
@@ -366,7 +376,22 @@ void alarm_snooze(void);
 /** The next alarm that is on: its time, or 0. */
 time_t alarm_next(void);
 void sound_beep(int ms);
+/** Plays sound (16-bit, mono, at rate) on the speaker and returns when it is through; a ring stops it. */
+void sound_pcm(const int16_t *mono, size_t n, int rate);
 void sound_set_volume(int pct);
+
+/* ------------------------------------------------------------------ voice.c */
+
+/** The task behind "Jarvis"; it opens the microphone only once listening is switched on, or a question is asked. */
+void voice_start(void);
+/** This build listens (false: this board's build has no microphone code, and the calls below do nothing). */
+bool voice_built(void);
+/** Switches listening for "Jarvis" on or off; kept across restarts. */
+void voice_set(bool on);
+/** A question now, without the wake word (a button). */
+void voice_ask(void);
+/** For Settings: "Listening · microphone 3% · heard “Jarvis” 2 times". */
+void voice_text(char *out, size_t n);
 
 /* ------------------------------------------------------------------ power.c */
 

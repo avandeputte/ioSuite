@@ -35,12 +35,17 @@ endif()
 if(NOT WALL_CHIP STREQUAL "rev1" AND NOT WALL_CHIP STREQUAL "rev3")
     message(FATAL_ERROR "WALL_CHIP is rev1 or rev3, not '${WALL_CHIP}'")
 endif()
-# main/idf_component.yml picks the board's package by this
+# main/idf_component.yml picks the board's package by this, and the speech library by both
 set(ENV{WALL_BOARD} "${WALL_BOARD}")
+set(ENV{WALL_CHIP} "${WALL_CHIP}")
 
 set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.${WALL_BOARD}")
 if(WALL_CHIP STREQUAL "rev3")
     list(APPEND SDKCONFIG_DEFAULTS "sdkconfig.rev3")
+endif()
+# "Jarvis" (main/voice.c), where it is built (main/CMakeLists.txt)
+if(WALL_BOARD STREQUAL "waveshare7b" AND NOT WALL_CHIP STREQUAL "rev3")
+    list(APPEND SDKCONFIG_DEFAULTS "sdkconfig.voice")
 endif()
 
 # the app's name in the release, which the device updates itself from: iowall.bin is the Tab5's

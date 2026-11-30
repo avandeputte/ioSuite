@@ -20,6 +20,12 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
   background for the next photo and the bar, whose Favorite makes the photo a favorite in ioPix. Add a task or an event with the
   on-screen keyboard.
 - **Timers and an alarm clock** on the board's speaker (four of each; alarms by weekday or once, snooze).
+- **“Hey Jarvis”** on the Waveshare 7B (not on a revision 3 chip, not yet on the Tab5): say “Jarvis”, wait for the
+  beep, and ask Home Assistant; the answer shows on the screen and is said on the speaker (one has to be plugged
+  into the board's speaker header). The wake word is heard on the device, by Espressif's WakeNet; only the question
+  after it is sent, to the start page, which passes it to Home Assistant's assistant (the start page's Settings ›
+  Home page › Ask Home Assistant). Off until switched on in the display's Settings, where Ask now does the same
+  without the wake word and a line shows what the microphone hears.
 - **Night:** dims from 22:00 to 06:00 by default (or turns the screen off); a touch lights it for 30 seconds.
   Hours and brightness are in Settings on the device.
 - **On its battery** (Tab5): how full it is, beside the date, while the battery is in use (with a charge mark
@@ -88,6 +94,7 @@ never updates itself; `WALL_VERSION=1.2 idf.py build` gives it a version.
 | `main/ui_views.c` | the views beside the wall (`/api/trmnl/<screen>`) and the swipe between them |
 | `main/ui.c`, `ui_wall.c`, `ui_setup.c`, `ui_panels.c` | the screens (LVGL), laid out for 1280 × 720; `P()` brings each size to the board's screen |
 | `main/alarm.c` | timers, alarms, the sound |
+| `main/voice.c` | “Jarvis”: the microphone, the wake word (its model packed into the app by `main/CMakeLists.txt`), the question sent and the answer played |
 | `main/power.c` | the battery's level (the Tab5's INA226) |
 | `main/wall_blend.h` | see-through drawing: the loops LVGL uses in place of its own |
 | `main/send.c` | a turned screen's frames, turned and put on the panel by a task of their own |

@@ -345,7 +345,8 @@ class _FakeWs:
         self.sent.append(m)
         if m["type"] == "assist_pipeline/pipeline/list":
             self.out.append({"id": m["id"], "type": "result", "success": True, "result": {
-                "pipelines": [{"id": "01abc", "name": "Home Assistant", "language": "en"}, {"id": "02def", "name": "Jarvis", "language": "en"}],
+                "pipelines": [{"id": "01abc", "name": "Home Assistant", "language": "en", "tts_engine": "tts.piper", "tts_language": "en_US", "tts_voice": "amy"},
+                              {"id": "02def", "name": "Jarvis", "language": "en", "tts_engine": None}],
                 "preferred_pipeline": "01abc"}})
         else:
             events = self.script(m, None)
@@ -477,3 +478,27 @@ def test_assist_say(client, monkeypatch):
     assert client.get("/api/ha/assist/say/..%2Fconfig.mp3").status_code == 404
     assert client.get("/api/ha/assist/say/abc.exe").status_code == 404
     assert assist.pcm(b"\x00" * 6400, 16000) == (b"\x00" * 6400, 16000)
+
+
+def test_assist_wav_for_a_device(client, monkeypatch):
+    """The wall display plays bare sound: its answer is asked of Home Assistant's text-to-speech as a WAV file."""
+    made = _assist(client, monkeypatch)
+    asked = []
+
+    def call(method, path, body=None, base="", tok=""):
+        asked.append((method, path, body))
+        return {"url": "http://ha.lan:8123/api/tts_proxy/tok9.wav", "path": "/api/tts_proxy/tok9.wav"}
+    monkeypatch.setattr(ha, "_call", call)
+    r = client.post("/api/ha/assist/audio?rate=16000&speak=1&format=wav", content=b"\x01\x02" * 8000)
+    assert r.status_code == 200, r.text
+    assert r.json()["audio"] == "api/ha/assist/say/tok9.wav" and r.json()["said"] == "Turned off the light"
+    assert made[0].sent[0]["end_stage"] == "intent"   # the pipeline's own voice (MP3) is not made
+    assert asked == [("POST", "/api/tts_get_url", {"engine_id": "tts.piper", "message": "Turned off the light", "language": "en_US",
+                      "options": {"preferred_format": "wav", "preferred_sample_rate": 16000, "preferred_sample_channels": 1,
+                                  "preferred_sample_bytes": 2, "voice": "amy"}})]
+    # an assistant without a voice: the words alone
+    client.post("/api/ha/settings", json={"assistPipeline": "02def"})
+    asked.clear()
+    d = client.post("/api/ha/assist/audio?speak=1&format=wav", content=b"\x01\x02" * 8000).json()
+    assert d["audio"] == "" and d["said"] and asked == []
+    client.post("/api/ha/settings", json={"assistPipeline": ""})

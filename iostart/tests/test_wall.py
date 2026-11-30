@@ -92,7 +92,7 @@ def test_feed(client, apps_answer):
     assert d["birthdays"] == [{"name": "Ava", "in": 1, "label": "birthday", "turns": 9}]  # the next week only
     assert [p["id"] for p in d["photos"]] == ["8", "7"]  # landscape first
     assert d["weather"] is None and d["home"] is None  # neither set up
-    assert d["can"] == {"addTask": True, "addEvent": True, "favorite": True, "home": True}
+    assert d["can"] == {"addTask": True, "addEvent": True, "favorite": True, "home": True, "ask": False}
     assert all(p.get("tz") == "America/New_York" for _, path, p, _ in asked if path == "/api/tasks")
     # an app that does not answer leaves the rest
     del table[("iotask", "/api/tasks")]

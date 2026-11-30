@@ -91,6 +91,23 @@ void sound_set_volume(int pct)
     if (spk) esp_codec_dev_set_out_vol(spk, pct < 0 ? 0 : pct > 100 ? 100 : pct);
 }
 
+void sound_pcm(const int16_t *mono, size_t n, int rate)
+{
+    if (!spk || !mono || rate <= 0) return;
+    /* the speaker runs at RATE in stereo: each sample twice, and sound of another rate by the nearest sample */
+    static int16_t out[320 * 2];
+    size_t total = (size_t)((uint64_t)n * RATE / rate);
+    for (size_t at = 0; at < total && !ringing;) {
+        size_t k = total - at > 320 ? 320 : total - at;
+        for (size_t i = 0; i < k; i++) {
+            size_t src = (size_t)((uint64_t)(at + i) * rate / RATE);
+            out[2 * i] = out[2 * i + 1] = mono[src < n ? src : n - 1];
+        }
+        esp_codec_dev_write(spk, out, (int)(k * 2 * sizeof(int16_t)));
+        at += k;
+    }
+}
+
 void sound_beep(int ms)
 {
     if (!sound_q || ringing) return;

@@ -158,7 +158,8 @@ static void ota_loop(void *arg)
             looked = true;
             check(false);
         }
-        if (S.auto_update && clock_is_set() && strcmp(wall_version(), "dev")) {
+        /* a test build ("pr…") stays what was put on the board: its night would end the test */
+        if (S.auto_update && clock_is_set() && strcmp(wall_version(), "dev") && strncmp(wall_version(), "pr", 2)) {
             time_t now = time(NULL);
             struct tm t;
             localtime_r(&now, &t);

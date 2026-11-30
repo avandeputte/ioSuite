@@ -4,13 +4,21 @@ if("$ENV{WALL_BOARD}" STREQUAL "waveshare7b")
 else()
     set(BOARD_PACKAGE m5stack_tab5)
 endif()
+# "Jarvis" (voice.c): on the board whose microphone it knows, and not on an ESP32-P4 of revision 3, which this
+# version of Espressif's speech library has no build for under ESP-IDF 5.4
+set(VOICE_REQUIRES "")
+if("$ENV{WALL_BOARD}" STREQUAL "waveshare7b" AND NOT "$ENV{WALL_CHIP}" STREQUAL "rev3")
+    set(WALL_VOICE 1)
+    set(VOICE_REQUIRES espressif__esp-sr)
+endif()
 idf_component_register(
-    SRCS "main.c" "settings.c" "net.c" "api.c" "feed.c" "alarm.c" "ota.c" "boot.c" "power.c" "bench.c" "send.c"
+    SRCS "main.c" "settings.c" "net.c" "api.c" "feed.c" "alarm.c" "ota.c" "boot.c" "power.c" "bench.c" "send.c" "voice.c"
          "ui.c" "ui_wall.c" "ui_views.c" "ui_setup.c" "ui_panels.c" "icons.c"
     INCLUDE_DIRS "."
     EMBED_FILES "fonts/Inter-Regular.ttf" "fonts/Inter-SemiBold.ttf" "fonts/InterDisplay-Light.ttf"
     REQUIRES ${BOARD_PACKAGE} esp_wifi esp_wifi_remote esp_netif esp_event nvs_flash esp_http_client esp_https_ota
              app_update esp_app_format json esp_driver_jpeg esp_driver_gptimer esp_driver_ppa esp_lcd esp_timer mbedtls lwip esp_hw_support esp_mm
+             ${VOICE_REQUIRES}
 )
 # text is cut to fit its buffer on purpose throughout (a long title, a long address)
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-format-truncation)
@@ -31,3 +39,22 @@ else()
     target_compile_definitions(${COMPONENT_LIB} PRIVATE WALL_BOARD_TAB5=1)
 endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE WALL_OTA_FILE="${WALL_FILE}.bin")
+
+# The wake word's model, packed by esp-sr's own script from what sdkconfig picks (sdkconfig.voice) and carried inside
+# the app: esp-sr would flash it to a partition named "model", which a device updating over the air would never get.
+if(WALL_VOICE)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE WALL_VOICE=1)
+    if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+        idf_component_get_property(sr_dir espressif__esp-sr COMPONENT_DIR)
+        idf_build_get_property(build_dir BUILD_DIR)
+        idf_build_get_property(python PYTHON)
+        set(sr_models "${build_dir}/srmodels/srmodels.bin")
+        add_custom_command(
+            OUTPUT "${sr_models}"
+            COMMENT "Packing the wake word's model"
+            COMMAND ${python} "${sr_dir}/model/movemodel.py" -d1 "${SDKCONFIG}" -d2 "${sr_dir}" -d3 "${build_dir}"
+            DEPENDS "${SDKCONFIG}"
+            VERBATIM)
+        target_add_binary_data(${COMPONENT_LIB} "${sr_models}" BINARY DEPENDS "${sr_models}")
+    endif()
+endif()
