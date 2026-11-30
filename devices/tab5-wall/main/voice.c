@@ -51,6 +51,7 @@ static int16_t *question;        /* what is recorded after the wake word */
 static volatile bool ask_now, ready;
 static volatile int level, heard;   /* the microphone now (percent of full), times the wake word was heard */
 static char state[64] = "Off";
+static int ambient = 100;        /* the room when nobody speaks, as read_chunk says loud: kept while listening */
 
 static void say(const char *text, int ms)
 {
@@ -79,9 +80,18 @@ static int read_chunk(int n)
     return rms;
 }
 
+/* how much of the short memory inside each step of the start takes: said in the log */
+static void inside(const char *after)
+{
+    ESP_LOGI(TAG_WALL, "voice: %s, %u K free inside (%u in one piece)", after,
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+}
+
 static bool open_all(void)
 {
     if (ready) return true;
+    inside("before the microphone");
     /* a start that stops the display is not tried again by itself (settings.c reads the 2 back as off) */
     uint8_t was = VOICE_ON;
     if (was) {
@@ -98,6 +108,7 @@ static bool open_all(void)
         goto out;
     }
     esp_codec_dev_set_in_gain(mic, MIC_GAIN_DB);
+    inside("microphone open");
 
     /* the models, moved to memory that starts on a 16-byte line (the embedded file need not) */
     size_t size = (size_t)(models_end - models_start);
@@ -108,6 +119,7 @@ static bool open_all(void)
     }
     memcpy(copy, models_start, size);
     srmodel_list_t *models = srmodel_load(copy);
+    inside("models read");
     char *name = models ? esp_srmodel_filter(models, ESP_WN_PREFIX, NULL) : NULL;
     wn = name ? esp_wn_handle_from_name(name) : NULL;
     wn_model = wn ? wn->create(name, DET_MODE_95) : NULL;
@@ -116,6 +128,7 @@ static bool open_all(void)
         ESP_LOGW(TAG_WALL, "voice: no wake word model (%s)", name ? name : "none in the app");
         goto out;
     }
+    inside("wake word made");
     chunk = wn->get_samp_chunksize(wn_model);
     raw = heap_caps_malloc(chunk * MIC_CH * sizeof(int16_t), MALLOC_CAP_SPIRAM);
     mono = heap_caps_malloc(chunk * sizeof(int16_t), MALLOC_CAP_SPIRAM);
@@ -140,7 +153,10 @@ static size_t record(void)
 {
     const size_t max = (size_t)RATE * QUESTION_MAX_S;
     size_t n = 0;
-    int noise = 200, spoke = 0, quiet = 0, total = 0;
+    /* the room's noise is known from before the wake word: measured here, the beep and a quick first word were
+       taken for it, and nothing after them was loud enough to be a voice */
+    const int loud = ambient * 5 / 2 + 60;
+    int spoke = 0, quiet = 0, total = 0, peak = 0;
     const int ms = chunk * 1000 / RATE;
     /* the beep that says "listening" is still in the air: let it pass */
     for (int t = 0; t < 250; t += ms) read_chunk(chunk);
@@ -149,17 +165,18 @@ static size_t record(void)
         memcpy(question + n, mono, chunk * sizeof(int16_t));
         n += chunk;
         total += ms;
-        if (total < 300 && !spoke && rms * 3 / 2 > noise) noise = rms * 3 / 2 > 1500 ? 1500 : rms * 3 / 2;   /* the room's own noise */
-        if (rms > noise * 2 + 150) {
+        if (rms > peak) peak = rms;
+        if (rms > loud) {
             spoke += ms;
             quiet = 0;
         } else {
             quiet += ms;
         }
         if (spoke > 150 && quiet > QUIET_MS) break;
-        if (!spoke && total > NOTHING_MS) return 0;
+        if (!spoke && total > NOTHING_MS) break;
         if (alarm_ringing()) return 0;
     }
+    ESP_LOGI(TAG_WALL, "voice: a question of %d ms, %d of it a voice; the room %d, a voice above %d, loudest %d", total, spoke, ambient, loud, peak);
     return spoke > 150 ? n : 0;
 }
 
@@ -233,6 +250,7 @@ static bool converse(char *conversation, size_t cn)
     char path[200];
     snprintf(path, sizeof path, "/api/ha/assist/audio?rate=%d&speak=1&format=wav&conversation=%s", RATE, conversation);
     api_resp_t r = api_post_data(path, question, n * sizeof(int16_t), "application/octet-stream", 16384, 40000);
+    ESP_LOGI(TAG_WALL, "voice: %u bytes sent, the start page answered %d with %u bytes", (unsigned)(n * sizeof(int16_t)), r.status, (unsigned)r.len);
     if (r.status != 200 || !r.body) {
         say(r.why[0] ? r.why : "The start page did not answer.", 5000);
         api_free(&r);
@@ -275,7 +293,10 @@ static void voice_task(void *arg)
         ask_now = false;
         if (!asked) {
             strlcpy(state, "Listening", sizeof state);
-            read_chunk(chunk);
+            int rms = read_chunk(chunk);
+            /* the room: down to a quiet moment at once, up to a louder room slowly (a word is not the room) */
+            if (rms < ambient) ambient = (ambient * 3 + rms) / 4;
+            else ambient += (rms - ambient + 199) / 200;
             if (alarm_ringing() || !VOICE_ON) continue;
             if (wn->detect(wn_model, mono) != WAKENET_DETECTED) continue;
             heard++;
