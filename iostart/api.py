@@ -381,6 +381,13 @@ def wall_feed(request: Request, tz: str = ""):
     return _wall(wall.feed, request, tz)
 
 
+@router.get("/api/wall/days", dependencies=[access.signed_in])
+def wall_days(request: Request, tz: str = "", start: str = "", days: int = 42):
+    """The calendar from one day on, for a month on a wall display: {days: [{date, items}], more}, each event as in
+    the feed (who it is for, its place, its notes). start: YYYY-MM-DD; days: up to 45."""
+    return _wall(wall.days, request, tz, start, days)
+
+
 @router.get("/api/wall/photo/{photo_id}.jpg", dependencies=[access.signed_in])
 def wall_photo(photo_id: str, request: Request, w: int = 1280, h: int = 720):
     """An ioPix photo cut to fill w × h (at most 1920 × 1200), as a baseline JPEG."""

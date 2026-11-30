@@ -174,6 +174,42 @@ def test_feed_event_details(client, apps_answer):
     assert any(path == "/api/occurrences" and p.get("notes") == 1 for _, path, p, _ in asked)
 
 
+def test_days_for_a_month(client, apps_answer):
+    """A month's grid asks for its six weeks at once: the events by day, each as the feed has them."""
+    table, asked, _ = apps_answer
+    table[("iocalendar", "/api/calendars")] = {"items": [{"id": 2, "color": "#2266aa", "name": "Personal", "mine": True}]}
+    table[("iocalendar", "/api/occurrences")] = lambda p: {"items": [
+        {"calendarId": 2, "title": "Trip", "start": "2027-01-04", "end": "2027-01-07", "allDay": True, "location": ""},
+        {"calendarId": 2, "title": "Dentist", "start": "2027-01-12T09:30:00-05:00", "end": "2027-01-12T10:00:00-05:00", "allDay": False, "location": "12 Main St, Town"}]}
+    d = client.get("/api/wall/days?tz=America/New_York&start=2026-12-27&days=42").json()
+    assert [x["date"] for x in d["days"]] == ["2027-01-04", "2027-01-12"] and d["more"] == 0
+    trip, dentist = d["days"][0]["items"][0], d["days"][1]["items"][0]
+    assert trip["allDay"] and trip["day"] == "2027-01-04" and trip["endDay"] == "2027-01-07" and trip["who"][0]["name"].lower() == "alex"
+    assert dentist["place"] == "12 Main St" and dentist["s"] and not dentist["allDay"]
+    start = next(p["start"] for _, path, p, _ in asked if path == "/api/occurrences")
+    assert start.startswith("2026-12-27T00:00:00")
+    assert client.get("/api/wall/days?start=nonsense&days=999").status_code == 200
+
+
+def test_feed_says_whose_an_event_on_a_calendar_of_ones_own_is(client, apps_answer):
+    """The wall is read by the whole family: an event on a calendar of the person signed in, tagged with no one, is
+    theirs; one on a shared calendar is nobody's in particular, and a tag is what it says."""
+    table, _, _ = apps_answer
+    soon = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=30)
+    table[("iocalendar", "/api/calendars")] = {"items": [{"id": 1, "color": "#963522", "name": "Family", "mine": False},
+                                                         {"id": 2, "color": "#2266aa", "name": "Personal", "mine": True}]}
+    table[("iocalendar", "/api/members")] = {"items": [{"id": 7, "name": "ava", "displayName": "Ava", "color": "#2266aa"}]}
+    ev = lambda cal, title, **more: {"calendarId": cal, "title": title, "start": soon.isoformat(), "end": (soon + dt.timedelta(hours=1)).isoformat(),  # noqa: E731
+                                     "allDay": False, "location": "", **more}
+    table[("iocalendar", "/api/occurrences")] = lambda p: {"items": [ev(2, "PTO"), ev(1, "Dinner"), ev(2, "Recital", members=[7])]}
+    d = client.get("/api/wall/feed?tz=America/New_York").json()
+    by = {e["title"]: e for e in d["today"]}
+    assert [w["name"].lower() for w in by["PTO"]["who"]] == ["alex"] and by["PTO"]["who"][0]["color"]
+    assert "who" not in by["Dinner"]
+    assert by["Recital"]["who"] == [{"name": "Ava", "color": "#2266aa"}]
+    assert all("own" not in e for e in d["today"])
+
+
 def test_page_ticks_a_task(client, apps_answer):
     """The start page's own tick: done, then taken back with the step ioTask gave (a repeating task moved on)."""
     table, _, sent = apps_answer

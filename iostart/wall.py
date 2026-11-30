@@ -23,7 +23,7 @@ from collections import OrderedDict
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from iosuite_shared import apppasswords, zones
+from iosuite_shared import apppasswords, family, zones
 
 from iostart import apps, config, homeassistant as ha, layout, weather, widgets
 
@@ -184,12 +184,22 @@ def short_place(loc) -> str:
     return (t.split(",")[0] or "").strip() or t
 
 
-def _event(o: dict, zone) -> dict:
+def _me(user: dict) -> dict | None:
+    """The person the device is signed in as, as an event's `who` names a member of the family: {name, color}."""
+    m = family.get(user["id"])
+    return {"name": str(m.get("displayName") or m.get("name") or "")[:40], "color": m.get("color") or None} if m and m.get("inFamily") else None
+
+
+def _event(o: dict, zone, me: dict | None = None) -> dict:
     out = {"title": str(o.get("title") or "(no title)")[:120], "allDay": bool(o.get("allDay")), "color": o.get("color") or None,
            "place": short_place(o.get("location"))[:80], "location": str(o.get("location") or "")[:200]}
     # what a tap on the event adds, where ioCalendar has any: who of the family it is for, the other people on it, its
     # calendar, its notes
     who = [{"name": str(w.get("name") or "")[:40], "color": w.get("color") or None} for w in o.get("who") or [] if isinstance(w, dict) and w.get("name")][:8]
+    # a wall is read by the whole family, signed in as one of them: an event on that person's own calendar, tagged
+    # with no one, is theirs ("PTO" is Alex's, not the family's)
+    if not who and o.get("own") and me and me["name"]:
+        who = [me]
     more = {"who": who, "people": [str(p)[:60] for p in o.get("people") or []][:8], "calendar": str(o.get("calendar") or "")[:60],
             "notes": re.sub(r"[ \t]+", " ", str(o.get("notes") or "")).strip()[:400], "recurring": bool(o.get("recurring"))}
     out.update({k: v for k, v in more.items() if v})
@@ -245,7 +255,7 @@ def _weather(zone, units: str | None = None) -> dict | None:
     temp = (c.get("temp") or {}).get(u)
     return {"temp": round(temp) if temp is not None else None, "text": c.get("text"), "icon": c.get("icon"),
             "day": c.get("isDay") is not False, "place": w.get("location"), "stale": bool(w.get("stale")),
-            "hours": hours[:12], "days": days[:5], "rain": rain}
+            "hours": hours[:12], "days": days[:5], "rain": rain, "at": weather.point()}
 
 
 HA_TAP = {"light": "toggle", "switch": "toggle", "fan": "toggle", "input_boolean": "toggle", "humidifier": "toggle",
@@ -268,6 +278,23 @@ def _home(user: dict) -> dict | None:
                       "domain": it.get("domain"), "tap": tap})
     return {"items": items[:12], "alerts": [{"name": a.get("name"), "text": a.get("text")} for a in (d.get("alerts") or [])[:3]],
             "error": d.get("error")}
+
+
+def days(request, tz: str = "", start: str = "", count: int = 42) -> dict:
+    """The calendar from one day on, for a month's grid: {days: [{date, items: [event as in the feed]}], more}; days
+    with nothing on are left out. start: YYYY-MM-DD (else today in the zone); count: how many days, up to 45."""
+    user = request.state.user
+    zone_name = tz if _zone_ok(tz) else server_zone()
+    zone = ZoneInfo(zone_name)
+    try:
+        first = dt.date.fromisoformat(start)
+    except ValueError:
+        first = dt.datetime.now(zone).date()
+    count = max(1, min(int(count or 42), 45))
+    got = widgets.fetch(request, "iocalendar", "/api/suite/tile", {"tz": zone_name, "kind": f"days:{first.isoformat()}:{count}"})
+    me = _me(user)
+    return {"days": [{"date": d.get("date"), "items": [_event(o, zone, me) for o in d.get("items") or []]} for d in got.get("days") or []],
+            "more": got.get("more") or 0}
 
 
 PHOTO_KIND = re.compile(r"[a-z]{2,20}(:[A-Za-z0-9_-]{1,40})?")
@@ -309,6 +336,7 @@ def feed(request, tz: str = "") -> dict:
     jobs["weather"] = lambda: _weather(zone, units)
     jobs["home"] = lambda: _home(user)
     got, errors = {}, {}
+    me = _me(user)
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs)) as ex:
         futs = {k: ex.submit(f) for k, f in jobs.items()}
         for k, f in futs.items():
@@ -330,11 +358,11 @@ def feed(request, tz: str = "") -> dict:
                             for b in got["birthdays"].get("items", []) if b.get("in") is not None and b["in"] <= 6][:6]
     if got.get("today"):
         t = got["today"]
-        out["today"] = [_event(o, zone) for o in t.get("today") or []]
+        out["today"] = [_event(o, zone, me) for o in t.get("today") or []]
         out["todayMore"] = t.get("more") or 0
-        out["next"] = _event(t["next"], zone) if t.get("next") else None
+        out["next"] = _event(t["next"], zone, me) if t.get("next") else None
     if got.get("week"):
-        out["days"] = [{"date": d.get("date"), "items": [_event(o, zone) for o in d.get("items") or []]} for d in got["week"].get("days") or []]
+        out["days"] = [{"date": d.get("date"), "items": [_event(o, zone, me) for o in d.get("items") or []]} for d in got["week"].get("days") or []]
     if got.get("tasks"):
         t = got["tasks"]
         out["tasks"] = {"items": [{"id": x.get("id"), "title": str(x.get("title") or "")[:120], "late": bool(x.get("late")),

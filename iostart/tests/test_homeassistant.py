@@ -140,6 +140,103 @@ def test_search(client, monkeypatch):
     assert client.get("/api/ha/search?q=").json()["items"] == []
 
 
+def test_rooms_for_the_wall_displays(client, monkeypatch):
+    """A room: the admin names it and picks its entities (from an area of Home Assistant, or by searching); a wall
+    display shows it, and switches in it what the admin ticked there, on the card or not."""
+    calls = []
+    fake = _fake_ha(calls)
+
+    def call(method, path, body=None, base="", tok=""):
+        if path == "/api/template" and "areas()" in body["template"]:
+            calls.append((method, path, body))
+            return json.dumps([{"id": "living_room", "name": "Living room", "entities": ["sensor.living_temp", "light.kitchen", "scene.movie", "light.not_there"]},
+                               {"id": "attic", "name": "Attic", "entities": []}])
+        return fake(method, path, body, base, tok)
+    monkeypatch.setattr(ha, "_call", call)
+    ha.forget(devices=True)
+    assert client.get("/api/ha/rooms").json() == {"enabled": False, "rooms": [], "canEdit": False}
+    client.post("/api/ha/settings", json={"url": "http://ha.lan:8123/", "token": "s3cret-token"})
+    assert client.get("/api/ha/rooms").json() == {"enabled": True, "rooms": [], "canEdit": True}
+    assert client.get("/api/ha/areas").json() == {"areas": [{"id": "attic", "name": "Attic", "count": 0}, {"id": "living_room", "name": "Living room", "count": 4}]}
+    # an area's entities, what is switched before what is only read
+    found = client.get("/api/ha/search?area=living_room&n=200").json()["items"]
+    assert [f["id"] for f in found] == ["light.kitchen", "scene.movie", "sensor.living_temp"]
+    assert found[0]["light"] == {"brightness": 50, "dims": True}
+    assert [f["id"] for f in client.get("/api/ha/search?area=living_room&q=temp").json()["items"]] == ["sensor.living_temp"]
+    # the room
+    assert client.post("/api/ha/rooms", json={"name": " ", "entities": []}).status_code == 400
+    assert client.post("/api/ha/rooms", json={"name": "Den", "entities": [{"id": "not an id"}]}).status_code == 400
+    r = client.post("/api/ha/rooms", json={"name": "Living  room", "entities": [{"id": "light.kitchen", "control": True}, {"id": "lock.front_door"},
+                                                                                {"id": "sensor.living_temp", "name": "Inside"}, {"id": "light.kitchen"}]})
+    assert r.status_code == 200 and r.json() == {"id": "living-room", "name": "Living room", "entities": [
+        {"id": "light.kitchen", "name": "", "control": True}, {"id": "lock.front_door", "name": "", "control": False}, {"id": "sensor.living_temp", "name": "Inside", "control": False}]}
+    assert client.post("/api/ha/rooms", json={"name": "Living room", "entities": []}).json()["id"] == "living-room-2"
+    assert client.delete("/api/ha/rooms/living-room-2").json() == {"ok": True} and client.delete("/api/ha/rooms/living-room-2").status_code == 404
+    assert client.get("/api/ha/rooms").json()["rooms"] == [{"id": "living-room", "name": "Living room", "count": 3}]
+    d = client.get("/api/ha/rooms/living-room").json()
+    assert d["enabled"] and d["name"] == "Living room" and [(i["id"], i["control"]) for i in d["items"]] == [
+        ("light.kitchen", True), ("lock.front_door", False), ("sensor.living_temp", False)]
+    assert d["items"][2]["name"] == "Inside" and d["items"][2]["text"] == "21.5°C"
+    assert client.get("/api/ha/rooms/nowhere").status_code == 404
+    # switching: what the room ticks, though the card has none of it
+    assert client.get("/api/ha").json()["items"] == []
+    assert client.post("/api/ha/light.kitchen/toggle").status_code == 200
+    assert client.post("/api/ha/lock.front_door/off").status_code == 403   # in the room, not ticked
+    assert client.post("/api/ha/switch.heater/toggle").status_code == 403  # in no room
+    assert client.post("/api/ha/light.kitchen/set", json={"brightness": 30}).status_code == 200
+    assert ("POST", "/api/services/light/turn_on", {"entity_id": "light.kitchen", "brightness_pct": 30}) in calls
+    assert client.post("/api/ha/light.kitchen/set", json={"brightness": 0}).status_code == 400
+    # the room made over: its name, its order, its ticks
+    r = client.put("/api/ha/rooms/living-room", json={"name": "Lounge", "entities": [{"id": "lock.front_door", "control": True}, {"id": "light.kitchen"}]})
+    assert r.status_code == 200 and r.json()["id"] == "living-room" and r.json()["name"] == "Lounge"
+    assert client.put("/api/ha/rooms/nowhere", json={"name": "X", "entities": []}).status_code == 404
+    assert client.post("/api/ha/light.kitchen/toggle").status_code == 403
+    assert [(i["id"], i["control"]) for i in client.get("/api/ha/rooms/living-room?edit=1").json()["items"]] == [("lock.front_door", True), ("light.kitchen", False)]
+    # a viewer's display shows the room and switches nothing, and only an admin makes or changes one
+    testing.add_account(client, {"name": "kid", "password": "secret123", "role": "viewer"})
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/login", json={"name": "kid", "password": "secret123"}).status_code == 200
+    assert client.get("/api/ha/rooms").json() == {"enabled": True, "rooms": [{"id": "living-room", "name": "Lounge", "count": 2}], "canEdit": False}
+    assert not any(i["control"] for i in client.get("/api/ha/rooms/living-room").json()["items"])
+    assert client.post("/api/ha/lock.front_door/off").status_code == 403
+    assert client.put("/api/ha/rooms/living-room", json={"name": "Mine", "entities": []}).status_code == 403
+    assert client.post("/api/ha/rooms", json={"name": "Mine", "entities": []}).status_code == 403
+    assert client.delete("/api/ha/rooms/living-room").status_code == 403 and client.get("/api/ha/areas").status_code == 403
+
+
+def test_a_media_player(client, monkeypatch):
+    """What plays, its picture through this server, and play, pause, skip and volume as the player offers them."""
+    calls = []
+    st = {"entity_id": "media_player.den", "state": "playing", "attributes": {
+        "friendly_name": "Den", "media_title": "So What", "media_artist": "Miles Davis", "media_album_name": "Kind of Blue", "volume_level": 0.4,
+        "entity_picture": "/api/media_player_proxy/media_player.den?token=t&cache=c", "supported_features": 1 | 4 | 32 | 16384}}
+
+    def call(method, path, body=None, base="", tok=""):
+        calls.append((method, path, body))
+        return [dict(st)] if path == "/api/states" else [] if path.startswith("/api/services/") else dict(st) if path.startswith("/api/states/") else None
+    monkeypatch.setattr(ha, "_call", call)
+    monkeypatch.setattr(ha, "_raw", lambda path: (b"\x89PNG", "image/png; charset=binary") if path.startswith("/api/media_player_proxy/") else (b"<html>", "text/html"))
+    ha.forget(devices=True)
+    client.post("/api/ha/settings", json={"url": "http://ha.lan:8123/", "token": "s3cret-token", "entities": [{"id": "media_player.den", "control": True}]})
+    m = client.get("/api/ha").json()["items"][0]["media"]
+    assert m["title"] == "So What" and m["artist"] == "Miles Davis" and m["album"] == "Kind of Blue" and m["volume"] == 40
+    assert (m["canPause"], m["canPlay"], m["canNext"], m["canPrevious"], m["canVolume"]) == (True, True, True, False, True)
+    assert m["picture"].startswith("api/ha/media_player.den/picture?v=") and "token" not in m["picture"]
+    r = client.get("/" + m["picture"])
+    assert r.status_code == 200 and r.content == b"\x89PNG" and r.headers["content-type"] == "image/png"
+    assert client.get("/api/ha/light.kitchen/picture").status_code == 404
+    assert client.post("/api/ha/media_player.den/set", json={"action": "next"}).status_code == 200
+    assert ("POST", "/api/services/media_player/media_next_track", {"entity_id": "media_player.den"}) in calls
+    assert client.post("/api/ha/media_player.den/set", json={"action": "previous"}).status_code == 400   # it has none
+    assert client.post("/api/ha/media_player.den/set", json={"volume": 55}).status_code == 200
+    assert ("POST", "/api/services/media_player/volume_set", {"entity_id": "media_player.den", "volume_level": 0.55}) in calls
+    assert client.post("/api/ha/media_player.den/set", json={"volume": 101}).status_code == 400
+    st["attributes"]["entity_picture"] = "https://images.example.com/cover.jpg"   # one anyone may fetch: named as it is
+    ha.forget()
+    assert client.get("/api/ha").json()["items"][0]["media"]["picture"] == "https://images.example.com/cover.jpg"
+    assert client.get("/api/ha/media_player.den/picture").status_code == 404        # this server fetches nothing from elsewhere
+
+
 def test_layout_has_the_home_card(client):
     L = client.put("/api/me/layout", json={"hidden": ["home"], "cards": ["home", "bookmarks"]}).json()
     assert L["hidden"] == ["home"] and L["cards"] == ["home", "bookmarks"]
@@ -238,7 +335,7 @@ def test_climate_and_cover_popups(client, monkeypatch):
     assert client.post("/api/ha/cover.blind/set", json={"action": "close"}).status_code == 403      # not ticked
     client.post("/api/ha/settings", json={"entities": [{"id": "climate.living", "control": True}, {"id": "cover.garage", "control": True}, {"id": "cover.blind", "control": True}]})
     assert client.post("/api/ha/cover.blind/set", json={"position": 25}).json()["cover"]["position"] == 25
-    assert client.post("/api/ha/light.kitchen/set", json={"action": "open"}).status_code == 400    # not a popup entity
+    assert client.post("/api/ha/switch.heater/set", json={"action": "open"}).status_code == 400    # not a popup entity
 
 
 def test_live_feed_keeps_the_copy_and_streams_the_card(client, monkeypatch):

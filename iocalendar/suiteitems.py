@@ -101,9 +101,10 @@ def _cancelled(o: dict) -> bool:
 
 class _Calendars(dict):
     """{calendar id: its colour}, as _colors gives it, with what an event's details name besides: each calendar's
-    name, and the family (who an event is for)."""
+    name, the family (who an event is for), and which calendars are the viewer's own."""
     names: dict = {}
     family: dict = {}
+    own: frozenset = frozenset()
 
 
 def _about(local) -> _Calendars:
@@ -114,18 +115,21 @@ def _about(local) -> _Calendars:
     out = _Calendars({c["id"]: c.get("color") for c in cals.get("items", [])})
     out.names = {c["id"]: c.get("name") for c in cals.get("items", [])}
     out.family = {} if isinstance(fam, Exception) else {m["id"]: m for m in fam.get("items", [])}
+    out.own = frozenset(c["id"] for c in cals.get("items", []) if c.get("mine"))
     return out
 
 
 def _pick(o: dict, colors: dict) -> dict:
     """An occurrence as the tile shows it, and what its details add where there is any: who of the family it is for
-    ({name, color}), the other people on it, the calendar it is on, its notes, whether it repeats."""
+    ({name, color}), the other people on it, the calendar it is on, its notes, whether it repeats, and whether it is on
+    a calendar of the viewer's own (own: a screen the whole family reads says whose such an event is)."""
     out = {"title": o.get("title") or "(no title)", "start": o.get("start"), "end": o.get("end"), "allDay": bool(o.get("allDay")),
            "location": o.get("location"), "color": colors.get(o.get("calendarId"))}
     fam = getattr(colors, "family", {})
     who = [{"name": fam[i].get("displayName") or fam[i].get("name"), "color": fam[i].get("color")} for i in o.get("members") or [] if i in fam]
     more = {"who": who, "people": [str(p) for p in (o.get("people") or []) if p][:12], "calendar": getattr(colors, "names", {}).get(o.get("calendarId")),
-            "notes": (o.get("notes") or "")[:600], "recurring": bool(o.get("recurring"))}
+            "notes": (o.get("notes") or "")[:600], "recurring": bool(o.get("recurring")),
+            "own": o.get("calendarId") in getattr(colors, "own", ())}
     out.update({k: v for k, v in more.items() if v})
     return out
 
@@ -162,12 +166,14 @@ def today(local, tz: str, n: int) -> dict:
     return out
 
 
-def week(local, tz: str, days: int = 7, n: int = 12, who: int | None = None) -> dict:
+def week(local, tz: str, days: int = 7, n: int = 12, who: int | None = None, since: dt.date | None = None) -> dict:
     """{days: [{date, items: [occurrence]}], more}: the coming `days` days after today, each with its events (cancelled
     ones left out), up to n events in all; days without any are left out. who: only the events that are for that member
-    of the family."""
+    of the family. since: the days from that one on instead (a month's grid on a wall display)."""
     zone = _zone(tz)
     start = (dt.datetime.now(zone) + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    if since:
+        start = dt.datetime.combine(since, dt.time(), zone)
     end = start + dt.timedelta(days=days)
     colors, occ = local.both(lambda: _about(local), lambda: _occurrences(local, start, end))
     by_day: dict[str, list] = {}
@@ -191,9 +197,19 @@ def week(local, tz: str, days: int = 7, n: int = 12, who: int | None = None) -> 
     return {"days": [{"date": d, "items": by_day[d]} for d in sorted(by_day)], "more": max(0, total - n)}
 
 
+MAX_DAYS = 45   # a month's grid, six weeks, and a little
+
+
 def tile(local, tz, n, kind):
-    """kind: nothing (today), "week", or "week:<id>" (the week of one member of the family)."""
+    """kind: nothing (today), "week", "week:<id>" (the week of one member of the family), or "days:<YYYY-MM-DD>:<n>"
+    (n days from that one, up to MAX_DAYS, with up to 400 events: a month's grid)."""
     what, _, who = (kind or "").partition(":")
+    if what == "days":
+        day, _, count = who.partition(":")
+        try:
+            return week(local, tz, days=max(1, min(int(count or 42), MAX_DAYS)), n=400, since=dt.date.fromisoformat(day))
+        except ValueError:
+            return {"days": [], "more": 0}
     return week(local, tz, who=int(who) if who.isdigit() else None) if what == "week" else today(local, tz, n or 3)
 
 
