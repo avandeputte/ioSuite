@@ -214,11 +214,17 @@ this day, last night's sleep…).
 - **Rooms for the wall displays**: a wall display (the [ioWall](https://github.com/avandeputte/iosuite-apps/tree/main/iowall)
   tablet) has a Home page of its own for the room it hangs in. The rooms are Home Assistant's own areas, with what it has in each (`/api/ha/rooms`), so there is no second
   list to keep: a room shows what people use of its area (the lights, the thermostat, the players, the room's
-  temperature, its doors and windows) and leaves out what Home Assistant itself keeps aside. An admin picks the room
+  temperature, its doors and windows). An admin picks the room
   on the display, which is what lets the displays switch in it: lights, switches, fans, players and thermostats by a
   tap, a lock or a cover only when the admin says so there; the admin may also hide an entity or show one more, room
   by room. A light that dims takes a brightness, and a media player shows
   what it plays, with its picture (fetched by this server, with the token), play, pause, skip and volume.
+  A display sets more than on and off (`/api/ha/<entity>/set`, each checked against what the entity itself offers): a
+  fan's or an air purifier's speed, mode, swing and direction; a thermostat's temperature or range, mode, fan, preset,
+  swing and humidity; a light's white, color and effect; a cover's position and tilt; a player's source, sound, mute,
+  shuffle and repeat; a humidifier, a vacuum, a water heater, a select, a number. What Home Assistant keeps aside on a
+  device (its settings and upkeep: a purifier's child lock, its display, what is left of its filter) is no tile of the
+  room: a display shows it with its device, and sets it only once the admin says so in the room.
 - **Ask Home Assistant**: Home Assistant's voice assistant (Assist), typed or spoken, for everyone signed in. A
   microphone by the search box, on the Home card and on the wall display opens a panel that listens until a pause,
   shows what Home Assistant heard and what it answers, and reads the answer aloud; the search box offers "Ask" for

@@ -167,8 +167,11 @@ def test_rooms_for_the_wall_displays(client, monkeypatch):
     # the room as it is by itself: what is switched before what is only read; nothing is switched before an admin put it on a display
     d = client.get("/api/ha/rooms/living_room").json()
     assert d["enabled"] and d["name"] == "Living room" and d["on"] is False
-    assert [(i["id"], i["control"]) for i in d["items"]] == [("light.kitchen", False), ("lock.front_door", False), ("sensor.living_temp", False)]
-    assert d["items"][0]["light"] == {"brightness": 50, "dims": True} and d["items"][2]["text"] == "21.5°C"
+    assert [(i["id"], i["control"]) for i in d["items"]] == [("light.kitchen", False), ("lock.front_door", False), ("sensor.living_temp", False),
+                                                             ("switch.heater", False)]
+    assert d["items"][0]["light"]["brightness"] == 50 and d["items"][0]["light"]["dims"] is True and d["items"][2]["text"] == "21.5°C"
+    # what Home Assistant keeps aside is shown with its device and is no tile of the room; a device's things say which device
+    assert [i.get("aside", False) for i in d["items"]] == [False, False, False, True] and d["items"][1]["device"] == "dev_lock"
     assert client.get("/api/ha/rooms/nowhere").status_code == 404
     assert client.post("/api/ha/light.kitchen/toggle").status_code == 403
     # an admin puts it on a display: the light is switched by a tap, the lock only shown
@@ -178,24 +181,26 @@ def test_rooms_for_the_wall_displays(client, monkeypatch):
     assert client.put("/api/ha/rooms/living_room", json={}).json() == {"id": "living_room", "name": "Living room", "on": True, "entities": {}}
     assert [r["on"] for r in client.get("/api/ha/rooms").json()["rooms"]] == [False, True]
     d = client.get("/api/ha/rooms/living_room").json()
-    assert d["on"] and [(i["id"], i["control"]) for i in d["items"]] == [("light.kitchen", True), ("lock.front_door", False), ("sensor.living_temp", False)]
+    assert d["on"] and [(i["id"], i["control"]) for i in d["items"]] == [("light.kitchen", True), ("lock.front_door", False), ("sensor.living_temp", False),
+                                                                         ("switch.heater", False)]
     assert client.get("/api/ha").json()["items"] == []  # the card has none of it
     assert client.post("/api/ha/light.kitchen/toggle").status_code == 200
     assert client.post("/api/ha/lock.front_door/off").status_code == 403   # in the room, only shown
-    assert client.post("/api/ha/switch.heater/toggle").status_code == 403  # in the room, left out
+    assert client.post("/api/ha/switch.heater/toggle").status_code == 403  # a setting of its device: shown, not switched
     assert client.post("/api/ha/light.kitchen/set", json={"brightness": 30}).status_code == 200
     assert ("POST", "/api/services/light/turn_on", {"entity_id": "light.kitchen", "brightness_pct": 30}) in calls
     assert client.post("/api/ha/light.kitchen/set", json={"brightness": 0}).status_code == 400
     # the admin's picker: what the room leaves out too, each with how the room has it
     e = client.get("/api/ha/rooms/living_room?edit=1").json()["items"]
     assert [(i["id"], i["how"], i["taps"]) for i in e] == [("light.kitchen", "tap", True), ("lock.front_door", "show", True),
-                                                             ("sensor.living_temp", "show", False), ("switch.heater", "hide", True)]
-    # the admin's word: the lock by a tap, the heater shown, the light left out; an entity of another area is not kept
-    r = client.put("/api/ha/rooms/living_room", json={"entities": {"lock.front_door": "tap", "switch.heater": "show", "light.kitchen": "hide", "light.elsewhere": "tap",
+                                                             ("sensor.living_temp", "show", False), ("switch.heater", "show", True)]
+    # the admin's word: the lock and the heater by a tap, the light left out; an entity of another area is not kept
+    r = client.put("/api/ha/rooms/living_room", json={"entities": {"lock.front_door": "tap", "switch.heater": "tap", "light.kitchen": "hide", "light.elsewhere": "tap",
                                                                     "sensor.living_temp": "show"}})   # as the room has it by itself: not kept
-    assert r.json()["entities"] == {"lock.front_door": "tap", "switch.heater": "show", "light.kitchen": "hide"}
+    assert r.json()["entities"] == {"lock.front_door": "tap", "switch.heater": "tap", "light.kitchen": "hide"}
     d = client.get("/api/ha/rooms/living_room").json()
-    assert [(i["id"], i["control"]) for i in d["items"]] == [("switch.heater", False), ("lock.front_door", True), ("sensor.living_temp", False)]
+    assert [(i["id"], i["control"]) for i in d["items"]] == [("lock.front_door", True), ("sensor.living_temp", False), ("switch.heater", True)]
+    assert client.post("/api/ha/switch.heater/toggle").status_code == 200
     assert client.post("/api/ha/light.kitchen/toggle").status_code == 403 and client.post("/api/ha/light.elsewhere/toggle").status_code == 403
     assert client.post("/api/ha/lock.front_door/off").status_code == 200
     # a viewer's display shows the room and switches nothing, and only an admin puts a room on a display or changes it
@@ -247,6 +252,126 @@ def test_a_media_player(client, monkeypatch):
     ha.forget()
     assert client.get("/api/ha").json()["items"][0]["media"]["picture"] == "https://images.example.com/cover.jpg"
     assert client.get("/api/ha/media_player.den/picture").status_code == 404        # this server fetches nothing from elsewhere
+
+
+def test_a_purifier_and_what_else_is_set(client, monkeypatch):
+    """A wall display's panels: an air purifier (a fan) with its speed, its modes and its swing, and its own settings and
+    filter beside it; a thermostat's swing and humidity; a light's white and color; a vacuum; a select and a number.
+    Each checked against what the entity offers, and only where the room lets a tap in."""
+    calls = []
+    states = {s["entity_id"]: s for s in [
+        {"entity_id": "fan.purifier", "state": "on", "attributes": {"friendly_name": "Purifier", "supported_features": 1 | 2 | 8 | 16 | 32, "percentage": 33,
+                                                                    "percentage_step": 33.333, "preset_mode": "auto", "preset_modes": ["auto", "sleep"], "oscillating": False}},
+        {"entity_id": "switch.purifier_child_lock", "state": "off", "attributes": {"friendly_name": "Purifier child lock"}},
+        {"entity_id": "select.purifier_display", "state": "dim", "attributes": {"friendly_name": "Purifier display", "options": ["off", "dim", "bright"]}},
+        {"entity_id": "sensor.purifier_filter", "state": "71", "attributes": {"friendly_name": "Purifier filter life", "unit_of_measurement": "%"}},
+        {"entity_id": "sensor.purifier_signal", "state": "-60", "attributes": {"friendly_name": "Purifier signal", "unit_of_measurement": "dBm", "device_class": "signal_strength"}},
+        {"entity_id": "sensor.purifier_pm25", "state": "4", "attributes": {"friendly_name": "Purifier PM2.5", "unit_of_measurement": "µg/m³", "device_class": "pm25"}},
+        {"entity_id": "climate.den", "state": "cool", "attributes": {"friendly_name": "Den", "supported_features": 1 | 4 | 8 | 32, "temperature": 22, "hvac_modes": ["off", "cool"],
+                                                                     "swing_mode": "off", "swing_modes": ["off", "vertical"], "humidity": 45, "min_humidity": 35, "max_humidity": 60}},
+        {"entity_id": "light.lamp", "state": "on", "attributes": {"friendly_name": "Lamp", "supported_color_modes": ["color_temp", "hs"], "brightness": 255, "color_temp_kelvin": 2700,
+                                                                  "min_color_temp_kelvin": 2200, "max_color_temp_kelvin": 6500, "rgb_color": [255, 180, 107],
+                                                                  "supported_features": 4, "effect_list": ["none", "candle"]}},
+        {"entity_id": "vacuum.robot", "state": "docked", "attributes": {"friendly_name": "Robot", "supported_features": 4 | 8 | 16 | 32 | 512 | 8192, "fan_speed": "standard",
+                                                                        "fan_speed_list": ["quiet", "standard", "max"]}},
+        {"entity_id": "input_number.volume_limit", "state": "40.0", "attributes": {"friendly_name": "Volume limit", "min": 0, "max": 80, "step": 5}},
+        {"entity_id": "humidifier.den", "state": "on", "attributes": {"friendly_name": "Humidifier", "supported_features": 1, "humidity": 45, "min_humidity": 30, "max_humidity": 70,
+                                                                      "mode": "normal", "available_modes": ["normal", "eco"]}},
+    ]}
+
+    def call(method, path, body=None, base="", tok=""):
+        calls.append((method, path, body))
+        if path == "/api/config":
+            return {"location_name": "Casa", "version": "2026.11.1"}
+        if path == "/api/states":
+            return list(states.values())
+        if path.startswith("/api/states/"):
+            return states.get(path.split("/api/states/", 1)[1])
+        if path.startswith("/api/services/"):
+            return [states[body["entity_id"]]]
+        raise AssertionError(path)
+    monkeypatch.setattr(ha, "_call", call)
+    monkeypatch.setattr(ha, "_registries", lambda: [
+        [{"area_id": "den", "name": "Den"}], [{"id": "dev_purifier", "area_id": "den"}],
+        [{"entity_id": "fan.purifier", "device_id": "dev_purifier"}, {"entity_id": "sensor.purifier_pm25", "device_id": "dev_purifier"},
+         {"entity_id": "switch.purifier_child_lock", "device_id": "dev_purifier", "entity_category": "config"},
+         {"entity_id": "select.purifier_display", "device_id": "dev_purifier", "entity_category": "config"},
+         {"entity_id": "sensor.purifier_filter", "device_id": "dev_purifier", "entity_category": "diagnostic"},
+         {"entity_id": "sensor.purifier_signal", "device_id": "dev_purifier", "entity_category": "diagnostic"}] +
+        [{"entity_id": e, "area_id": "den"} for e in ("climate.den", "light.lamp", "vacuum.robot", "input_number.volume_limit", "humidifier.den")]])
+    monkeypatch.setattr(ha.time, "sleep", lambda s: None)
+    ha.forget(devices=True)
+    client.post("/api/ha/settings", json={"url": "http://ha.lan:8123", "token": "s3cret-token"})
+    assert client.get("/api/ha/rooms").json()["rooms"] == [{"id": "den", "name": "Den", "count": 7, "on": False}]   # its own things: not the purifier's settings
+    assert client.put("/api/ha/rooms/den", json={}).status_code == 200
+    by = {i["id"]: i for i in client.get("/api/ha/rooms/den").json()["items"]}
+    assert "sensor.purifier_signal" not in by    # a signal strength is nobody's business on a wall
+    assert by["fan.purifier"]["fan"] == {"speed": 33, "step": 33.333, "canSpeed": True, "oscillating": False, "canOscillate": True, "direction": None, "canDirection": False,
+                                         "preset": "auto", "presets": ["auto", "sleep"]}
+    assert by["fan.purifier"]["text"] == "On · Auto" and by["fan.purifier"]["device"] == "dev_purifier" and by["fan.purifier"]["control"] and "aside" not in by["fan.purifier"]
+    # the purifier's own settings and its filter: with it (the same device), shown, and not set until the admin says so
+    for eid in ("switch.purifier_child_lock", "select.purifier_display", "sensor.purifier_filter"):
+        assert by[eid]["aside"] is True and by[eid]["device"] == "dev_purifier" and by[eid]["control"] is False, eid
+    assert by["select.purifier_display"]["select"] == {"option": "dim", "options": ["off", "dim", "bright"]} and by["sensor.purifier_filter"]["text"] == "71%"
+    assert "aside" not in by["sensor.purifier_pm25"] and by["sensor.purifier_pm25"]["device"] == "dev_purifier"
+    assert client.post("/api/ha/select.purifier_display/set", json={"option": "off"}).status_code == 403
+    assert client.post("/api/ha/switch.purifier_child_lock/on").status_code == 403
+
+    def did(domain, service, **data):
+        return ("POST", f"/api/services/{domain}/{service}", data) in calls
+    # the purifier
+    assert client.post("/api/ha/fan.purifier/set", json={"speed": 66}).status_code == 200 and did("fan", "set_percentage", entity_id="fan.purifier", percentage=66)
+    assert client.post("/api/ha/fan.purifier/set", json={"speed": 0}).status_code == 200 and did("fan", "turn_off", entity_id="fan.purifier")
+    assert client.post("/api/ha/fan.purifier/set", json={"speed": 101}).status_code == 400
+    assert client.post("/api/ha/fan.purifier/set", json={"preset": "sleep"}).status_code == 200 and did("fan", "set_preset_mode", entity_id="fan.purifier", preset_mode="sleep")
+    assert client.post("/api/ha/fan.purifier/set", json={"preset": "turbo"}).status_code == 400
+    assert client.post("/api/ha/fan.purifier/set", json={"oscillating": True}).status_code == 200 and did("fan", "oscillate", entity_id="fan.purifier", oscillating=True)
+    assert client.post("/api/ha/fan.purifier/set", json={"oscillating": "yes"}).status_code == 400
+    assert client.post("/api/ha/fan.purifier/set", json={"direction": "reverse"}).status_code == 400   # it turns one way only
+    assert client.post("/api/ha/fan.purifier/set", json={}).status_code == 400
+    # the admin lets the display into its settings
+    assert client.put("/api/ha/rooms/den", json={"entities": {"select.purifier_display": "tap", "switch.purifier_child_lock": "tap", "sensor.purifier_filter": "hide"}}).status_code == 200
+    by = {i["id"]: i for i in client.get("/api/ha/rooms/den").json()["items"]}
+    assert by["select.purifier_display"]["control"] and by["switch.purifier_child_lock"]["control"] and "sensor.purifier_filter" not in by
+    assert client.post("/api/ha/select.purifier_display/set", json={"option": "off"}).status_code == 200
+    assert did("select", "select_option", entity_id="select.purifier_display", option="off")
+    assert client.post("/api/ha/select.purifier_display/set", json={"option": "disco"}).status_code == 400
+    assert client.post("/api/ha/switch.purifier_child_lock/on").status_code == 200
+    assert client.post("/api/ha/sensor.purifier_pm25/set", json={"value": 1}).status_code == 400
+    # the thermostat's swing and humidity
+    c = by["climate.den"]["climate"]
+    assert (c["swing"], c["swings"], c["canHumidity"], c["targetHumidity"], c["minHumidity"], c["maxHumidity"]) == ("off", ["off", "vertical"], True, 45, 35, 60)
+    assert client.post("/api/ha/climate.den/set", json={"swing": "vertical"}).status_code == 200 and did("climate", "set_swing_mode", entity_id="climate.den", swing_mode="vertical")
+    assert client.post("/api/ha/climate.den/set", json={"swing": "both"}).status_code == 400
+    assert client.post("/api/ha/climate.den/set", json={"humidity": 50}).status_code == 200 and did("climate", "set_humidity", entity_id="climate.den", humidity=50)
+    assert client.post("/api/ha/climate.den/set", json={"humidity": 90}).status_code == 400
+    # the light's white, color and effect
+    lt = by["light.lamp"]["light"]
+    assert (lt["canKelvin"], lt["kelvin"], lt["minKelvin"], lt["maxKelvin"], lt["canColor"], lt["color"], lt["effects"]) == (True, 2700, 2200, 6500, True, [255, 180, 107], ["none", "candle"])
+    assert client.post("/api/ha/light.lamp/set", json={"kelvin": 4000}).status_code == 200 and did("light", "turn_on", entity_id="light.lamp", color_temp_kelvin=4000)
+    assert client.post("/api/ha/light.lamp/set", json={"kelvin": 9000}).status_code == 400
+    assert client.post("/api/ha/light.lamp/set", json={"color": [0, 120, 255]}).status_code == 200 and did("light", "turn_on", entity_id="light.lamp", rgb_color=[0, 120, 255])
+    assert client.post("/api/ha/light.lamp/set", json={"color": [0, 120, 256]}).status_code == 400
+    assert client.post("/api/ha/light.lamp/set", json={"color": "red"}).status_code == 400
+    assert client.post("/api/ha/light.lamp/set", json={"effect": "candle"}).status_code == 200 and did("light", "turn_on", entity_id="light.lamp", effect="candle")
+    assert client.post("/api/ha/light.lamp/set", json={"effect": "strobe"}).status_code == 400
+    # the vacuum
+    assert by["vacuum.robot"]["vacuum"] == {"canStart": True, "canPause": True, "canStop": True, "canDock": True, "canLocate": True, "canSpot": False,
+                                            "fan": "standard", "fans": ["quiet", "standard", "max"]}
+    assert client.post("/api/ha/vacuum.robot/set", json={"action": "start"}).status_code == 200 and did("vacuum", "start", entity_id="vacuum.robot")
+    assert client.post("/api/ha/vacuum.robot/set", json={"action": "dock"}).status_code == 200 and did("vacuum", "return_to_base", entity_id="vacuum.robot")
+    assert client.post("/api/ha/vacuum.robot/set", json={"action": "spot"}).status_code == 400
+    assert client.post("/api/ha/vacuum.robot/set", json={"fan": "max"}).status_code == 200 and did("vacuum", "set_fan_speed", entity_id="vacuum.robot", fan_speed="max")
+    # a number, a humidifier
+    assert by["input_number.volume_limit"]["number"] == {"value": 40.0, "min": 0, "max": 80, "step": 5, "unit": ""}
+    assert client.post("/api/ha/input_number.volume_limit/set", json={"value": 55}).status_code == 200 and did("input_number", "set_value", entity_id="input_number.volume_limit", value=55.0)
+    assert client.post("/api/ha/input_number.volume_limit/set", json={"value": 81}).status_code == 400
+    assert client.post("/api/ha/input_number.volume_limit/set", json={"value": True}).status_code == 400
+    assert by["humidifier.den"]["humidifier"] == {"target": 45, "current": None, "min": 30, "max": 70, "mode": "normal", "modes": ["normal", "eco"], "action": None}
+    assert by["humidifier.den"]["text"] == "On · 45%"
+    assert client.post("/api/ha/humidifier.den/set", json={"humidity": 55}).status_code == 200 and did("humidifier", "set_humidity", entity_id="humidifier.den", humidity=55)
+    assert client.post("/api/ha/humidifier.den/set", json={"mode": "eco"}).status_code == 200 and did("humidifier", "set_mode", entity_id="humidifier.den", mode="eco")
+    assert client.post("/api/ha/humidifier.den/set", json={"humidity": 20}).status_code == 400
 
 
 def test_layout_has_the_home_card(client):
@@ -328,8 +453,10 @@ def test_climate_and_cover_popups(client, monkeypatch):
                                            "entities": [{"id": "climate.living", "control": True}, {"id": "cover.garage", "control": True}, {"id": "cover.blind"}]})
     by = {i["id"]: i for i in client.get("/api/ha").json()["items"]}
     assert by["climate.living"]["climate"] == {"mode": "heat", "modes": ["off", "heat", "cool", "auto"], "action": "heating", "current": 20.5, "target": 21.0, "low": None, "high": None,
-                                               "min": 7, "max": 30, "step": 0.5, "humidity": None, "fan": "auto", "fans": ["auto", "low", "high"], "preset": "home", "presets": ["home", "away"], "unit": "°F"}
-    assert by["cover.garage"]["cover"] == {"position": None, "canOpen": True, "canClose": True, "canPosition": False, "canStop": True, "moving": False}
+                                               "min": 7, "max": 30, "step": 0.5, "humidity": None, "fan": "auto", "fans": ["auto", "low", "high"], "preset": "home", "presets": ["home", "away"], "swing": None, "swings": [], "canHumidity": False, "targetHumidity": None,
+                                               "minHumidity": 30, "maxHumidity": 99, "unit": "°F"}
+    assert by["cover.garage"]["cover"] == {"position": None, "canOpen": True, "canClose": True, "canPosition": False, "canStop": True, "moving": False,
+                                           "tilt": None, "canTilt": False}
     assert by["cover.blind"]["cover"]["canPosition"] is True and by["cover.blind"]["cover"]["position"] == 60
     # the thermostat
     r = client.post("/api/ha/climate.living/set", json={"temperature": 22.5}).json()
