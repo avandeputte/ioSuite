@@ -281,14 +281,11 @@ static void voice_task(void *arg)
             heard++;
             ESP_LOGI(TAG_WALL, "voice: heard the wake word");
         }
-        if (!FEED->can_ask) {
-            say("Home Assistant's assistant is not set up on the start page.", 5000);
-        } else {
-            char conversation[80] = "";
-            for (int turn = 0; turn < TURNS && converse(conversation, sizeof conversation); turn++) {
-            }
+        /* asked whatever the start page said it can: its own answer says why not, when it cannot.
+           The wake word's memory is left as it is after one: its clean() falls over in this model. */
+        char conversation[80] = "";
+        for (int turn = 0; turn < TURNS && converse(conversation, sizeof conversation); turn++) {
         }
-        wn->clean(wn_model);   /* what the speaker just said is not a wake word */
     }
 }
 
