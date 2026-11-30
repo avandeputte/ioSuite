@@ -637,7 +637,7 @@ def state(user) -> dict:
     """What Settings › TRMNL shows of this: the person's devices, the layouts and how many screens each takes."""
     return {"devices": [public(d) for d in devices_of(user["id"])],
             "layouts": [{"key": k, "places": trmnldraw.sizes(k)} for k in trmnldraw.LAYOUTS], "refreshes": list(REFRESH), "buttons": list(BUTTON),
-            "deviceServer": address(), "devicePaths": list(PATHS)}
+            "deviceServer": address(), "deviceLocal": local_address(), "devicePaths": list(PATHS)}
 
 
 def claim(user, code: str) -> dict:
@@ -735,11 +735,16 @@ def configure(user, dev_id: int, b: dict) -> dict:
 
 
 def address():
-    """The address to give a device (its Wi-Fi setup page, "custom server"): the start page's own inside the network,
-    the port of its pages, where a device is not asked to sign in through Cloudflare Access or a reverse proxy (the
-    port for devices and native apps serves those apps' calls only, iosuite_shared.doors). None when the copy
-    listens on this machine only (HOST=127.0.0.1) or is in a container without INTERNAL_URL: the page then says what
-    to do."""
+    """The address to give a device (its Wi-Fi setup page, "custom server"): the start page's own (PUBLIC_URL), the
+    name people know, which stays when the machine's IP address changes; else its address inside the network at the
+    port of its pages. Never the port for devices and native apps: that serves those apps' calls only
+    (iosuite_shared.doors). None when neither is known (no PUBLIC_URL, and the copy listens on this machine only or
+    is in a container without INTERNAL_URL): the page then says what to do."""
+    return (config.PUBLIC_URL or "").rstrip("/") or local_address()
+
+
+def local_address():
+    """The start page's address inside the network, at the port of its pages; None when a device cannot reach it."""
     u = suite.local_url(APP, "web")
     if not u or re.match(r"https?://(127\.|localhost|\[::1\])", u):
         return None

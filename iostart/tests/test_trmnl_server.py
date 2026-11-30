@@ -289,7 +289,12 @@ def test_deleting_a_person_takes_their_devices(client, paired):
 
 def test_the_address_for_a_device(monkeypatch):
     from iosuite_shared import suite
+    from iostart import config
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://start.example.com/")
     monkeypatch.setattr(suite, "local_url", lambda app=None, door="web", **k: "http://192.168.1.20:8630")
+    assert trmnlserver.address() == "https://start.example.com"  # the name people know, not an IP address that can change
+    assert trmnlserver.local_address() == "http://192.168.1.20:8630"
+    monkeypatch.setattr(config, "PUBLIC_URL", "")
     assert trmnlserver.address() == "http://192.168.1.20:8630"
     monkeypatch.setattr(suite, "local_url", lambda app=None, door="web", **k: "http://127.0.0.1:8630")
     assert trmnlserver.address() is None  # on this machine only: a device cannot reach it
