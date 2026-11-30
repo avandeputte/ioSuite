@@ -175,9 +175,10 @@ export async function setTrmnl(el) {
   const where = d.deviceServer
     ? [h('li', null, 'In the TRMNL’s Wi-Fi setup, where it asks for the server, enter this address instead of TRMNL’s own:',
       h('div', { class: 'trmnl-addr' }, h('code', null, d.deviceServer), copy(d.deviceServer)),
-      h('span', { class: 'muted small' }, 'The device cannot sign in, so it has to reach the start page inside your network, not through Cloudflare Access.'))]
+      h('span', { class: 'muted small' }, 'The device cannot sign in, so this address has to reach the start page without Cloudflare Access in between, as it does from inside your network.',
+        d.deviceLocal && d.deviceLocal !== d.deviceServer ? [' If it does not, enter ', h('code', null, d.deviceLocal), ' instead.'] : null))]
     : [h('li', null, 'In the TRMNL’s Wi-Fi setup, where it asks for the server, enter the start page’s address inside your network instead of TRMNL’s own. ',
-      h('span', { class: 'muted small' }, 'This start page does not say it has one: it listens on this machine only (HOST in its config.env) or runs in a container without INTERNAL_URL. Through a reverse proxy, let ',
+      h('span', { class: 'muted small' }, 'This start page does not say it has one: it has no address of its own set (PUBLIC_URL), and it listens on this machine only (HOST in its config.env) or runs in a container without INTERNAL_URL. Through a reverse proxy, let ',
         d.devicePaths.map((x, i) => [i ? (i === d.devicePaths.length - 1 ? ' and ' : ', ') : '', h('code', null, x)]), ' pass without a sign-in.'))];
   // the two ways, one at a time: the page opens on the one in use
   let way = d.devices.length || !d.screens.some((x) => x.push) ? 'own' : 'cloud';
