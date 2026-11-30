@@ -80,6 +80,7 @@ void app_main(void)
         ota_start();
         vTaskDelay(pdMS_TO_TICKS(500));
     }
+    voice_start();   /* "Jarvis": the microphone opens once listening is switched on in Settings */
     boot_running();
     ESP_LOGI(TAG_WALL, "ioWall %s", wall_version());
     /* a pull request's build measures its own screen once the wall is up: a board on a cable is restarted for it */

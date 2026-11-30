@@ -324,7 +324,8 @@ def feed(request, tz: str = "") -> dict:
            "weather": got.get("weather"), "home": got.get("home"), "birthdays": None, "today": None, "todayMore": 0,
            "next": None, "days": None, "tasks": None, "photos": None, "errors": errors,
            "can": {"addTask": "iotask" in has, "addEvent": "iocalendar" in has and user.get("role") != "viewer",
-                   "favorite": pix, "home": user.get("role") in ("editor", "admin")}}
+                   "favorite": pix, "home": user.get("role") in ("editor", "admin"),
+                   "ask": ha.assist_on()}}
     if got.get("birthdays"):
         out["birthdays"] = [{"name": b.get("name"), "in": b.get("in"), "label": b.get("label") or "birthday", "turns": b.get("turns")}
                             for b in got["birthdays"].get("items", []) if b.get("in") is not None and b["in"] <= 6][:6]

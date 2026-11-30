@@ -213,7 +213,9 @@ static void toast_gone(lv_timer_t *t)
     toast_timer = NULL;
 }
 
-void ui_toast(const char *text)
+void ui_toast(const char *text) { ui_toast_ms(text, 3500); }
+
+void ui_toast_ms(const char *text, int ms)
 {
     if (!toast) {
         toast = lv_label_create(lv_layer_top());
@@ -233,7 +235,7 @@ void ui_toast(const char *text)
     lv_obj_move_foreground(toast);
     lv_obj_align(toast, LV_ALIGN_BOTTOM_MID, 0, -P(40));
     if (toast_timer) lv_timer_delete(toast_timer);
-    toast_timer = lv_timer_create(toast_gone, 3500, NULL);
+    toast_timer = lv_timer_create(toast_gone, ms, NULL);
     lv_timer_set_repeat_count(toast_timer, 1);
 }
 

@@ -12,6 +12,8 @@
 
 wall_settings_t S;
 uint32_t VIEWS_OFF;
+uint8_t VOICE_ON;
+bool VOICE_STOPPED;
 
 static void defaults(void)
 {
@@ -44,6 +46,11 @@ void settings_load(void)
         return;
     }
     if (nvs_get_u32(h, "views_off", &VIEWS_OFF) != ESP_OK) VIEWS_OFF = 0;
+    if (nvs_get_u8(h, "voice", &VOICE_ON) != ESP_OK) VOICE_ON = 0;
+    if (VOICE_ON == 2) {   /* the last run stopped while the microphone was starting: not again by itself */
+        VOICE_ON = 0;
+        VOICE_STOPPED = true;
+    }
     wall_settings_t got;
     size_t n = sizeof got;
     if (nvs_get_blob(h, "cfg", &got, &n) == ESP_OK && n == sizeof got && got.version == CFG_VERSION) {
@@ -62,7 +69,7 @@ void settings_load(void)
  * on at once, and what a switch, a slider let go and a row of chips set one after another goes out in as few writes
  * as it takes. */
 static TaskHandle_t saver;
-static volatile bool cfg_due, views_due;
+static volatile bool cfg_due, views_due, voice_due;
 
 static void write_now(void)
 {
@@ -81,6 +88,10 @@ static void write_now(void)
         views_due = false;
         nvs_set_u32(h, "views_off", VIEWS_OFF);
     }
+    if (voice_due) {
+        voice_due = false;
+        nvs_set_u8(h, "voice", VOICE_ON);
+    }
     nvs_commit(h);
     nvs_close(h);
 }
@@ -89,7 +100,7 @@ static void save_loop(void *arg)
 {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        while (cfg_due || views_due) write_now();
+        while (cfg_due || views_due || voice_due) write_now();
     }
 }
 
@@ -113,6 +124,13 @@ void settings_save_views(void)
     else write_now();
 }
 
+void settings_save_voice(void)
+{
+    voice_due = true;
+    if (saver) xTaskNotifyGive(saver);
+    else write_now();
+}
+
 void settings_forget_sign_in(void)
 {
     S.token[0] = 0;
@@ -126,4 +144,6 @@ void settings_reset(void)
     settings_save();
     VIEWS_OFF = 0;
     settings_save_views();
+    VOICE_ON = 0;
+    settings_save_voice();
 }

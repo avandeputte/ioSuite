@@ -98,15 +98,16 @@ async def ha_assist(request: Request):
 
 
 @router.post("/api/ha/assist/audio", dependencies=[access.signed_in])
-async def ha_assist_audio(request: Request, rate: int = 16000, conversation: str = "", speak: bool = False):
+async def ha_assist_audio(request: Request, rate: int = 16000, conversation: str = "", speak: bool = False, format: str = ""):
     """Anyone signed in. A spoken question: the body is the sound itself, 16-bit mono PCM (little-endian) at `rate`,
     or a WAV file of the same kind; up to about 45 seconds. The same answer as the typed one, with `heard`: the words
-    Home Assistant made of it. 422 when it heard no words."""
+    Home Assistant made of it. 422 when it heard no words. format=wav: the spoken answer as a WAV file (16 kHz,
+    16-bit, mono), for a device that decodes no MP3 (the wall display)."""
     _assist_on()
     data = await request.body()
     speak = speak and ha.assist_speaks()
     d = await run_in_threadpool(_ha, assist.ask, audio=data, rate=rate, conversation=conversation, speak=speak,
-                                pipeline=ha.assist_pipeline())
+                                pipeline=ha.assist_pipeline(), wav=format == "wav")
     return _answer(d, speak)
 
 

@@ -264,6 +264,7 @@ static bool parse(const char *text, wall_feed_t *f)
     f->can_add_event = jbool(can, "addEvent");
     f->can_fav = jbool(can, "favorite");
     f->can_home = jbool(can, "home");
+    f->can_ask = jbool(can, "ask");
     cJSON_Delete(root);
     f->ok = true;
     return true;

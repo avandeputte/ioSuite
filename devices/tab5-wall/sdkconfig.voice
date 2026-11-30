@@ -1,0 +1,3 @@
+# "Jarvis" (main/voice.c): the one wake word model the build packs into the app. No other speech model is used:
+# the question itself is understood by Home Assistant.
+CONFIG_SR_WN_WN9_JARVIS_TTS=y

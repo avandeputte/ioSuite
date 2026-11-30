@@ -134,6 +134,16 @@ void settings_save_views(void) { sim_saves++; }
 void settings_forget_sign_in(void) {}
 void settings_reset(void) {}
 
+/* voice.c: as on a board that listens, switched on */
+uint8_t VOICE_ON = 1;
+bool VOICE_STOPPED;
+void settings_save_voice(void) { sim_saves++; }
+void voice_start(void) {}
+bool voice_built(void) { return true; }
+void voice_set(bool on) { VOICE_ON = on; }
+void voice_ask(void) {}
+void voice_text(char *out, size_t n) { snprintf(out, n, "Listening · microphone 2%% · heard “Jarvis” 3 times"); }
+
 /* net.c */
 net_state_t net_state(void) { return NET_UP; }
 const char *net_ip(void) { return "192.168.1.57"; }

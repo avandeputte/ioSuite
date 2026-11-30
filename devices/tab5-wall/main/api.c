@@ -35,8 +35,22 @@ api_resp_t api_request(const char *method, const char *path, const char *body, s
     return api_request_auth(method, path, body, max, base, NULL);
 }
 
+static api_resp_t request(const char *method, const char *path, const void *body, int blen, const char *ctype,
+                          size_t max, const char *base, const char *authorization, int timeout_ms);
+
 api_resp_t api_request_auth(const char *method, const char *path, const char *body, size_t max, const char *base,
                             const char *authorization)
+{
+    return request(method, path, body, body ? (int)strlen(body) : 0, "application/json", max, base, authorization, 15000);
+}
+
+api_resp_t api_post_data(const char *path, const void *data, size_t len, const char *ctype, size_t max, int timeout_ms)
+{
+    return request("POST", path, data, (int)len, ctype, max, NULL, NULL, timeout_ms);
+}
+
+static api_resp_t request(const char *method, const char *path, const void *body, int blen, const char *ctype,
+                          size_t max, const char *base, const char *authorization, int timeout_ms)
 {
     api_resp_t r = {0};
     const char *server = base ? base : S.server;
@@ -54,7 +68,7 @@ api_resp_t api_request_auth(const char *method, const char *path, const char *bo
     snprintf(url, sizeof url, "%s%s", server, path);
     esp_http_client_config_t c = {
         .url = url,
-        .timeout_ms = 15000,
+        .timeout_ms = timeout_ms,
         .buffer_size = 4096,
         .buffer_size_tx = 2048,
         .crt_bundle_attach = esp_crt_bundle_attach,
@@ -77,10 +91,9 @@ api_resp_t api_request_auth(const char *method, const char *path, const char *bo
         snprintf(auth, sizeof auth, "Bearer %s", S.token);
         esp_http_client_set_header(h, "Authorization", auth);
     }
-    esp_http_client_set_header(h, "Accept", "application/json, image/jpeg");
-    int blen = body ? (int)strlen(body) : 0;
+    esp_http_client_set_header(h, "Accept", "application/json, image/jpeg, audio/wav");
     if (body) {
-        esp_http_client_set_header(h, "Content-Type", "application/json");
+        esp_http_client_set_header(h, "Content-Type", ctype);
     }
     esp_err_t e = esp_http_client_open(h, blen);
     if (e != ESP_OK) {
@@ -89,11 +102,15 @@ api_resp_t api_request_auth(const char *method, const char *path, const char *bo
         esp_http_client_cleanup(h);
         return r;
     }
-    if (blen && esp_http_client_write(h, body, blen) != blen) {
-        r.status = -1;
-        strlcpy(r.why, "The request was cut off", sizeof r.why);
-        esp_http_client_cleanup(h);
-        return r;
+    for (int sent = 0; sent < blen;) {   /* a recording goes out a piece at a time */
+        int n = esp_http_client_write(h, (const char *)body + sent, blen - sent > 16384 ? 16384 : blen - sent);
+        if (n <= 0) {
+            r.status = -1;
+            strlcpy(r.why, "The request was cut off", sizeof r.why);
+            esp_http_client_cleanup(h);
+            return r;
+        }
+        sent += n;
     }
     int64_t clen = esp_http_client_fetch_headers(h);
     r.status = esp_http_client_get_status_code(h);

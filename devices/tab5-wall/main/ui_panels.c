@@ -541,7 +541,7 @@ void ui_ringing(bool on, const char *what)
 
 /* ------------------------------------------------------------------ settings */
 
-static lv_obj_t *ota_lbl, *frames_lbl;
+static lv_obj_t *ota_lbl, *frames_lbl, *voice_lbl;
 static lv_timer_t *ota_timer;
 
 static void on_clock24(lv_event_t *e)
@@ -612,11 +612,27 @@ static void ota_tick(lv_timer_t *t)
     char took[120];
     ui_frames_text(took, sizeof took);
     kit_set_text(frames_lbl, took);
+    if (voice_lbl) {
+        char v[160];
+        voice_text(v, sizeof v);
+        kit_set_text(voice_lbl, v);
+    }
 }
 
 static void on_check(lv_event_t *e)
 {
     ota_check_now(true);
+}
+
+static void on_voice(lv_event_t *e)
+{
+    voice_set(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+static void on_ask(lv_event_t *e)
+{
+    kit_close_panel();
+    voice_ask();
 }
 
 static void on_measure(lv_event_t *e)
@@ -626,7 +642,7 @@ static void on_measure(lv_event_t *e)
 
 static void on_settings_closed(lv_event_t *e)
 {
-    ota_lbl = frames_lbl = NULL;
+    ota_lbl = frames_lbl = voice_lbl = NULL;
 }
 
 /* a view's chip: lit while it is swiped to */
@@ -737,6 +753,17 @@ void ui_show_settings(void)
     r = setting(c, "Power");
     power_text(t, sizeof t);
     kit_label(r, font_text(26), DIM, t);
+
+    /* "Jarvis", on a board whose microphone this build knows (voice.c) */
+    if (voice_built()) {
+        r = setting(c, "Listen for “Jarvis”");
+        toggle(r, VOICE_ON != 0, on_voice);
+        kit_button(r, "Ask now", on_ask, NULL, false);
+        voice_text(t, sizeof t);
+        voice_lbl = kit_label(c, font_text(24), DIM, t);
+        lv_obj_set_size(voice_lbl, lv_pct(100), lv_font_get_line_height(font_text(24)));   /* changes every second: a fixed size */
+        line(c, 22, DIM, "Say “Jarvis” or “hey Jarvis”, wait for the beep, then ask Home Assistant. The wake word is heard on this display; only the question after it goes to the start page. Ask now does the same without the wake word.");
+    }
 
     /* how long the screen takes to draw, measured here: the one way to know on a board nobody has a probe on */
     r = setting(c, "Screen");
