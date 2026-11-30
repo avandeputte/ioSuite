@@ -21,6 +21,12 @@
     "GET /api/bookmarks/site-icon"
   ],
   "order": 10,
+  "appstore": {
+    "name": "ioStart",
+    "url": "https://apps.apple.com/app/iostart/id6834241241",
+    "devices": "iPhone and iPad",
+    "hint": "Your day, your news feeds and the bookmarks, with a share sheet entry and home screen widgets."
+  },
   "aside": "the start page",
   "compose": {
     "name": "home",
@@ -198,6 +204,29 @@
       "type": "switch",
       "default": "1",
       "hint": "Show the warnings Home Assistant itself raises on the start page. Off: only the things picked above. Set in Settings › Home page.",
+      "byApp": true
+    },
+    {
+      "name": "HA_ASSIST",
+      "label": "Ask Home Assistant",
+      "type": "switch",
+      "default": "1",
+      "hint": "Home Assistant's voice assistant on the start page, typed or spoken, for everyone signed in. Set in Settings › Home page.",
+      "byApp": true
+    },
+    {
+      "name": "HA_ASSIST_SPEAK",
+      "label": "Home Assistant answers aloud",
+      "type": "switch",
+      "default": "1",
+      "hint": "The assistant's answer is read aloud as well as shown. Set in Settings › Home page.",
+      "byApp": true
+    },
+    {
+      "name": "HA_ASSIST_PIPELINE",
+      "label": "Home Assistant's assistant",
+      "type": "text",
+      "hint": "Which of Home Assistant's assistants answers; empty for the one it prefers. Set in Settings › Home page.",
       "byApp": true
     }
   ],

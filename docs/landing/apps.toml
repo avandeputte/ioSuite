@@ -11,7 +11,8 @@
 #   alone                       what it needs to run on its own
 #   together                    what it does with each other app (app = the other app's key)
 #   links                       more links for the top of the page (optional)
-#   appstore                    the App Store link of its iPhone app, shown as Apple's badge at the top of the page (optional)
+#   appstore                    the App Store link of its app for iPhone (and iPad), shown as Apple's badge at the top of the page (optional)
+#   appstore_name               that app's name on the App Store, where it is not the app's own (optional)
 #
 # Keep it true to the app: the guide's page (docs/apps/<key>.md) is the reference for what each app does.
 
@@ -27,6 +28,7 @@ hero_alt = "The ioStart start page: a tile per app with today on it, birthdays, 
 phone = "iostart-phone.jpg"
 phone_alt = "The start page on a phone"
 alone = "ioStart needs the Shared ioSuite database and nothing else. Without other apps it is a page of bookmarks, the weather and a search box; each app you add brings its own tile."
+appstore = "https://apps.apple.com/app/iostart/id6834241241"
 
 [[iostart.highlights]]
 title = "A glimpse of each app"
@@ -57,7 +59,7 @@ title = "Weather and Home Assistant"
 text = "AccuWeather (a free key) for the forecast, and Home Assistant entities you can switch from the page."
 [[iostart.features]]
 title = "Bookmarks"
-text = "Groups of links with their status, the ioStart Bookmarks extension for Chrome, Edge, Firefox and the others, and an iPhone app."
+text = "Groups of links with their status, the ioStart Bookmarks extension for Chrome, Edge, Firefox and the others, and the ioStart app for iPhone and iPad on the App Store."
 [[iostart.features]]
 title = "One MCP server for the suite"
 text = "Connect an AI assistant here once and it gets every app's tools, each app still deciding what you may do there."
@@ -147,6 +149,7 @@ hero_alt = "ioNote with folders, tags and a note open"
 phone = "ionote-phone.jpg"
 phone_alt = "ioNote's notes on a phone"
 alone = "ioNote needs its database and the Shared ioSuite database. Text recognition for pictures added in the web app is optional (RapidOCR, about 60 MB); the Mac and iPhone read the text on the device."
+appstore = "https://apps.apple.com/app/ionote/id6828201341"
 
 [[ionote.highlights]]
 title = "Folders, tags and pins"
@@ -165,7 +168,7 @@ title = "The clipboard Inbox"
 text = "On the Mac, everything you copy and every screenshot lands in an Inbox on that Mac. Right-click › Save to ioNote in any app."
 [[ionote.features]]
 title = "iPhone and iPad"
-text = "The same notes, with paste and photos, from the native app."
+text = "The same notes, with paste and photos, from the ioNote app on the App Store."
 [[ionote.features]]
 title = "Offline"
 text = "The apps work without the server and send their changes when it is back."
@@ -691,6 +694,8 @@ hero_alt = "The ioHealth dashboard: activity rings, last night's sleep and the t
 phone = "iohealth-phone.jpg"
 phone_alt = "The ioHealth dashboard on a phone"
 alone = "ioHealth needs its database, the Shared ioSuite database, and the ioHealthSync app on each iPhone. Health data only exists on the iPhone, so it is iPhone only."
+appstore = "https://apps.apple.com/app/iohealthsync/id6832069715"
+appstore_name = "ioHealthSync"
 
 [[iohealth.highlights]]
 title = "The dashboard"
@@ -718,7 +723,7 @@ title = "Correlations and records"
 text = "How any two metrics move together, and your bests."
 [[iohealth.features]]
 title = "ioHealthSync"
-text = "Everything or the types you pick, incremental, in the background, signed in with your suite account."
+text = "The iPhone app, on the App Store: everything or the types you pick, incremental, in the background, signed in with your suite account."
 [[iohealth.features]]
 title = "Take it with you"
 text = "CSV of any chart, PDF of any page, and a JSON API with app passwords for scripts."

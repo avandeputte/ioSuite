@@ -4,6 +4,8 @@
 [ioHealth](../iohealth/), [ioCalendar](../iocalendar/), [ioTask](../iotask/), [ioRecipe](../iorecipe/), [ioThings](../iothings/), [ioMoney](../iomoney/),
 [ioContact](../iocontact/), [ioNote](../ionote/)).*
 
+<a href="https://apps.apple.com/app/iostart/id6834241241"><img src="../iosuite_shared/static/public/app-store-badge.svg" alt="Download ioStart on the App Store" height="40"></a>
+
 A self-hosted home page for the family: a tile per app, signed in with the suite's shared accounts ([`iosuite_shared`](../iosuite_shared/)), so
 one sign-in here is a sign-in everywhere the page links to. FastAPI and a single-page vanilla JS app, built the same
 way as the other io apps, with its few settings in MariaDB / MySQL. Each tile shows what matters today in its app (today's events, photos from
@@ -207,6 +209,15 @@ this day, last night's sleep…).
   to every open page (server-sent events) when something on the card or one of the alerts changes, so a light switched
   at the wall shows within a second; without the
   websocket (HA_FEED=0) the states come in one call kept five seconds.
+- **Ask Home Assistant**: Home Assistant's voice assistant (Assist), typed or spoken, for everyone signed in. A
+  microphone by the search box, on the Home card and on the wall display opens a panel that listens until a pause,
+  shows what Home Assistant heard and what it answers, and reads the answer aloud; the search box offers "Ask" for
+  what is typed there ("turn off the kitchen lights": Enter asks). The server is the bridge: it runs the question
+  through Home Assistant's Assist pipeline over its websocket with the one token (`POST /api/ha/assist` for words,
+  `POST /api/ha/assist/audio` for 16-bit mono sound, raw or a WAV file), so anything that can post sound here can ask,
+  the wall display's firmware in time too. Assist reaches whatever is exposed to Assist in Home Assistant, not only
+  the entities picked for the card. Settings › Home page: on or off, which assistant answers, answers aloud or not.
+  The microphone needs https (or localhost).
 - **Bookmarks**: one tree of folders and links, as a browser keeps them, on a page of its own
   (`#/bookmarks`, from the start page and the gear menu). Each person's bookmarks are their own (members, editors and
   admins keep some; nobody else sees them), and the start page's admins share folders and links with everyone (the
@@ -236,8 +247,8 @@ this day, last night's sleep…).
   front (no offline copy). On a phone it has a search box, rows to tap, a ⋯ menu per link and folder, and a short
   link form (the address; the name is the site's address when left empty). Sign-in is the page's own: behind
   Cloudflare Access a home-screen app signs in once by itself (it keeps its own cookies, apart from the browser's).
-- **ioStart, the iPhone and iPad app** ([avandeputte/iosuite-apps](https://github.com/avandeputte/iosuite-apps), folder
-  `iostart/`): the tree with search and editing, a share sheet entry that bookmarks the page open in any browser, and a
+- **ioStart, the iPhone and iPad app** (on the [App Store](https://apps.apple.com/app/iostart/id6834241241); source in
+  [avandeputte/iosuite-apps](https://github.com/avandeputte/iosuite-apps), folder `iostart/`): the tree with search and editing, a share sheet entry that bookmarks the page open in any browser, and a
   built-in browser (WebKit) for opening bookmarks inside the app, a Today screen (what the start page's Today card
   lists: events, tasks to tick off, birthdays, the week's bills, with what you switched off in Customize left out), the
   feed reader (the same feeds, read and starred as on the page), plus home screen widgets (today, the next event,
@@ -342,6 +353,7 @@ iosuite set iostart HA_FEED 0    # no value: back to the default
 | `HA_URL` | where Home Assistant answers (`http://homeassistant.local:8123`); its token is under Settings › Keys |
 | `HA_NAME`, `HA_ENTITIES` | what Home Assistant calls the house and the things picked in Settings › Home page › Home Assistant: that screen writes them |
 | `HA_BUILTIN_ALERTS` | show the warnings Home Assistant itself raises (`1` or `0`; on by default) |
+| `HA_ASSIST`, `HA_ASSIST_SPEAK`, `HA_ASSIST_PIPELINE` | Home Assistant's voice assistant on the page (`1` or `0`; on by default), its answers read aloud (`1` or `0`; on by default), and which assistant answers (empty: the one Home Assistant prefers): Settings › Home page writes them |
 | `SITE_ICONS` | fetch the bookmarked sites' icons (`1` or `0`; on by default) |
 | `TIMERS_LOOP` | send “timer done” notifications (`1` or `0`; on by default) |
 | `NEWS_LOOP` | fetch followed feeds in the background (`1` or `0`; on by default) |
@@ -412,7 +424,7 @@ news/              the reader: __init__.py feeds fetched once for everybody, eac
 inbox/             the suite's inbox by email: __init__.py what is kept, what kind each message is, whose, filing it as its
                    sender, the job; mail.py IMAP and a message taken apart; api.py its routes (/api/inbox)
 homeassistant/     Home Assistant: __init__.py the settings, the chosen entities and their state, switching them, the search, the
-                   alerts; api.py its routes (/api/ha); feed.py its websocket: state changes folded into the copy, streamed to the pages
+                   alerts; api.py its routes (/api/ha); assist.py the voice assistant (Assist); feed.py its websocket: state changes folded into the copy, streamed to the pages
 trmnl/             TRMNL e-ink screens: __init__.py the screens and their data; api.py the routes; push.py the pushes to TRMNL's
                    cloud; server.py the devices that ask this server; draw.py the screens drawn without a browser; markup/, fonts/
 keys.py            its keys and tokens (Home Assistant, AccuWeather, the mailbox password), kept with the suite's (Settings › Keys)

@@ -1,6 +1,7 @@
 /* Home Assistant on the start page: the Home card and the alerts. */
 import { dialog, fail, icon } from '../../api/auth/frame.js';
 import { h } from '../../api/auth/ui.js';
+import { assistButton } from './assist.js';
 import { api, quiet, S } from './core.js';
 import { wgHead } from './tiles.js';
 
@@ -151,6 +152,7 @@ function renderHomeCard(el, d) {
   quiet(el, !(d.items || []).length && !(d.alerts || []).length);
   const title = wgHead(o.title || d.name || 'Home', null);
   title.append(h('a', { class: 'muted', href: d.url, title: d.url, target: '_blank', rel: 'noreferrer' }, 'Home Assistant'));
+  if (d.assist) title.append(assistButton('iconbtn', { small: true }));
   if (d.error) { el.replaceChildren(title, h('div', { class: 'muted small' }, d.error)); return; }
   // what needs attention (a leak, a problem, a low battery, a chosen entity's "alert when"), inside the card above its tiles
   const al = d.alerts || [];

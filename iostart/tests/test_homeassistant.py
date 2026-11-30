@@ -322,3 +322,158 @@ def test_the_card_is_built_once_and_the_settings_read_once(client, monkeypatch):
     # a change of the settings shows at once
     client.post("/api/ha/settings", json={"entities": [{"id": "light.kitchen", "name": "Stove light", "control": True}]})
     assert ha.home()["items"][0]["name"] == "Stove light"
+
+
+# ------------------------------------------------------------------ the voice assistant (Assist)
+
+class _FakeWs:
+    """Home Assistant's websocket as the assistant's bridge meets it: it takes the run, the sound, and answers with
+    the pipeline's events."""
+
+    def __init__(self, script):
+        self.script = script      # run → the events to answer with
+        self.sent, self.out, self.audio, self.closed = [], [], b"", False
+
+    def send(self, m):
+        if isinstance(m, bytes):
+            assert m[:1] == b"\x07"   # every message of sound starts with the handler's byte
+            if len(m) == 1:
+                self.out += self.script(self.sent[-1], self.audio)[1:]
+            self.audio += m[1:]
+            return
+        m = json.loads(m)
+        self.sent.append(m)
+        if m["type"] == "assist_pipeline/pipeline/list":
+            self.out.append({"id": m["id"], "type": "result", "success": True, "result": {
+                "pipelines": [{"id": "01abc", "name": "Home Assistant", "language": "en"}, {"id": "02def", "name": "Jarvis", "language": "en"}],
+                "preferred_pipeline": "01abc"}})
+        else:
+            events = self.script(m, None)
+            self.out += events if m["start_stage"] == "intent" else events[:1]
+
+    def recv(self, timeout=None):
+        if not self.out:
+            raise TimeoutError()
+        m = self.out.pop(0)
+        return json.dumps(m)
+
+    def close(self):
+        self.closed = True
+
+
+def _ev(kind, data=None):
+    return {"id": 1, "type": "event", "event": {"type": kind, "data": data or {}}}
+
+
+def _pipeline(heard="turn off the kitchen lights", said="Turned off the light", error=None, more=False):
+    def script(run, audio):
+        ev = [_ev("run-start", {"conversation_id": "conv1", "runner_data": {"stt_binary_handler_id": 7, "timeout": 30}})]
+        if run["start_stage"] == "stt":
+            ev += [_ev("stt-start"), _ev("stt-end", {"stt_output": {"text": heard}})] if heard else []
+        if error:
+            return ev + [_ev("error", {"code": error, "message": "it failed"})]
+        ev += [_ev("intent-start"), _ev("intent-end", {"intent_output": {"conversation_id": "conv1", "continue_conversation": more,
+               "response": {"speech": {"plain": {"speech": said}}, "response_type": "action_done"}}})]
+        if run["end_stage"] == "tts":
+            ev += [_ev("tts-start"), _ev("tts-end", {"tts_output": {"url": "/api/tts_proxy/abc123_en-us_x.mp3", "mime_type": "audio/mpeg"}})]
+        return ev + [_ev("run-end")]
+    return script
+
+
+def _assist(client, monkeypatch, script=None):
+    from iostart.homeassistant import assist
+    _setup(client, monkeypatch)
+    made = []
+
+    def connect():
+        made.append(_FakeWs(script or _pipeline()))
+        return made[-1]
+    monkeypatch.setattr(assist, "_connect", connect)
+    return made
+
+
+def test_assist_typed(client, monkeypatch):
+    made = _assist(client, monkeypatch)
+    card = client.get("/api/ha").json()
+    assert card["assist"] is True and card["assistSpeak"] is True
+    r = client.post("/api/ha/assist", json={"text": "  turn off   the kitchen lights "})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"heard": "turn off the kitchen lights", "said": "Turned off the light", "conversation": "conv1", "more": False, "audio": ""}
+    run = made[0].sent[0]
+    assert run["type"] == "assist_pipeline/run" and run["start_stage"] == "intent" and run["end_stage"] == "intent"
+    assert run["input"] == {"text": "turn off the kitchen lights"} and "pipeline" not in run and "conversation_id" not in run
+    assert made[0].closed
+    # a follow-up in the same conversation, answered aloud, by the assistant picked in Settings
+    assert client.post("/api/ha/settings", json={"assistPipeline": "02def"}).json()["assistPipeline"] == "02def"
+    d = client.post("/api/ha/assist", json={"text": "and the hall", "conversation": "conv1", "speak": True}).json()
+    assert d["audio"] == "api/ha/assist/say/abc123_en-us_x.mp3"
+    run = made[1].sent[0]
+    assert run["end_stage"] == "tts" and run["conversation_id"] == "conv1" and run["pipeline"] == "02def"
+    assert client.post("/api/ha/assist", json={"text": " "}).status_code == 400
+    assert client.post("/api/ha/settings", json={"assistPipeline": "no good!"}).status_code == 400
+
+
+def test_assist_spoken(client, monkeypatch):
+    made = _assist(client, monkeypatch)
+    sound = bytes(range(256)) * 80   # 20,480 bytes: more than two messages
+    r = client.post("/api/ha/assist/audio?rate=16000&speak=1", content=sound, headers={"Content-Type": "application/octet-stream"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["heard"] == "turn off the kitchen lights" and d["said"] == "Turned off the light" and d["audio"].endswith(".mp3")
+    ws = made[0]
+    assert ws.sent[0]["start_stage"] == "stt" and ws.sent[0]["input"] == {"sample_rate": 16000} and ws.audio == sound
+    # a WAV file says its own rate and loses its header
+    wav = (b"RIFF" + (36 + 8000).to_bytes(4, "little") + b"WAVEfmt " + (16).to_bytes(4, "little") + (1).to_bytes(2, "little") + (1).to_bytes(2, "little")
+           + (8000).to_bytes(4, "little") + (16000).to_bytes(4, "little") + (2).to_bytes(2, "little") + (16).to_bytes(2, "little") + b"data" + (8000).to_bytes(4, "little") + b"\x01\x02" * 4000)
+    assert client.post("/api/ha/assist/audio", content=wav).status_code == 200
+    assert made[1].sent[0]["input"] == {"sample_rate": 8000} and made[1].audio == b"\x01\x02" * 4000
+    # nothing in it, a rate Home Assistant does not take, too much
+    assert client.post("/api/ha/assist/audio", content=b"\x00" * 100).status_code == 400
+    assert client.post("/api/ha/assist/audio?rate=12345", content=sound).status_code == 400
+    assert client.post("/api/ha/assist/audio", content=b"\x00" * 1_600_000).status_code == 413
+
+
+def test_assist_errors_and_switch(client, monkeypatch):
+    made = _assist(client, monkeypatch, _pipeline(heard="", error="stt-no-text-recognized"))
+    r = client.post("/api/ha/assist/audio", content=b"\x00\x01" * 8000)
+    assert r.status_code == 422 and r.json()["detail"] == "I did not catch that."
+    made = _assist(client, monkeypatch, _pipeline(error="intent-failed"))
+    r = client.post("/api/ha/assist", json={"text": "do the thing"})
+    assert r.status_code == 502 and "could not work that out" in r.json()["detail"]
+    # the assistants, for Settings
+    assert client.get("/api/ha/assist/pipelines").json() == {"pipelines": [{"id": "01abc", "name": "Home Assistant", "language": "en"},
+                                                                         {"id": "02def", "name": "Jarvis", "language": "en"}], "preferred": "01abc"}
+    # not aloud when Settings says so, and nothing at all when switched off
+    s = client.post("/api/ha/settings", json={"assistSpeak": False}).json()
+    assert s["assistSpeak"] is False and s["assist"] is True
+    made = _assist(client, monkeypatch)
+    assert client.post("/api/ha/assist", json={"text": "hello", "speak": True}).json()["audio"] == ""
+    assert made[0].sent[0]["end_stage"] == "intent"
+    assert client.post("/api/ha/settings", json={"assist": False}).json()["assist"] is False
+    assert client.get("/api/ha").json()["assist"] is False
+    assert client.post("/api/ha/assist", json={"text": "hello"}).status_code == 403
+    assert client.get("/api/ha/assist/say/abc.mp3").status_code == 403
+    client.post("/api/ha/settings", json={"assist": True, "assistSpeak": True, "assistPipeline": ""})
+
+
+def test_assist_say(client, monkeypatch):
+    from iostart.homeassistant import assist
+    from iosuite_shared import links
+    _assist(client, monkeypatch)
+    asked = []
+
+    class _R:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self, n=-1): return b"ID3sound"
+
+    def call(req, timeout=None):
+        asked.append((req.full_url, req.get_header("Authorization")))
+        return _R()
+    monkeypatch.setattr(links, "call", call)
+    r = client.get("/api/ha/assist/say/abc123_en-us_x.mp3")
+    assert r.status_code == 200 and r.content == b"ID3sound" and r.headers["content-type"] == "audio/mpeg"
+    assert asked == [("http://ha.lan:8123/api/tts_proxy/abc123_en-us_x.mp3", None)]   # the token stays home
+    assert client.get("/api/ha/assist/say/..%2Fconfig.mp3").status_code == 404
+    assert client.get("/api/ha/assist/say/abc.exe").status_code == 404
+    assert assist.pcm(b"\x00" * 6400, 16000) == (b"\x00" * 6400, 16000)

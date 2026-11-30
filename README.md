@@ -46,9 +46,14 @@ Cloudflare, AI assistants (MCP), updates, configuration, and a page for each app
 | [`iosuite_shared/`](iosuite_shared/) | | what every app uses: accounts, sign-in, roles, settings, the host, the `iosuite` command | |
 | [`iosuite_demo/`](iosuite_demo/) | | the demo data (a made-up family of four) | |
 
-ioPix has an app for iPhone and iPad:
+Four apps have an app for iPhone (and iPad) on the App Store:
 
-<a href="https://apple.co/3XBqfTQ"><img src="iopix/static/icons/app-store-badge.svg" alt="Download ioPix on the App Store" height="40"></a>
+| App | On the App Store | |
+|---|---|---|
+| ioPix | ioPix | <a href="https://apple.co/3XBqfTQ"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioPix on the App Store" height="40"></a> |
+| ioNote | ioNote | <a href="https://apps.apple.com/app/ionote/id6828201341"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioNote on the App Store" height="40"></a> |
+| ioHealth | ioHealthSync | <a href="https://apps.apple.com/app/iohealthsync/id6832069715"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioHealthSync on the App Store" height="40"></a> |
+| ioStart | ioStart | <a href="https://apps.apple.com/app/iostart/id6834241241"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioStart on the App Store" height="40"></a> |
 
 ## One program, the apps it is told to
 

@@ -104,3 +104,14 @@ def test_validate_refuses_clashes():
     assert catalog.validate([dict(a, devices=["GET /api/sync", "GET,PUT,DELETE /api/notes/*/attachments/*", "POST,DELETE /api/auth/device",
                                               "GET /api/auth/me", "POST /api/auth/settings"])])
     assert [m["key"] for m in catalog.validate([dict(b, order=0), a])] == ["iotwo", "ioone"]
+
+
+def test_an_app_store_app_is_a_name_an_apple_address_and_its_devices():
+    a = {"key": "ioone", "name": "ioOne", "description": "One", "color": "#123456", "order": 1, "folder": "one"}
+    good = {"name": "ioOne", "url": "https://apps.apple.com/app/ioone/id1", "devices": "iPhone", "hint": "The app."}
+    assert catalog.validate([dict(a, appstore=good)])
+    for bad in (dict(good, url="https://example.com/ioone"), dict(good, url="http://apps.apple.com/app/x"), dict(good, name=""),
+                {k: v for k, v in good.items() if k != "devices"}, dict(good, colour="red"), "https://apps.apple.com/app/ioone/id1"):
+        with pytest.raises(ValueError, match="appstore"):
+            catalog.validate([dict(a, appstore=bad)])
+    assert {k for k, m in catalog.APPS.items() if m.get("appstore")} >= {"iohealth", "ionote", "iostart"}

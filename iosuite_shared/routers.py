@@ -832,7 +832,9 @@ def settings_router(self) -> APIRouter:
     (app.json, iosuite_shared.config.declared) with the value stored now in the Shared ioSuite database. The same
     values Settings › Apps › All settings shows, so there is one home for them and one way to change them.
 
-        {app, settings: [{name, label, hint, type, default?, choices?, restart?, value, suite?}]}
+        {app, settings: [{name, label, hint, type, default?, choices?, restart?, value, suite?}], appstore?}
+
+    appstore: the app's app for phones on the App Store (app.json), which the screen shows with Apple's badge.
 
     A value is read as it is now wherever the app uses it (App.setting), so a change takes hold at once; the ones
     marked "restart" say so on the screen."""
@@ -840,7 +842,7 @@ def settings_router(self) -> APIRouter:
     r = APIRouter(prefix=SETTINGS_PATH)
 
     def mine() -> dict:
-        from iosuite_shared import config
+        from iosuite_shared import catalog, config
         whole = db.settings_of("")
         own = db.settings_of(app)
         said = {d["name"] for d in config.declared("")}
@@ -850,7 +852,8 @@ def settings_router(self) -> APIRouter:
             if d["name"] in said and whole.get(d["name"]):
                 one["suite"] = whole[d["name"]]   # what it falls back to while it has none of its own
             out.append(one)
-        return {"app": app, "settings": out}
+        store = (catalog.APPS.get(app) or {}).get("appstore")
+        return {"app": app, "settings": out, **({"appstore": store} if store else {})}
 
     @r.get("", dependencies=[access.admin])
     def api_settings(request: Request):

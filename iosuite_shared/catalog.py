@@ -51,6 +51,8 @@ A new app: its package folder and its app.json (copy one). The manifest's fields
   items                    [{kind, label, plural, href, id}]: the kinds of items it has; href opens one in the app
                            ("#/event/{id}"); id "uuid" for UUIDs (default: a number)
   notifications            [{kind, label, hint, admin}]: what Account › Notifications offers from it
+  appstore                 its app for phones on the App Store, shown with Apple's badge in Settings › This app:
+                           {name ("ioHealthSync"), url (apps.apple.com or apple.co), devices ("iPhone and iPad"), hint}
   access                   who gets in, where it differs from the suite's usual (iosuite_shared.app): defaultRole (the
                            role an account holds while nobody gave it one: "none" for an app that is not for everyone),
                            writeRole (what `canWrite` stands for: "member" where everything is one's own), proxyExempt
@@ -152,6 +154,10 @@ def validate(apps: list[dict]) -> list[dict]:
                 raise ValueError(f"{k}/{MANIFEST}: a setting says name, label, hint, type, default, choices, restart, byApp: {d}")
             if d["type"] == "choice" and not d.get("choices"):
                 raise ValueError(f"{k}/{MANIFEST}: the choice {d['name']} has no choices")
+        store = m.get("appstore")
+        if store is not None and (not isinstance(store, dict) or set(store) - {"name", "url", "devices", "hint"} or not store.get("name")
+                                  or not store.get("devices") or not re.fullmatch(r"https://(apps\.apple\.com|apple\.co)/[A-Za-z0-9/._-]{1,120}", str(store.get("url")))):
+            raise ValueError(f"{k}/{MANIFEST}: appstore is {{name, url (apps.apple.com), devices, hint}}: {store}")
         names = {d["name"] for d in m.get("settings") or []}
         acc = m.get("access") or {}
         if set(acc) - {"defaultRole", "writeRole", "proxyExempt", "davScope"} or acc.get("defaultRole", "none") not in ROLES \

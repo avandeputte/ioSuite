@@ -15,6 +15,12 @@
     "GET,PUT,DELETE /api/notes/*/attachments/*"
   ],
   "order": 30,
+  "appstore": {
+    "name": "ioNote",
+    "url": "https://apps.apple.com/app/ionote/id6828201341",
+    "devices": "iPhone and iPad",
+    "hint": "The same notes, with paste and photos, kept on the device and synced with this server."
+  },
   "system": [
     "libheif1",
     "libglib2.0-0"
