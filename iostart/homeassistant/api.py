@@ -1,7 +1,7 @@
 """The Home Assistant card's routes (iostart/homeassistant): what the card shows, its live feed, switching things, and
 the settings an admin keeps."""
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.concurrency import run_in_threadpool
 import asyncio
 import json
@@ -9,6 +9,7 @@ import json
 from iosuite_shared.http import json_body
 
 from iostart import access, homeassistant as ha
+from iostart.homeassistant import assist
 
 router = APIRouter()
 
@@ -68,6 +69,61 @@ async def ha_events(request: Request, once: bool = False):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+# ------------------------------------------------------------------ the voice assistant (iostart/homeassistant/assist.py)
+# before the routes with an entity's id in them: "assist" is not an entity
+
+def _assist_on():
+    if not ha.enabled():
+        raise HTTPException(400, "Home Assistant is not set up")
+    if not ha.assist_on():
+        raise HTTPException(403, "The assistant is switched off (Settings › Home Assistant)")
+
+
+def _answer(d: dict, speak: bool) -> dict:
+    """What the page gets: the spoken answer as an address on this server."""
+    return {**d, "audio": f"api/ha/assist/say/{d['audio']}" if speak and d.get("audio") else ""}
+
+
+@router.post("/api/ha/assist", dependencies=[access.signed_in])
+async def ha_assist(request: Request):
+    """Anyone signed in. A typed question for Home Assistant's assistant. Body: {text, conversation?, speak?} →
+    {heard, said, conversation, more, audio}: conversation goes back with a follow-up; more: the assistant asked
+    something back; audio: where its spoken answer is (when speak, and Settings lets it speak), else ""."""
+    _assist_on()
+    b = await json_body(request)
+    speak = bool(b.get("speak")) and ha.assist_speaks()
+    d = await run_in_threadpool(_ha, assist.ask, text=str(b.get("text") or ""), conversation=str(b.get("conversation") or ""),
+                                speak=speak, pipeline=ha.assist_pipeline())
+    return _answer(d, speak)
+
+
+@router.post("/api/ha/assist/audio", dependencies=[access.signed_in])
+async def ha_assist_audio(request: Request, rate: int = 16000, conversation: str = "", speak: bool = False):
+    """Anyone signed in. A spoken question: the body is the sound itself, 16-bit mono PCM (little-endian) at `rate`,
+    or a WAV file of the same kind; up to about 45 seconds. The same answer as the typed one, with `heard`: the words
+    Home Assistant made of it. 422 when it heard no words."""
+    _assist_on()
+    data = await request.body()
+    speak = speak and ha.assist_speaks()
+    d = await run_in_threadpool(_ha, assist.ask, audio=data, rate=rate, conversation=conversation, speak=speak,
+                                pipeline=ha.assist_pipeline())
+    return _answer(d, speak)
+
+
+@router.get("/api/ha/assist/say/{name}", dependencies=[access.signed_in])
+async def ha_assist_say(name: str):
+    """The assistant's spoken answer (the sound Home Assistant made), by the name the answer gave."""
+    _assist_on()
+    data, ctype = await run_in_threadpool(_ha, assist.say, name)
+    return Response(data, media_type=ctype, headers={"Cache-Control": "private, max-age=300"})
+
+
+@router.get("/api/ha/assist/pipelines", dependencies=[access.admin])
+async def ha_assist_pipelines():
+    """Admins. The assistants set up in Home Assistant, for Settings: {pipelines: [{id, name, language}], preferred}."""
+    return await run_in_threadpool(_ha, assist.pipelines)
+
+
 @router.post("/api/ha/{entity_id}/set", dependencies=[access.editor])
 async def ha_set(entity_id: str, request: Request):
     """Editors and admins. The popups: a thermostat takes {temperature? | low? + high?, mode?, fan?, preset?}, a cover
@@ -96,7 +152,8 @@ def ha_settings(request: Request):
 
 @router.post("/api/ha/settings", dependencies=[access.admin])
 async def ha_save(request: Request):
-    """Admins. Body: {url?, token?, entities?: [{id, name?, control?, wall?, alert?}], builtinAlerts?}."""
+    """Admins. Body: {url?, token?, entities?: [{id, name?, control?, wall?, alert?}], builtinAlerts?, assist?,
+    assistSpeak?, assistPipeline?}."""
     u = request.state.user
     _ha(ha.save, await json_body(request), by=u.get("name"))
     return ha.settings()

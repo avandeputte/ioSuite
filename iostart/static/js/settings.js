@@ -116,6 +116,15 @@ async function setHomeAssistant(el) {
   };
   q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); find(); } };
   const builtin = h('input', { type: 'checkbox', checked: s.builtinAlerts, onchange: async (e) => { await save({ builtinAlerts: e.target.checked }); } });
+  // the voice assistant: on or off, which of Home Assistant's assistants answers, and whether it answers aloud
+  const asOn = h('input', { type: 'checkbox', checked: s.assist, onchange: async (e) => { await save({ assist: e.target.checked }); } });
+  const asSpeak = h('input', { type: 'checkbox', checked: s.assistSpeak, onchange: async (e) => { await save({ assistSpeak: e.target.checked }); } });
+  const asPipe = h('select', { class: 't', onchange: async (e) => { await save({ assistPipeline: e.target.value }); } }, h('option', { value: '' }, 'The one Home Assistant prefers'));
+  if (s.enabled) api('api/ha/assist/pipelines').then((r) => {
+    asPipe.append(...r.pipelines.map((p) => h('option', { value: p.id }, `${p.name}${p.language ? ` (${p.language})` : ''}${p.id === r.preferred ? ' · preferred' : ''}`)));
+    if (s.assistPipeline && !r.pipelines.some((p) => p.id === s.assistPipeline)) asPipe.append(h('option', { value: s.assistPipeline }, 'No longer in Home Assistant'));
+    asPipe.value = s.assistPipeline || '';
+  }).catch(() => { /* Home Assistant is away: the saved choice stays */ });
   el.append(h('div', { class: 'box' }, h('h2', null, icon('home'), 'Home Assistant'),
     h('p', { class: 'muted' }, 'For the Home card, the wall display and the search box. Make a token in Home Assistant under your profile › Security › Long-lived access tokens.'),
     h('div', { class: 'grid' }, fld('Address', url), fld('Access token', tok)),
@@ -126,7 +135,12 @@ async function setHomeAssistant(el) {
     h('p', { class: 'muted' }, 'The Home card, in this order. Control: a tap switches it, for editors and admins (a viewer sees the state). Wall: on the wall display too. Alert when: the state to point out (on, open, unlocked…).'),
     list,
     h('div', { class: 'multi' }, q, h('button', { class: 'pillbtn noic', onclick: find }, 'Find')), found,
-    h('label', { class: 'check' }, builtin, 'Also point out leak, smoke, gas and CO sensors, problems and batteries at 15% or under')));
+    h('label', { class: 'check' }, builtin, 'Also point out leak, smoke, gas and CO sensors, problems and batteries at 15% or under')),
+  h('div', { class: 'box' }, h('h2', null, icon('mic'), 'Ask Home Assistant'),
+    h('p', { class: 'muted' }, 'Home Assistant’s voice assistant on the start page and the wall display, typed or spoken, for everyone signed in. It reaches whatever is exposed to Assist in Home Assistant, not only the entities picked above.'),
+    h('label', { class: 'check' }, asOn, 'Offer it: a microphone by the search box, on the Home card and on the wall display'),
+    h('label', { class: 'check' }, asSpeak, 'Read its answers aloud'),
+    h('div', { class: 'grid' }, fld('Assistant', asPipe))));
 }
 
 // ------------------------------------------------------------------ settings › security and global settings (suite admins)

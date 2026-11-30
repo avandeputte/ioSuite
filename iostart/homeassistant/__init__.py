@@ -111,7 +111,9 @@ def _saved() -> dict:
         items = []
     chosen = [_clean(e) for e in items if isinstance(e, dict) and _ENTITY_RE.match(str(e.get("id", "")))]
     c = {"url": rows.get("HA_URL") or "", "token": tok, "entities": chosen, "ids": {e["id"] for e in chosen},
-         "builtin": rows.get("HA_BUILTIN_ALERTS") != "0", "name": rows.get("HA_NAME") or ""}
+         "builtin": rows.get("HA_BUILTIN_ALERTS") != "0", "name": rows.get("HA_NAME") or "",
+         "assist": rows.get("HA_ASSIST") != "0", "speak": rows.get("HA_ASSIST_SPEAK") != "0",
+         "pipeline": rows.get("HA_ASSIST_PIPELINE") or ""}
     _conf.update(at=now, v=c)
     return c
 
@@ -151,6 +153,20 @@ def builtin_alerts() -> bool:
     return _saved()["builtin"]
 
 
+def assist_on() -> bool:
+    """The voice assistant is offered on the page (Home Assistant set up, and not switched off in Settings)."""
+    return enabled() and _saved()["assist"]
+
+
+def assist_speaks() -> bool:
+    return _saved()["speak"]
+
+
+def assist_pipeline() -> str:
+    """The assistant picked in Settings ("" for the one Home Assistant prefers)."""
+    return _saved()["pipeline"]
+
+
 def house() -> str:
     """What Home Assistant calls the house (learned when the connection is tested)."""
     return _saved()["name"]
@@ -159,11 +175,13 @@ def house() -> str:
 def settings() -> dict:
     """What Settings › Home Assistant shows (the token never leaves the server)."""
     return {"enabled": enabled(), "url": url(), "hasToken": bool(token()), "entities": entities(), "builtinAlerts": builtin_alerts(),
-            "name": house(), "live": feed.live, "liveError": feed.error}
+            "name": house(), "live": feed.live, "liveError": feed.error,
+            "assist": _saved()["assist"], "assistSpeak": assist_speaks(), "assistPipeline": assist_pipeline()}
 
 
 def save(changes: dict, by: str = None) -> None:
-    """{url?, token?, entities?, builtinAlerts?}: an empty url or token clears it. `by`: who changed the token."""
+    """{url?, token?, entities?, builtinAlerts?, assist?, assistSpeak?, assistPipeline?}: an empty url or token clears
+    it. `by`: who changed the token."""
     if "url" in changes:
         u = str(changes["url"] or "").strip().rstrip("/")
         if u and not re.match(r"^https?://[^\s/]+", u):
@@ -187,6 +205,15 @@ def save(changes: dict, by: str = None) -> None:
         suite_admin.set_setting(config.APP, "HA_ENTITIES", json.dumps(out))
     if "builtinAlerts" in changes:
         suite_admin.set_setting(config.APP, "HA_BUILTIN_ALERTS", bool(changes["builtinAlerts"]))
+    if "assist" in changes:
+        suite_admin.set_setting(config.APP, "HA_ASSIST", bool(changes["assist"]))
+    if "assistSpeak" in changes:
+        suite_admin.set_setting(config.APP, "HA_ASSIST_SPEAK", bool(changes["assistSpeak"]))
+    if "assistPipeline" in changes:
+        p = str(changes["assistPipeline"] or "").strip()
+        if not re.match(r"^[A-Za-z0-9_\-]{0,64}$", p):
+            raise HAError("assistPipeline: an assistant's id", 400)
+        suite_admin.set_setting(config.APP, "HA_ASSIST_PIPELINE", p)
     reload()
     if "url" in changes or "token" in changes:
         feed.restart()
@@ -443,7 +470,8 @@ def describe(st: dict, chosen: dict | None = None) -> dict:
 
 
 def home() -> dict:
-    """The Home card and the wall: {enabled, name, url, items: [describe…], wall: [ids], alerts: [{id, name, text, why}]}."""
+    """The Home card and the wall: {enabled, name, url, items: [describe…], wall: [ids], alerts: [{id, name, text, why}],
+    assist (the voice assistant is offered), assistSpeak (its answers are read aloud)}."""
     if not enabled():
         return {"enabled": False}
     feed.ensure()
@@ -451,7 +479,8 @@ def home() -> dict:
     try:
         states = all_states()
     except HAError as e:
-        return {"enabled": True, "name": house() or "Home", "url": url(), "error": str(e), "items": [], "wall": [], "alerts": []}
+        return {"enabled": True, "name": house() or "Home", "url": url(), "error": str(e), "items": [], "wall": [], "alerts": [],
+                "assist": assist_on(), "assistSpeak": assist_speaks()}
     # built once per change, for every page that asks: live, the feed's version says when something shown changed;
     # otherwise the REST copy's age does
     devs = device_ids([c["id"] for c in chosen])  # asked once per entity
@@ -469,7 +498,8 @@ def home() -> dict:
         if devs.get(it["id"]):
             it["device"] = devs[it["id"]]
     out = {"enabled": True, "name": house() or "Home", "url": url(), "items": items, "live": feed.live,
-           "wall": [c["id"] for c in chosen if c["wall"]], "alerts": alerts(states, chosen, by)}
+           "wall": [c["id"] for c in chosen if c["wall"]], "alerts": alerts(states, chosen, by),
+           "assist": assist_on(), "assistSpeak": assist_speaks()}
     _home.update(key=key, v=out)
     return out  # shared between the pages: read, never changed (iostart/homeassistant/api.py copies what it changes)
 

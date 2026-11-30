@@ -1150,3 +1150,24 @@ textarea.t.custext { min-height: 200px; font-size: 12px; line-height: 1.4; white
 .gresize .ic { transform: scaleX(-1); }
 .pickprev .arrparts { display: none; }
 .customize .cusfrom select.t { flex: 1 1 260px; }
+
+/* Ask Home Assistant (js/assist.js): the microphone buttons and the panel */
+.search .assistbtn { width: 28px; height: 28px; margin-right: -4px; }
+.homecard .wghead > .assistbtn { margin: -6px -6px -6px 6px; width: 30px; height: 30px; }
+.wallmic { position: absolute; right: 18px; bottom: 18px; width: 56px; height: 56px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(0,0,0,.45); color: #fff; z-index: 2; }
+.wallmic .ic { width: 28px; height: 28px; }
+.wallpage:has(.wallmic:not([hidden])) .wallright { padding-bottom: 64px; }
+.assist { display: flex; flex-direction: column; gap: 8px; }
+.aslog { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow: auto; }
+.aslog:empty { display: none; }
+.asline { max-width: 88%; padding: 7px 12px; border-radius: 14px; overflow-wrap: anywhere; }
+.asline.me { align-self: flex-end; background: var(--accent-bg); }
+.asline.ha { align-self: flex-start; background: var(--bg2); }
+.asline.err { align-self: flex-start; color: var(--fg2); font-size: var(--fs-s); padding-left: 0; }
+.asstatus { min-height: 1.2em; }
+.asrow { display: flex; align-items: center; gap: 8px; }
+.asrow .t { flex: 1; min-width: 0; }
+.asmic { background: var(--bg2); }
+.asmic.on { background: #d93025; color: #fff; box-shadow: 0 0 0 calc(var(--lvl, 0) * 10px) rgba(217,48,37,.3); transition: box-shadow .08s; }
+.assistdlg.big { max-width: 640px; font-size: 1.25em; }
+.assistdlg.big .asmic { width: 56px; height: 56px; }

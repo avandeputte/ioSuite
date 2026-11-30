@@ -209,6 +209,15 @@ this day, last night's sleep…).
   to every open page (server-sent events) when something on the card or one of the alerts changes, so a light switched
   at the wall shows within a second; without the
   websocket (HA_FEED=0) the states come in one call kept five seconds.
+- **Ask Home Assistant**: Home Assistant's voice assistant (Assist), typed or spoken, for everyone signed in. A
+  microphone by the search box, on the Home card and on the wall display opens a panel that listens until a pause,
+  shows what Home Assistant heard and what it answers, and reads the answer aloud; the search box offers "Ask" for
+  what is typed there ("turn off the kitchen lights": Enter asks). The server is the bridge: it runs the question
+  through Home Assistant's Assist pipeline over its websocket with the one token (`POST /api/ha/assist` for words,
+  `POST /api/ha/assist/audio` for 16-bit mono sound, raw or a WAV file), so anything that can post sound here can ask,
+  the wall display's firmware in time too. Assist reaches whatever is exposed to Assist in Home Assistant, not only
+  the entities picked for the card. Settings › Home page: on or off, which assistant answers, answers aloud or not.
+  The microphone needs https (or localhost).
 - **Bookmarks**: one tree of folders and links, as a browser keeps them, on a page of its own
   (`#/bookmarks`, from the start page and the gear menu). Each person's bookmarks are their own (members, editors and
   admins keep some; nobody else sees them), and the start page's admins share folders and links with everyone (the
@@ -344,6 +353,7 @@ iosuite set iostart HA_FEED 0    # no value: back to the default
 | `HA_URL` | where Home Assistant answers (`http://homeassistant.local:8123`); its token is under Settings › Keys |
 | `HA_NAME`, `HA_ENTITIES` | what Home Assistant calls the house and the things picked in Settings › Home page › Home Assistant: that screen writes them |
 | `HA_BUILTIN_ALERTS` | show the warnings Home Assistant itself raises (`1` or `0`; on by default) |
+| `HA_ASSIST`, `HA_ASSIST_SPEAK`, `HA_ASSIST_PIPELINE` | Home Assistant's voice assistant on the page (`1` or `0`; on by default), its answers read aloud (`1` or `0`; on by default), and which assistant answers (empty: the one Home Assistant prefers): Settings › Home page writes them |
 | `SITE_ICONS` | fetch the bookmarked sites' icons (`1` or `0`; on by default) |
 | `TIMERS_LOOP` | send “timer done” notifications (`1` or `0`; on by default) |
 | `NEWS_LOOP` | fetch followed feeds in the background (`1` or `0`; on by default) |
@@ -414,7 +424,7 @@ news/              the reader: __init__.py feeds fetched once for everybody, eac
 inbox/             the suite's inbox by email: __init__.py what is kept, what kind each message is, whose, filing it as its
                    sender, the job; mail.py IMAP and a message taken apart; api.py its routes (/api/inbox)
 homeassistant/     Home Assistant: __init__.py the settings, the chosen entities and their state, switching them, the search, the
-                   alerts; api.py its routes (/api/ha); feed.py its websocket: state changes folded into the copy, streamed to the pages
+                   alerts; api.py its routes (/api/ha); assist.py the voice assistant (Assist); feed.py its websocket: state changes folded into the copy, streamed to the pages
 trmnl/             TRMNL e-ink screens: __init__.py the screens and their data; api.py the routes; push.py the pushes to TRMNL's
                    cloud; server.py the devices that ask this server; draw.py the screens drawn without a browser; markup/, fonts/
 keys.py            its keys and tokens (Home Assistant, AccuWeather, the mailbox password), kept with the suite's (Settings › Keys)
