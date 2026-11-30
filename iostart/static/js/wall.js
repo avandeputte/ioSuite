@@ -4,6 +4,7 @@ import { h } from '../../api/auth/ui.js';
 import { api, dayKey, degF, fmtTemp, itemImage, S, wxIcon } from './core.js';
 import { hourRow, nextHours, rainNote, withoutBirthdays, wxImperial } from './cards.js';
 import { loadApps, saveLayout } from './home.js';
+import { assistButton } from './assist.js';
 import { haIcon, haSubscribe } from './homeassistant.js';
 import { onRoute } from './main.js';
 import { evDay, evTime, inDays, widget } from './tiles.js';
@@ -39,7 +40,8 @@ export async function showWall(page) {
   page.classList.toggle('black', bg === 'black');
   page.append(sky, photos, h('div', { class: 'wallshade' }),
     h('div', { class: 'walltop' }, h('div', null, clock, date), wx),
-    h('div', { class: 'wallbottom' }, agenda, h('div', { class: 'wallright' }, timersBlock(true), sensors, hours, caption)), bar);
+    h('div', { class: 'wallbottom' }, agenda, h('div', { class: 'wallright' }, timersBlock(true), sensors, hours, caption)), bar,
+    assistButton('wallmic', { big: true }));  // always there (the bar above fades): a tap, then say it
   // the controls show on a touch or a move of the mouse, and fade after a few seconds
   let hideT;
   const wake = () => { bar.classList.add('on'); clearTimeout(hideT); hideT = setTimeout(() => bar.classList.remove('on'), 4000); };

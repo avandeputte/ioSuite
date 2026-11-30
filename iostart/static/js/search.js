@@ -1,6 +1,7 @@
 /* The search box: one search across the apps and the web, quick add (an event, a task, a note), the calculator. */
 import { dialog, fail, fld, icon, initials, toast } from '../../api/auth/frame.js';
 import { h } from '../../api/auth/ui.js';
+import { assistButton, assistOpen } from './assist.js';
 import { $, api, appName, bmIcon, fold, itemImage, money, pad2, S, viewerTz } from './core.js';
 import { drawHomeCard, HA_POPUPS, haAct, haIcon, haLink, haPopup } from './homeassistant.js';
 import { liveRefresh } from './main.js';
@@ -32,10 +33,12 @@ function foundRow(a, x, mark) {
     when && x.amount == null ? h('span', { class: 'muted small when' }, when) : h('span', { class: `muted small ${x.amount != null ? 'when' : 'rest'}` }, x.amount != null ? (x.kind === 'payee' ? x.text : when) : x.text || ''),
     x.amount != null ? h('span', { class: `small qamt${x.amount > 0 && x.kind !== 'payee' ? ' in' : ''}` }, money(x.amount, x.currency)) : null].filter(Boolean);
 }
+// what a request to the house starts with ("turn off the kitchen lights"); a question ("is the garage open") is offered further down
+const ASK_RE = /^(turn|switch|set|dim|brighten|open|close|shut|lock|unlock|activate|arm|disarm)\s+\S/i;
 export function searchBox() {
   const inp = h('input', { class: 'q', type: 'search', placeholder: 'Search, or add something', title: 'Search the suite and the web. Or add an event: “dinner fri 19:00”; a task: “t buy milk sat”; a note: “n the gate code is 4411”; start a timer: “timer 10m pasta”; work something out: “15% of 84”, “350f in c”, “120 usd in eur”.', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search bookmarks, people, events, tasks, recipes, notes, things in the house, money, photos and the web, or add an event, a task (t …) or a note (n …)' });
   const list = h('div', { class: 'qlist', hidden: true });
-  const box = h('div', { class: 'search' }, icon('search', 's'), inp, h('kbd', null, /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'), list);
+  const box = h('div', { class: 'search' }, icon('search', 's'), inp, h('kbd', null, /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'), assistButton('iconbtn', { small: true }), list);
   let rows = [], sel = 0, timer = null, things = { q: '', items: [] };
   let found = { q: '', items: [] };  // what the apps found for that text, ranked together (best first)
   const hide = () => { list.hidden = true; list.replaceChildren(); rows = []; };
@@ -69,6 +72,12 @@ export function searchBox() {
       const a = row('#', [h('span', { class: 'bmic' }, icon('note', 's')), h('span', { class: 'qname' }, add.text), h('span', { class: 'muted small' }, 'New note')]);
       a.onclick = (e) => { e.preventDefault(); inp.blur(); quickNote(add.text); }; return a;
     };
+    // Home Assistant's assistant: "turn off the kitchen lights" reads like something to ask, so Enter asks it; anything
+    // else of a few words can be asked too, further down
+    const askable = !add && !tmr && !bang && !site && !(calc && calc.text) && S.ha && S.ha.assist && q.length > 2;
+    const askFirst = askable && ASK_RE.test(q);
+    const askRow = () => { const a = row('#', [h('span', { class: 'bmic' }, icon('mic', 's')), h('span', { class: 'qname' }, `“${q}”`), h('span', { class: 'muted small' }, 'Ask')]);
+      a.onclick = (e) => { e.preventDefault(); inp.value = ''; inp.blur(); hide(); assistOpen({ text: q }); }; return a; };
     const kids = [
       add ? [h('div', { class: 'qhead' }, add.kind === 'task' ? 'Add a task' : 'Add a note'), addRow()] : null,
       tmr ? [h('div', { class: 'qhead' }, 'Start a timer'), (() => { const a = row('#', [h('span', { class: 'bmic' }, icon('timer', 's')), h('span', { class: 'qname' }, tmr.label), h('span', { class: 'muted small' }, timerLength(tmr.seconds))]);
@@ -76,6 +85,7 @@ export function searchBox() {
       calc && calc.text ? [h('div', { class: 'qhead' }, 'Answer'), (() => { const a = row('#', [h('span', { class: 'bmic' }, icon('calc', 's')), h('span', { class: 'qname qcalc' }, calc.text), h('span', { class: 'muted small' }, calc.note ? `${calc.note} · Enter copies` : 'Enter copies')]);
         a.onclick = (e) => { e.preventDefault(); calcCopy(calc); }; return a; })()] : null,
       calc && calc.need ? [h('div', { class: 'qhead' }, 'Answer'), h('div', { class: 'qrow muted small' }, 'Getting the exchange rates…')] : null,
+      askFirst ? [h('div', { class: 'qhead' }, 'Home Assistant'), askRow()] : null,
       // a site typed in full, or a prefix (g, w, yt…): that first, Enter goes there
       site ? [h('div', { class: 'qhead' }, 'Open'), row(site, [h('span', { class: 'bmic' }, icon('link', 's')), h('span', { class: 'qname' }, site.replace(/^https?:\/\//, '')), h('span', { class: 'muted small' }, 'New tab')], true)] : null,
       bang ? [h('div', { class: 'qhead' }, eng.name), webRow()] : null,
@@ -92,10 +102,11 @@ export function searchBox() {
       cal ? [h('div', { class: 'qhead' }, 'Add to the calendar'), (() => { const a = row('#', [h('span', { class: 'bmic' }, icon('event', 's')), h('span', { class: 'qname' }, cal.title || '(no title)'), h('span', { class: 'muted small' }, eventWhen(cal))]);
         a.onclick = (e) => { e.preventDefault(); inp.blur(); quickAdd(cal); }; return a; })()] : null,
       // nothing here matches: the web first, so Enter searches it
-      !bang && !site && !any && !add && !tmr ? [h('div', { class: 'qhead' }, 'Web'), webRow()] : null,
+      !bang && !site && !any && !add && !tmr && !askFirst ? [h('div', { class: 'qhead' }, 'Web'), webRow()] : null,
+      askable && !askFirst ? [h('div', { class: 'qhead' }, 'Home Assistant'), askRow()] : null,
       add ? null : h('div', { class: 'qhead' }, 'Search in'),
       add ? [] : S.allApps.filter((a) => appSearch(a, q)).map((a) => row(appSearch(a, q), [h('img', { class: 'qapp', src: a.icon, alt: '' }), h('span', { class: 'qname' }, appName(a.name, a.color)), h('span', { class: 'muted small' }, `“${q}”`)])),
-      !bang && !site && any ? webRow() : null,
+      !bang && !site && (any || askFirst) ? webRow() : null,
     ];
     sel = Math.min(sel, rows.length - 1);
     rows.forEach((r, i) => r.classList.toggle('on', i === sel));
