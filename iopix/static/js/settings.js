@@ -365,7 +365,7 @@ function libraryTab(c) {
       draw();
       return row('Album roots', 'Where each digiKam album root is on this machine. Empty: the default. Changing it rebuilds the index.', body);
     })(),
-    row(`${S.APP_NAME} database`, `Where ${S.APP_NAME} keeps its own data (users, albums, settings, AI results). Switching copies every row across and restarts ${S.APP_NAME}.`, viewerDbPanel()),
+    row(`${S.APP_NAME} database`, `Where ${S.APP_NAME} keeps its own data (albums, favorites, the edit log, AI results): a database on the suite’s database server, under its one login.`, viewerDbPanel()),
     (() => {
       const d = m.digikam || {};
       if (d.none) return null;  // no digiKam at all: nothing to sync with
