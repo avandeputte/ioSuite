@@ -69,6 +69,7 @@ class Node:
         self.own = {c for c in self.cls if ":" not in c}  # its plain classes, whatever the screen (cls: what counts on this one)
         self.kids = []
         self.text = ""
+        self.runs = []          # parts of its text in a span of their own: [(start, end, classes)]
         self.parent = parent
         self.box = None
         self.st = None
@@ -96,6 +97,12 @@ class _Parser(html.parser.HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         n = Node(tag, attrs, self.cur)
+        if tag == "span" and self.cur.tag == "span":  # a part of a text in a span of its own (a colour): it stays in its text
+            n.inline = getattr(self.cur, "inline", None) or self.cur  # the span whose text it is
+            n.inline.runs.append(n.cls)
+            n.inline.text += RUN[0]
+            self.cur = n
+            return
         if tag != "style":  # a style sheet is the browser's: what it says, the drawing does of itself
             self.cur.kids.append(n)
         if tag not in ("img", "br", "svg", "circle", "rect", "path"):
@@ -106,10 +113,14 @@ class _Parser(html.parser.HTMLParser):
         while p is not self.root and p.tag != tag:
             p = p.parent
         if p is not self.root:
+            if getattr(p, "inline", None):
+                p.inline.text += RUN[1]
             self.cur = p.parent
 
     def handle_data(self, data):
-        if self.cur.tag == "span":
+        if getattr(self.cur, "inline", None):
+            self.cur.inline.text += data
+        elif self.cur.tag == "span":
             self.cur.text += data
 
 
@@ -118,7 +129,22 @@ def parse(markup: str) -> list:
     p.feed(markup)
     for n in _walk(p.root):
         n.text = " ".join(n.text.replace("\xa0", "\ue000").split()).replace("\ue000", "\xa0")  # a no-break space holds its line
+        if n.runs:  # where each part of the text in a span of its own begins and ends, once the marks are taken out
+            text, runs, open_, k = "", [], [], 0
+            for ch in n.text:
+                if ch == RUN[0]:  # spans begin in the order they were read and end inside out
+                    open_.append((len(text), n.runs[k]))
+                    k += 1
+                elif ch == RUN[1]:
+                    at, cls = open_.pop()
+                    runs.append((at, len(text), cls))
+                else:
+                    text += ch
+            n.text, n.runs = text, sorted(runs, key=lambda r: (r[0], -r[1]))
     return p.root.kids
+
+
+RUN = ("\ue001", "\ue002")  # where a part of a text in a span of its own begins and ends, while the markup is read
 
 
 def _walk(n):
@@ -259,7 +285,14 @@ class Style:
         self.kind = "box"       # box | text | icon | columns | grid | track | fill
 
 
-def _style(n: Node, s: float, bits: int = 1, dense: bool = False) -> Style:
+def _bar_ink(n: Node, inks: bool):
+    """The ink of the title bar an element is in (or is) on a screen of inks, when the markup gives it one (io-bar-blue),
+    else None: common.liquid's style for such a screen paints that bar in the ink, its letters and mark white."""
+    bar = n if "title_bar" in n.cls else n.up("title_bar")
+    return next((t for t in INKS if f"io-bar-{t}" in bar.cls), None) if inks and bar is not None else None
+
+
+def _style(n: Node, s: float, bits: int = 1, dense: bool = False, inks: bool = False) -> Style:
     st = Style()
     c, p = n.cls, n.parent
     px = lambda v: v * s  # noqa: E731
@@ -273,6 +306,8 @@ def _style(n: Node, s: float, bits: int = 1, dense: bool = False) -> Style:
     if n.tag == "img":
         big = bits >= 2 and n.up("view--full") is not None  # where there are grays, the full view's bar has a larger mark
         st.kind, st.w, st.h, st.halo = "icon", px(28 if big else 24), px(28 if big else 24), bool(n.up("title_bar")) and (bits < 4 or dense)
+        if _bar_ink(n, inks):
+            st.halo, st.color = False, "white"
         return st
     if n.tag == "span":
         st.kind = "text"
@@ -282,6 +317,8 @@ def _style(n: Node, s: float, bits: int = 1, dense: bool = False) -> Style:
             if "instance" in c:
                 st.grow, st.align, st.shrink = True, "right", True
                 st.color = "dim" if bits >= 2 else "black"
+            if _bar_ink(n, inks):  # white letters on a bar of ink, which need no white around them
+                st.color, st.halo = "white", False
         else:
             for base in ("value", "title", "label", "description"):
                 if base in c:
@@ -307,7 +344,7 @@ def _style(n: Node, s: float, bits: int = 1, dense: bool = False) -> Style:
             st.text = "label--small-bold"
             st.spec = T[st.text]
         if "label--gray" in c:
-            st.color = "gray"
+            st.color = "blue" if inks else "gray"  # a screen of inks has no gray: common.liquid's style prints it blue
         if "label" in c and in_item and bits >= 2:  # where there are grays, what stands under an item's title is dark gray
             st.color = "dim"
         for name, ink in (("label--error", "red"), ("label--primary", "blue"), ("label--inverted", "black")):  # inverted last: it is what a screen of grays puts back
@@ -318,6 +355,9 @@ def _style(n: Node, s: float, bits: int = 1, dense: bool = False) -> Style:
                 st.pt, st.pb = px(1), px(1)
         if "label--outline" in c:
             st.border, st.radius, st.pl, st.pr, st.pt = (px(1) if dense else 1), px(4), px(2), px(2), 0  # a line of one of the framework's pixels
+        for tone in INKS:
+            if inks and f"io-{tone}" in c:  # common.liquid's style: this ink on a screen of inks alone
+                st.color = tone
         if "label--underline" in c:
             st.underline = True
         if "group-header" in c:
@@ -369,7 +409,7 @@ def _style(n: Node, s: float, bits: int = 1, dense: bool = False) -> Style:
     elif "item" in c:
         st.dir, st.ai, st.gap = "row", "stretch", px(2)
     elif "meta" in c:
-        st.w, st.mr, st.bg, st.radius = px(10), px(7), "light", px(4 if bits >= 4 else 3)
+        st.w, st.mr, st.bg, st.radius = px(10), px(7), "black" if inks else "light", px(4 if bits >= 4 else 3)  # (common.liquid's style)
     elif "progress-bar" in c:
         st.dir = "col"
     elif "track" in c:
@@ -382,7 +422,7 @@ def _style(n: Node, s: float, bits: int = 1, dense: bool = False) -> Style:
     elif "fill" in c:
         st.kind, st.bg = "fill", "dark"
     elif "title_bar" in c:
-        st.dir, st.ai, st.gap, st.pl, st.pr, st.bg = "row", "center", px(GAP), px(GAP), px(GAP), "light"
+        st.dir, st.ai, st.gap, st.pl, st.pr, st.bg = "row", "center", px(GAP), px(GAP), px(GAP), _bar_ink(n, inks) or "light"
     elif "content" in c:
         if p is not None and "progress-bar" in p.cls:
             st.dir, st.ai, st.jc, st.mb = "row", "end", "between", px(5)
@@ -635,7 +675,7 @@ class Drawer:
                 if not head(k) and group is not None:  # the group goes on: its header again, in gray
                     again = Node("span", {"class": "label label--base label--gray group-header"}, group.parent)
                     again.text = group.text
-                    again.st = _style(again, self.s, self.bits, self.dense)
+                    again.st = _style(again, self.s, self.bits, self.dense, self.inks)
                     h = self.size(again, colw, True)[1]
                     cols[-1].append((again, 0.0, h))
                     y = h
@@ -654,7 +694,7 @@ class Drawer:
                 label.text = f"and {hidden} more"
                 more.kids, content.kids = [meta, content], [label]
                 for x in (more, meta, content, label):
-                    x.st = _style(x, self.s, self.bits, self.dense)
+                    x.st = _style(x, self.s, self.bits, self.dense, self.inks)
                 top = (last[-1][1] + last[-1][2] + gap) if last else 0.0
                 last.append((more, top, self.size(more, colw, True)[1]))
             best = (cols, colw, count)
@@ -778,7 +818,7 @@ class Drawer:
                     self.fill(img, _rounded(Wd - 2, Ht - 2, max(0, st.radius - 1)).crop((0, 0, KW, KH)), (KX, KY), "dark")
             return
         if st.kind == "icon":
-            self._icon(img, X, Y, _r(w), st.halo)
+            self._icon(img, X, Y, _r(w), st.halo, st.color)
             return
         if st.kind == "image":
             src, at = n.attrs.get("src") or "", (0.0, 0.0)
@@ -817,16 +857,17 @@ class Drawer:
         X, Y, Wd, Ht = _r(x), _r(y), _r(x + w) - _r(x), _r(y + h) - _r(y)
         if st.underline and Wd and Ht:  # a line under the whole element: dotted where there is no gray
             thick = max(1, round(self.s)) if self.dense else 1  # one of the framework's pixels
-            for dx in range(0, Wd, 2 if self.bits == 1 else 1):
+            for dx in range(0, Wd, 2 if self.bits == 1 and not self.inks else 1):  # on a screen of inks a line in the text's colour (common.liquid)
                 for dy in range(thick):
-                    img.putpixel((X + dx, Y + Ht - 1 - dy), 0 if self.bits == 1 else 0xAA if self.bits < 4 else 0x99)
+                    img.putpixel((X + dx, Y + Ht - 1 - dy), self.value(st.color) if self.inks else 0 if self.bits == 1 else 0xAA if self.bits < 4 else 0x99)
         for i, line in enumerate(n.lines or []):
             tw = font.getlength(line, features=st.feat)
             lx = left if st.align == "left" else x + w - st.pr - tw
             base = top + i * lh + n.base
             pos = (_r(lx), _r(base))
             if self.dense and not st.halo:
-                self._fine(img, line, font, st, lx, base)
+                parts = self._parts(n, i, line, font, lx, st.color) if self.inks and n.runs else None
+                self._fine(img, line, font, st, lx, base, parts)
                 continue
             if (st.color == "gray" and self.bits < 4) or self.inks:
                 mask = Image.new("L", (Wd, Ht), 0)
@@ -836,14 +877,39 @@ class Drawer:
                                               stroke_width=max(1, round((1 if self.dense else 2) * self.s)), stroke_fill=255)
                     self.put(img, 255, (X, Y), halo)
                 ImageDraw.Draw(mask).text((pos[0] - X, pos[1] - Y), line, font=font, fill=255, anchor="ls", features=st.feat)
-                self.fill(img, mask, (X, Y), "dark" if st.color == "gray" else st.color if st.color in TONES else "black")
+                tone = "dark" if st.color == "gray" else st.color if st.color in TONES else "black"
+                for x0, x1, part in self._parts(n, i, line, font, lx - X, tone):
+                    self.fill(img, _columns(mask, x0, x1), (X, Y), part)
                 continue
             d = ImageDraw.Draw(img)
             if st.halo:  # white around the letters, so they stand out from the bar's pattern
                 d.text(pos, line, font=font, fill=255, anchor="ls", stroke_width=max(1, round((1 if self.dense else 2) * self.s)), stroke_fill=255, features=st.feat)
             d.text(pos, line, font=font, fill={"gray": 0x77, "dim": 0x55}.get(st.color) or self.value(st.color), anchor="ls", features=st.feat)
 
-    def _fine(self, img: Image.Image, line: str, font, st: Style, x: float, base: float):
+    def _parts(self, n: Node, i: int, line: str, font, x: float, tone: str) -> list:
+        """[(x0, x1, tone)]: the columns of line i of a text (starting x into its mask) in its own tone and, on a screen
+        of inks, in the inks of the parts of it in a span of their own (io-red: common.liquid's style), each part
+        from where its first letter begins to where the letter after its last begins."""
+        whole = [(-INF, INF, tone)]
+        if not (self.inks and n.runs):
+            return whole
+        at = sum(len(x) + 1 for x in (n.lines or [])[:i])  # where the line starts in the text (lines part at a space)
+        cuts, out, edge = [], [], -INF
+        for a, b, cls in n.runs:
+            ink = next((t for t in INKS if f"io-{t}" in cls), None)
+            a, b = max(0, a - at), min(len(line), b - at)
+            if ink and a < b:
+                cuts.append((a, b, ink))
+        for a, b, ink in cuts:
+            x0 = x + font.getlength(line[:a]) if a else -INF
+            x1 = x + font.getlength(line[:b]) if b < len(line) else INF
+            out.append((edge, x0, tone))
+            out.append((x0, x1, ink))
+            edge = x1
+        out.append((edge, INF, tone))
+        return [(round(a) if a > -INF else -INF, round(b) if b < INF else INF, t) for a, b, t in out if b > a]
+
+    def _fine(self, img: Image.Image, line: str, font, st: Style, x: float, base: float, parts: list = None):
         """A line of letters on a dense screen, as a browser sets them there: each letter where it falls along the
         line, between pixels too, with stems of their own width. Drawn four times as large and brought down, since
         FreeType at the size itself fits every stem and every step to whole pixels, which makes the letters heavier
@@ -861,10 +927,13 @@ class Drawer:
         mask = mask.resize((x1 - x0, y1 - y0), Image.BOX)
         if st.color == "gray" and self.bits < 4:
             self.fill(img, mask, (X + x0, Y + y0), "dark")
+        elif parts:  # parts in inks of their own (_parts, measured at the size itself: four times as large here)
+            for a, b, tone in parts:
+                self.put(img, self.value(tone), (X + x0, Y + y0), _columns(mask, a - (X + x0) if a > -INF else a, b - (X + x0) if b < INF else b))
         else:
             self.put(img, {"gray": 0x77, "dim": 0x55}.get(st.color) or self.value(st.color), (X + x0, Y + y0), mask)
 
-    def _icon(self, img: Image.Image, X: int, Y: int, size: int, halo: bool):
+    def _icon(self, img: Image.Image, X: int, Y: int, size: int, halo: bool, tone: str = "black"):
         """The suite's mark (common.liquid's SVG: four tiles, a narrow one and the sun)."""
         k = 8
         big = Image.new("L", (24 * k, 24 * k), 0)
@@ -878,7 +947,7 @@ class Drawer:
             wide = Image.new("L", (size + 2 * r, size + 2 * r), 0)
             wide.paste(mask.point(lambda v: 255 if v >= 128 else 0), (r, r))
             self.put(img, 255, (X - r, Y - r), wide.filter(ImageFilter.MaxFilter(2 * r + 1)))
-        self.put(img, 0, (X, Y), mask)
+        self.put(img, self.value(tone), (X, Y), mask)
 
     # -- a whole screen ----
     def view(self, markup: str, size: str, w: float, h: float) -> Image.Image:
@@ -891,7 +960,7 @@ class Drawer:
         for n in _walk(root):
             n.cls = classes(n.cls, self.dense, self.bits, self.inks)  # a dense screen is the large one (the TRMNL X)
         for n in _walk(root):
-            n.st = _style(n, s, self.bits, self.dense)
+            n.st = _style(n, s, self.bits, self.dense, self.inks)
         full = size == "full"
         bars = [k for k in root.kids if "title_bar" in k.cls]
         for k in root.kids:
@@ -1213,6 +1282,17 @@ def _draw(p, w: float, h: float, fill: bool, at, which: set = None) -> Image.Ima
                 for x, y in (pts[0], pts[-1]):
                     d.ellipse((x - sw / 2, y - sw / 2, x + sw / 2, y + sw / 2), fill=255)
     return big.resize(size, Image.LANCZOS)
+
+
+def _columns(mask: Image.Image, x0, x1) -> Image.Image:
+    """The mask between columns x0 and x1 (either may be past its edge), nothing elsewhere."""
+    x0, x1 = max(0, x0), min(mask.size[0], x1)
+    if x0 <= 0 and x1 >= mask.size[0]:
+        return mask
+    out = Image.new("L", mask.size, 0)
+    if x1 > x0:
+        out.paste(mask.crop((x0, 0, x1, mask.size[1])), (x0, 0))
+    return out
 
 
 def _r(v: float) -> int:

@@ -4,7 +4,7 @@
   {%- unless missing %}
   <div class="grid grid--cols-12 w--full">
     <div class="col--span-7 flex flex--col flex--left flex--top gap--small {% if few %}lg:gap--medium{% else %}lg:gap--base{% endif %}">
-      <span class="label label--underline lg:label--xlarge">Bills this week</span>
+      <span class="label label--underline io-blue lg:label--xlarge">Bills this week</span>
       {%- for b in bills %}
       <div class="flex flex--row flex--between w--full">
         <span class="title title--small {% if few %}lg:title--large{% else %}lg:text--xlarge{% endif %} lg:text--bold" data-clamp="1">{{ b.day }} &middot; {{ b.name }}</span>
@@ -26,7 +26,7 @@
       {%- endif %}
       {%- if days.size > 0 %}
       <div class="flex flex--col flex--left gap--small lg:gap--base">
-        <span class="label label--underline lg:label--xlarge">Day by day</span>
+        <span class="label label--underline io-blue lg:label--xlarge">Day by day</span>
         <img class="image image--fill w--full h--24 lg:h--56 {{ grays_only }}" src="{{ days_img }}"><img class="image image--fill w--full h--24 lg:h--56 {{ inks_only }}" src="{{ days_ink }}">
         <div class="flex flex--row flex--left gap--none">
           {%- for d in days %}
@@ -44,7 +44,7 @@
   </div>
   {%- endunless %}
 </div>
-<div class="title_bar">
+<div class="title_bar io-bar-green">
   <img class="image" src="{{ iosuite_icon }}">
   <span class="title">Money</span>
   <span class="instance">{{ date_short }} &middot; updated {{ updated }}</span>

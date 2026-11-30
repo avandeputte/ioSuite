@@ -5,7 +5,7 @@
     <div class="column">
       {%- for x in items limit: 6 %}
       <div class="item">
-        <div class="meta"></div>
+        <div class="meta">{% if x.ink != blank %}<div class="bg--{{ x.ink }} w--full h--full {{ inks_only }}"></div>{% endif %}</div>
         <div class="content">
           <span class="title title--small lg:title--base lg:text--bold" data-clamp="1">{{ x.title }}</span>
           
@@ -19,7 +19,7 @@
     </div>
   </div>
 </div>
-<div class="title_bar">
+<div class="title_bar io-bar-red">
   <img class="image" src="{{ iosuite_icon }}">
   <span class="title">To renew</span>
   <span class="instance">{% if expired > 0 %}{{ expired }} expired &middot; {% endif %}{% if more > 0 %}{{ more }} more &middot; {% endif %}updated {{ updated }}</span>
