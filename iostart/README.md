@@ -209,6 +209,12 @@ this day, last night's sleep…).
   to every open page (server-sent events) when something on the card or one of the alerts changes, so a light switched
   at the wall shows within a second; without the
   websocket (HA_FEED=0) the states come in one call kept five seconds.
+- **Rooms for the wall displays**: a wall display (the [ioWall](https://github.com/avandeputte/iosuite-apps/tree/main/iowall)
+  tablet) has a Home page of its own for the room it hangs in. An admin names the room on the display and picks its
+  entities there, from one of Home Assistant's areas or by searching, each with its own "a tap switches it"; the
+  rooms are kept here (`/api/ha/rooms`), so a second display in the room shows the same one. A room lets a display
+  switch what the admin ticked in it, as the card does. A light that dims takes a brightness, and a media player shows
+  what it plays, with its picture (fetched by this server, with the token), play, pause, skip and volume.
 - **Ask Home Assistant**: Home Assistant's voice assistant (Assist), typed or spoken, for everyone signed in. A
   microphone by the search box, on the Home card and on the wall display opens a panel that listens until a pause,
   shows what Home Assistant heard and what it answers, and reads the answer aloud; the search box offers "Ask" for
@@ -352,6 +358,7 @@ iosuite set iostart HA_FEED 0    # no value: back to the default
 | `WEATHER_LOCATION`, `WEATHER_LOCATION_NAME` | the place Settings › Home page › Weather picked (AccuWeather's own key for it, and its name): that screen writes them |
 | `HA_URL` | where Home Assistant answers (`http://homeassistant.local:8123`); its token is under Settings › Keys |
 | `HA_NAME`, `HA_ENTITIES` | what Home Assistant calls the house and the things picked in Settings › Home page › Home Assistant: that screen writes them |
+| `HA_ROOMS` | the rooms made for the wall displays, each with the Home Assistant things picked for it: a display's Settings › Room writes them |
 | `HA_BUILTIN_ALERTS` | show the warnings Home Assistant itself raises (`1` or `0`; on by default) |
 | `HA_ASSIST`, `HA_ASSIST_SPEAK`, `HA_ASSIST_PIPELINE` | Home Assistant's voice assistant on the page (`1` or `0`; on by default), its answers read aloud (`1` or `0`; on by default), and which assistant answers (empty: the one Home Assistant prefers): Settings › Home page writes them |
 | `SITE_ICONS` | fetch the bookmarked sites' icons (`1` or `0`; on by default) |

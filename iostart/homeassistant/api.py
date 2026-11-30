@@ -124,11 +124,59 @@ async def ha_assist_pipelines():
     return await run_in_threadpool(_ha, assist.pipelines)
 
 
+# ------------------------------------------------------------------ rooms: a wall display's own page
+
+@router.get("/api/ha/rooms", dependencies=[access.signed_in])
+async def ha_rooms(request: Request):
+    """The rooms an admin made for the wall displays: {enabled, rooms: [{id, name, count}], canEdit}."""
+    if not ha.enabled():
+        return {"enabled": False, "rooms": [], "canEdit": False}
+    return {"enabled": True, "rooms": [{"id": r["id"], "name": r["name"], "count": len(r["entities"])} for r in ha.rooms()],
+            "canEdit": (getattr(request.state, "user", None) or {}).get("role") == "admin"}
+
+
+@router.post("/api/ha/rooms", dependencies=[access.admin])
+async def ha_room_new(request: Request):
+    """Admins. Body: {name, entities: [{id, name?, control?}]} → the room, with the id it got."""
+    return await run_in_threadpool(_ha, ha.save_room, "", await json_body(request))
+
+
+@router.get("/api/ha/rooms/{room_id}", dependencies=[access.signed_in])
+async def ha_room(room_id: str, request: Request, edit: bool = False):
+    """A room as a wall display shows it: {enabled, id, name, live, items}: each entity with its state, as on the
+    card (`control` true for editors and admins only, on what the admin ticked). edit=1 (admins' picker): `control`
+    is the admin's tick itself."""
+    d = await run_in_threadpool(_ha, ha.room, room_id)
+    if edit and d.get("items") is not None:
+        ticks = {e["id"]: e["control"] for r in ha.rooms() if r["id"] == room_id for e in r["entities"]}
+        return {**d, "items": [{**it, "control": ticks.get(it["id"], False)} for it in d["items"]]}
+    return _ha_card(request, d)
+
+
+@router.put("/api/ha/rooms/{room_id}", dependencies=[access.admin])
+async def ha_room_save(room_id: str, request: Request):
+    """Admins. Body: {name, entities: [{id, name?, control?}]}: the room made over."""
+    return await run_in_threadpool(_ha, ha.save_room, room_id, await json_body(request))
+
+
+@router.delete("/api/ha/rooms/{room_id}", dependencies=[access.admin])
+async def ha_room_delete(room_id: str):
+    await run_in_threadpool(_ha, ha.delete_room, room_id)
+    return {"ok": True}
+
+
+@router.get("/api/ha/areas", dependencies=[access.admin])
+async def ha_areas():
+    """Admins. Home Assistant's own areas, to start a room from: {areas: [{id, name, count}]}."""
+    return {"areas": [{"id": a["id"], "name": a["name"], "count": len(a["entities"])} for a in await run_in_threadpool(_ha, ha.areas)]}
+
+
 @router.post("/api/ha/{entity_id}/set", dependencies=[access.editor])
 async def ha_set(entity_id: str, request: Request):
     """Editors and admins. The popups: a thermostat takes {temperature? | low? + high?, mode?, fan?, preset?}, a cover
-    {action: open | close | stop} or {position: 0-100}; on an entity the admin lets the page control. Returns the
-    entity's state right after."""
+    {action: open | close | stop} or {position: 0-100}, a light that dims {brightness: 1-100}, a media player {action:
+    play | pause | stop | next | previous} or {volume: 0-100}; on an entity the admin lets the page control (on the
+    card or in a room). Returns the entity's state right after."""
     return await run_in_threadpool(_ha, ha.set_entity, entity_id, await json_body(request))
 
 
@@ -139,10 +187,18 @@ async def ha_act(entity_id: str, action: str, request: Request):
     return await run_in_threadpool(_ha, ha.act, entity_id, action)
 
 
+@router.get("/api/ha/{entity_id}/picture", dependencies=[access.signed_in])
+async def ha_picture(entity_id: str):
+    """What a media player shows of what it plays (the address its `media.picture` names)."""
+    data, ctype = await run_in_threadpool(_ha, ha.picture, entity_id)
+    return Response(data, media_type=ctype, headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
 @router.get("/api/ha/search", dependencies=[access.admin])
-async def ha_search(request: Request, q: str = "", n: int = 8):
-    """Entities whose name or id contains every word of q (the search box; up to 50)."""
-    return {"items": await run_in_threadpool(_ha, ha.search, q, max(1, min(int(n or 8), 50)))}
+async def ha_search(request: Request, q: str = "", n: int = 8, area: str = ""):
+    """Entities whose name or id contains every word of q (the search box; up to 50). area: only those in that area
+    of Home Assistant, all of them when q is empty (a room's picker; up to 200)."""
+    return {"items": await run_in_threadpool(_ha, ha.search, q, max(1, min(int(n or 8), 200 if area else 50)), area[:80])}
 
 
 @router.get("/api/ha/settings", dependencies=[access.admin])

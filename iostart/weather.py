@@ -236,6 +236,15 @@ def _geo() -> dict:
     return geo
 
 
+def point() -> dict | None:
+    """Where the weather is for, to the nearest hundredth of a degree ({lat, lon}: a rain map centres on it), or None."""
+    try:
+        g = _geo()
+        return {"lat": round(float(g["lat"]), 2), "lon": round(float(g["lon"]), 2)}
+    except (WeatherError, TypeError, ValueError, KeyError):
+        return None
+
+
 def _nws(path: str, **params) -> object:
     """One call to the US National Weather Service. Replaced in the tests."""
     url = f"{NWS}{path}?{urllib.parse.urlencode(params)}"

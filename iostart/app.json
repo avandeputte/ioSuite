@@ -199,6 +199,13 @@
       "hint": "The lights, switches and sensors picked in Settings › Home Assistant."
     },
     {
+      "name": "HA_ROOMS",
+      "label": "Home Assistant rooms for the wall displays",
+      "type": "text",
+      "byApp": true,
+      "hint": "The rooms an admin makes on a wall display (its Settings › Room), each with the things picked for it."
+    },
+    {
       "name": "HA_BUILTIN_ALERTS",
       "label": "Home Assistant's own warnings",
       "type": "switch",
