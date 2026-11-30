@@ -67,7 +67,7 @@ export async function showWall(page) {
     const ss = wallSlideshow(photos, caption, L.wallPhotos || L.strip || got.photoStrip, every);
     show = ss.next; timers.push(ss.timer);
   }
-  const draw = () => { wallWeather(wx, hours, bg === 'black' ? null : sky); wallAgenda(agenda, has); wallSensors(sensors); };
+  const draw = () => { wallWeather(wx, hours, bg === 'black' ? null : sky); wallAgenda(agenda, has, L.wallCalendarsOff || []); wallSensors(sensors); };
   draw();
   haSubscribe((d) => renderWallSensors(sensors, d));  // the house changes faster than the weather: as it happens
   timers.push(setInterval(() => { if (!document.hidden && !S.haStream) wallSensors(sensors); }, 60 * 1000));
@@ -180,7 +180,9 @@ function wallEvent(o) {
     h('span', { class: 'evtitle' }, o.title), at ? h('span', { class: 'evwhere', title: o.location }, `@ ${at}`) : null);
 }
 /** Today (what is left of it) and the coming days, a line per event, with today's and tomorrow's birthdays on top. */
-async function wallAgenda(el, has) {
+async function wallAgenda(el, has, off) {
+  // a wall is read by everyone who walks by: the calendars left out in Customize are not on it
+  const shown = (items) => (items || []).filter((o) => !off.includes(o.calendarId));
   const [today, week, bdays] = await Promise.all([has('iocalendar') ? widget('iocalendar', { n: 6 }) : null, has('iocalendar') ? widget('iocalendar', { kind: 'week' }) : null,
     has('iocontact') ? widget('iocontact') : null]);
   if (!el.isConnected) return;
@@ -189,14 +191,15 @@ async function wallAgenda(el, has) {
   const soon = ((bdays && bdays.items) || []).filter((b) => b.in <= 1);
   if (soon.length) kids.push(h('div', { class: 'wallsec' }, soon.map((b) => h('div', { class: 'wallev' }, h('span', { class: 'when' }, inDays(b.in)), h('span', null, `🎂 ${b.name}${b.label === 'birthday' ? (b.turns ? ` turns ${b.turns}` : '') : ` · ${b.label}`}`)))));
   if (today) {
-    const items = withoutBirthdays(today.today || []);
+    const items = withoutBirthdays(shown(today.today));
+    const next = today.next && shown([today.next])[0];
     kids.push(h('div', { class: 'wallsec' }, h('div', { class: 'wallhead' }, 'Today'),
       items.length ? items.map((o) => wallEvent(o))
-        : h('div', { class: 'wallev muted' }, today.next ? `Nothing more today · next: ${today.next.title}, ${evDay(today.next)}` : 'Nothing more today'),
+        : h('div', { class: 'wallev muted' }, next ? `Nothing more today · next: ${next.title}, ${evDay(next)}` : 'Nothing more today'),
       today.more ? h('div', { class: 'wallev muted' }, `+${today.more} more`) : null));
   }
   if (week && week.days) {
-    const days = week.days.map((d) => ({ ...d, items: withoutBirthdays(d.items) })).filter((d) => d.items.length).slice(0, 3);
+    const days = week.days.map((d) => ({ ...d, items: withoutBirthdays(shown(d.items)) })).filter((d) => d.items.length).slice(0, 3);
     for (const d of days) {
       const s = new Date(`${d.date}T12:00:00`), n = Math.round((s - new Date().setHours(12, 0, 0, 0)) / 86400000);
       kids.push(h('div', { class: 'wallsec' }, h('div', { class: 'wallhead' }, n === 1 ? 'Tomorrow' : s.toLocaleDateString([], { weekday: 'long' })),

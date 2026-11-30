@@ -211,6 +211,13 @@ def _event(o: dict, zone, me: dict | None = None) -> dict:
     return out
 
 
+def _shown(items, lay: dict) -> list:
+    """The events a wall display shows: a wall hangs where everyone and every guest reads it, so the person it is
+    signed in as may leave calendars out (the layout's wallCalendarsOff, set in Customize)."""
+    off = set(lay.get("wallCalendarsOff") or [])
+    return [o for o in items or [] if not (off and o.get("calendarId") in off)]
+
+
 def _temp(v, imperial: bool):
     if v is None:
         return None
@@ -293,8 +300,9 @@ def days(request, tz: str = "", start: str = "", count: int = 42) -> dict:
     count = max(1, min(int(count or 42), 45))
     got = widgets.fetch(request, "iocalendar", "/api/suite/tile", {"tz": zone_name, "kind": f"days:{first.isoformat()}:{count}"})
     me = _me(user)
-    return {"days": [{"date": d.get("date"), "items": [_event(o, zone, me) for o in d.get("items") or []]} for d in got.get("days") or []],
-            "more": got.get("more") or 0}
+    lay = layout.get(user["id"]) or {}
+    out = [{"date": d.get("date"), "items": [_event(o, zone, me) for o in _shown(d.get("items"), lay)]} for d in got.get("days") or []]
+    return {"days": [d for d in out if d["items"]], "more": got.get("more") or 0}
 
 
 PHOTO_KIND = re.compile(r"[a-z]{2,20}(:[A-Za-z0-9_-]{1,40})?")
@@ -358,11 +366,12 @@ def feed(request, tz: str = "") -> dict:
                             for b in got["birthdays"].get("items", []) if b.get("in") is not None and b["in"] <= 6][:6]
     if got.get("today"):
         t = got["today"]
-        out["today"] = [_event(o, zone, me) for o in t.get("today") or []]
+        out["today"] = [_event(o, zone, me) for o in _shown(t.get("today"), lay)]
         out["todayMore"] = t.get("more") or 0
-        out["next"] = _event(t["next"], zone, me) if t.get("next") else None
+        out["next"] = _event(t["next"], zone, me) if _shown([t["next"]] if t.get("next") else [], lay) else None
     if got.get("week"):
-        out["days"] = [{"date": d.get("date"), "items": [_event(o, zone, me) for o in d.get("items") or []]} for d in got["week"].get("days") or []]
+        days_ = [{"date": d.get("date"), "items": [_event(o, zone, me) for o in _shown(d.get("items"), lay)]} for d in got["week"].get("days") or []]
+        out["days"] = [d for d in days_ if d["items"]]
     if got.get("tasks"):
         t = got["tasks"]
         out["tasks"] = {"items": [{"id": x.get("id"), "title": str(x.get("title") or "")[:120], "late": bool(x.get("late")),

@@ -171,12 +171,22 @@ export async function customize(tab = 'page', o = {}) {
     if (list.length || kept) wallPhotos.append(h('optgroup', { label: 'An album' }, list.map((a) => h('option', { value: `album:${a.id}`, selected: `album:${a.id}` === L.wallPhotos ? true : null }, `${a.name} (${a.n})`)),
       kept ? h('option', { value: L.wallPhotos, selected: true }, 'An album no longer there') : null));
   });
+  // which calendars a wall shows: a wall hangs where every guest reads it, so some are better left out (the list comes
+  // from ioCalendar as they look; one left out that ioCalendar does not list stays left out)
+  const wallCals = [], wallCalsEl = h('div');
+  if (has('iocalendar')) widget('iocalendar', { kind: 'calendars' }).then((d) => {
+    wallCals.push(...((d && d.calendars) || []).map((c) => ({ id: c.id, on: !(L.wallCalendarsOff || []).includes(c.id), name: c.name })));
+    if (wallCals.length) wallCalsEl.replaceChildren(h('h3', null, 'The calendars on the wall display'), ...wallCals.map((c) => tick(c, c.name)),
+      h('p', { class: 'muted small' }, 'A wall display is read by everyone who walks by. Events of a calendar without a tick are not shown on it, on a tablet’s page or a display of its own alike.'));
+  });
+  const wallCalsOff = () => [...wallCals.filter((c) => !c.on).map((c) => c.id), ...(L.wallCalendarsOff || []).filter((id) => !wallCals.some((c) => c.id === id))];
   const wallEvery = pick(WALL_EVERY.map((x) => [x, `Every ${everyText(x)}`]), L.wallEvery || WALL_DEFAULT_EVERY);
   const photosPanel = [
     pix ? [h('h3', null, 'The photo strip'), h('div', { class: 'grid' }, fld('Photo strip', strip), fld('It changes to', moves)), h('div', { class: 'grid' }, fld('How often', everies), h('div'))] : null,
     h('h3', null, 'The wall display'),
     h('div', { class: 'grid' }, fld('Background', wallBg), pix ? fld('Its photo changes', wallEvery) : h('div')),
     pix ? h('div', { class: 'grid' }, fld('Photos', wallPhotos), h('div')) : null,
+    wallCalsEl,
   ];
 
   /** The setup as the dialog has it now: the person's own part, the pages, and in its place what the page shown holds
@@ -185,7 +195,7 @@ export async function customize(tab = 'page', o = {}) {
     const out = { ...copy(full), strip: strip.value || null, search: engines.value || null,
       stripMove: moves.value === STRIP_DEFAULT.move ? null : moves.value, stripEvery: +everies.value === STRIP_DEFAULT.every ? null : +everies.value,
       wallBg: wallBg.value === (pix ? 'photos' : 'sky') ? null : wallBg.value, wallEvery: +wallEvery.value === WALL_DEFAULT_EVERY ? null : +wallEvery.value,
-      wallPhotos: wallPhotos.value || null, weatherOff: wxParts.filter((t) => !t.on).map((t) => t.key), units: units.value || null, accent: accent || null, text: text.value || null };
+      wallPhotos: wallPhotos.value || null, wallCalendarsOff: wallCalsOff(), weatherOff: wxParts.filter((t) => !t.on).map((t) => t.key), units: units.value || null, accent: accent || null, text: text.value || null };
     return putPage(out, pid, { ...L, hidden: [...tiles, ...cards, ...top].filter((t) => !t.on).map((t) => t.key), order: tiles.map((t) => t.key), cards: cards.map((c) => c.key),
       style: style.value === 'cards' ? null : style.value, grid: L.grid ? { ...L.grid, cols: across.value ? +across.value : null } : null,
       sizes: Object.fromEntries(tiles.filter((t) => t.size).map((t) => [t.key, t.size])),
