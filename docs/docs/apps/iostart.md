@@ -10,6 +10,8 @@ every app works without it. It earns its place once you run two or more apps.
 [The ioStart page on the website, with more screenshots →](https://iosuite.iothing.net/ioStart/)
 { .md-button }
 
+[![Download ioStart on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apps.apple.com/app/iostart/id6834241241)
+
 ![The ioStart start page: a tile per app with today on it, birthdays, the week ahead and bookmarks](../img/iostart.jpg)
 
 ## What it does

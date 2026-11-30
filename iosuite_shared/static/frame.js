@@ -246,6 +246,14 @@ export async function appSettings(el, { toast: say = toast, onSaved } = {}) {
   };
   if (!document.getElementById('io-set-css')) document.head.append(h('style', { id: 'io-set-css' }, SET_CSS));
   const here = d.settings.filter((st) => !st.byApp), own = d.settings.length - here.length;
+  // its app for phones, where it has one on the App Store (app.json's appstore): Apple's badge as Apple draws it
+  // (static/app-store-badge.svg, unchanged), 40 px high with a quarter of its height clear around it
+  const store = d.appstore;
+  if (store) el.append(h('div', { class: 'box' }, h('h2', null, store.devices),
+    h('div', { class: 'io-sets' }, h('div', { class: 'io-set' }, h('div', { class: 'io-lbl' }, `${store.name} for ${store.devices}`),
+      h('div', null, h('a', { class: 'io-appstore', href: store.url, target: '_blank', rel: 'noopener' },
+        h('img', { src: 'static/app-store-badge.svg', alt: `Download ${store.name} on the App Store`, width: 120, height: 40 })),
+      store.hint ? h('div', { class: 'io-set-note' }, store.hint) : null)))));
   el.append(h('div', { class: 'box' }, h('h2', null, 'This app'),
     h('p', { class: 'muted small' }, `The settings of this app that have no screen of their own${own ? ': what the other tabs here change is changed there' : ''}. A field left empty takes the default.`),
     h('div', { class: 'io-sets' }, here.map(row))));
@@ -255,15 +263,17 @@ export async function appSettings(el, { toast: say = toast, onSaved } = {}) {
 const SET_CSS = `
 .io-set { display: grid; grid-template-columns: minmax(160px, 260px) minmax(0, 1fr); gap: 2px 16px; align-items: start; padding: 7px 0; border-top: 1px solid var(--line, #8884); margin: 0; }
 .io-sets > .io-set:first-child { border-top: 0; }
-.io-set > label { min-height: 36px; display: flex; flex-direction: column; justify-content: center; gap: 0; margin: 0; font-size: inherit; font-weight: 500; color: inherit; overflow-wrap: anywhere; }
+.io-set > label, .io-set > .io-lbl { min-height: 36px; display: flex; flex-direction: column; justify-content: center; gap: 0; margin: 0; font-size: inherit; font-weight: 500; color: inherit; overflow-wrap: anywhere; }
 .io-set > label > span { font-weight: 400; font-size: 11px; color: var(--fg2, #888); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .io-set > div { min-width: 0; }
 .io-set input.t, .io-set select.t { display: block; width: 100%; max-width: 420px; height: 36px; margin: 0; box-sizing: border-box; padding: 0 12px; font: inherit; color: inherit;
   border: 1px solid var(--line, #8884); border-radius: var(--r-s, 8px); background: var(--bg, transparent); outline: 0; }
 .io-set input.t:focus, .io-set select.t:focus { border-color: var(--accent, #68c); }
 .io-set input[type="checkbox"] { display: block; width: 18px; height: 18px; margin: 9px 0; }
+.io-appstore { display: inline-block; padding: 10px 0; line-height: 0; }
+.io-appstore img { display: block; height: 40px; width: auto; }
 .io-set-note { margin-top: 3px; max-width: 640px; font-size: 12px; color: var(--fg2, #888); }
-@media (max-width: 600px) { .io-set { grid-template-columns: minmax(0, 1fr); } .io-set > label { min-height: 0; } .io-set input.t, .io-set select.t { max-width: none; } }
+@media (max-width: 600px) { .io-set { grid-template-columns: minmax(0, 1fr); } .io-set > label, .io-set > .io-lbl { min-height: 0; } .io-set input.t, .io-set select.t { max-width: none; } }
 `;
 
 /** The account panels (api/auth/ui.js), asked for when Settings opens. */

@@ -13,6 +13,8 @@ The iPhone app that uploads the data is in its own repository,
 [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) (Health data only exists on the iPhone), as ioNote and
 ioPix keep theirs in [ionote-apps](https://github.com/avandeputte/iosuite-apps/tree/main/ionote) and iopix-apps.
 
+<a href="https://apps.apple.com/app/iohealthsync/id6832069715"><img src="../iosuite_shared/static/public/app-store-badge.svg" alt="Download ioHealthSync on the App Store" height="40"></a>
+
 ```
 ┌──────────────┐   HTTPS (REST, gzip NDJSON)   ┌───────────────┐        ┌──────────┐
 │   ioHealth   │ ────────────────────────────▶ │ reverse proxy │ ─────▶ │  server  │ ──▶ MariaDB (health + iosuite)
@@ -186,7 +188,7 @@ resending anything is safe.
 
 ## The iPhone app
 
-Build and install it from [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth), whose README has the steps.
+Install ioHealthSync from the [App Store](https://apps.apple.com/app/iohealthsync/id6832069715), or build it yourself from [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth), whose README has the steps.
 On the phone, enter the suite's address for devices with ioHealth's folder (`https://sync.example.com/health`, or `http://192.168.1.10:8443/health` at home) and your
 user name and password (the app trades them once for an app password of its own and keeps only that), then **Sync now**. Later syncs only send what's new or changed; with "Sync automatically" on
 the phone also syncs in the background when new Health data arrives. The server has to be reachable at that moment; a

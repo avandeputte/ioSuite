@@ -42,7 +42,14 @@ address: an app password or the device's own key is taken for an app's `/api/` t
 | **ioRecipe** | iPhone, iPad | the family's recipes to cook from: amounts for the servings you want, ingredients to tick off, the screen kept on; add, edit and photograph a recipe, import one from a web page (also from a browser's share sheet), pasted text or a photo | [iosuite-apps/iorecipe](https://github.com/avandeputte/iosuite-apps/tree/main/iorecipe) |
 | **ioMoney** | iPhone, iPad | the household's money to look at: net worth, accounts and their forecast, transactions (search, category, notes, tags, receipts from the camera), spending, bills and the portfolio, behind Face ID | [iosuite-apps/iomoney](https://github.com/avandeputte/iosuite-apps/tree/main/iomoney) |
 
-They are built from source with Xcode and XcodeGen (`brew install xcodegen`, then `xcodegen generate`) from the
+ioPix, ioNote, ioHealthSync and ioStart are on the App Store:
+
+- **ioPix** [![Download ioPix on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apple.co/3XBqfTQ)
+- **ioNote** [![Download ioNote on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apps.apple.com/app/ionote/id6828201341)
+- **ioHealthSync** [![Download ioHealthSync on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apps.apple.com/app/iohealthsync/id6832069715)
+- **ioStart** [![Download ioStart on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apps.apple.com/app/iostart/id6834241241)
+
+ioRecipe and ioMoney, and any of them if you would rather, are built from source with Xcode and XcodeGen (`brew install xcodegen`, then `xcodegen generate`) from the
 [iosuite-apps](https://github.com/avandeputte/iosuite-apps) repository; each app's README has the steps. They sign in with your suite account. Behind Cloudflare, the address for devices stays outside Access (see
 [Cloudflare](../run/cloudflare.md)).
 

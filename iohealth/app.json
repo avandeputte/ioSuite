@@ -12,6 +12,12 @@
     "POST,DELETE /api/auth/device"
   ],
   "order": 100,
+  "appstore": {
+    "name": "ioHealthSync",
+    "url": "https://apps.apple.com/app/iohealthsync/id6832069715",
+    "devices": "iPhone",
+    "hint": "Copies your Apple Health data to this server, in the background, signed in with your suite account."
+  },
   "compose": {
     "name": "health",
     "what": "health"

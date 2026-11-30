@@ -10,6 +10,8 @@ included, and gives you a web app; the **ioNote apps for Mac, iPhone and iPad** 
 [The ioNote page on the website, with more screenshots →](https://iosuite.iothing.net/ioNote/)
 { .md-button }
 
+[![Download ioNote on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apps.apple.com/app/ionote/id6828201341)
+
 ![ioNote with folders, tags and a note open](../img/ionote.jpg)
 
 ## What it does
@@ -53,5 +55,5 @@ iosuite install --add ionote
 | MCP | `/notes/mcp` at the address for MCP ([AI assistants](../run/assistants.md)) |
 | Source | [ionote](https://github.com/avandeputte/iosuite/tree/main/ionote) (server), [ionote-apps](https://github.com/avandeputte/iosuite-apps/tree/main/ionote) (Mac, iPhone, iPad) |
 
-The Mac and iPhone apps are built from [iosuite-apps/ionote](https://github.com/avandeputte/iosuite-apps/tree/main/ionote) with Xcode. See
+ioNote is on the [App Store](https://apps.apple.com/app/ionote/id6828201341); to build the apps yourself, they are in [iosuite-apps/ionote](https://github.com/avandeputte/iosuite-apps/tree/main/ionote). See
 [Phones, Macs and other apps](devices.md).
