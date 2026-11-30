@@ -465,3 +465,39 @@ def test_pictures_to_look_at(client, apps_answer):
     apppasswords.forget()
     a = out.get("/api/display", headers=device(key=s["api_key"])).json()
     open(f"{where}/revoked.png", "wb").write(out.get(a["image_url"]).content)
+
+
+def test_photos_in_turn(client, paired, monkeypatch):
+    """A playlist entry may be a photo of ioPix's, filling the display: from the device's own album, else the wall
+    display's choice; a new one at each turn, the ones shown lately not again while others are there."""
+    from iostart import widgets
+    out, key, dev = paired
+    asked, drawn = [], []
+    def tile(who, app, tz="", kind="", n=0, q=""):  # noqa: E306
+        asked.append(kind)
+        return {"items": [{"id": 7, "w": 400, "h": 300}, {"id": 8, "w": 400, "h": 300}, {"id": 9, "w": 300, "h": 400}]}
+    def image(who, app, kind, pid, p=""):  # noqa: E306
+        drawn.append(pid)
+        buf = io.BytesIO()
+        Image.new("RGB", (400, 300), (200, 120, 40)).save(buf, "JPEG")
+        return buf.getvalue(), "image/jpeg"
+    monkeypatch.setattr(widgets, "get", tile)
+    monkeypatch.setattr(widgets, "image", image)
+    st = client.get("/api/trmnl").json()
+    assert any(s["key"] == "photos" and s["full"] for s in st["deviceScreens"])
+    for bad in ({"playlist": [{"layout": "1Lx1R", "screens": ["photos", "today"]}]}, {"photos": "off"}, {"photos": "album:x y"}):
+        assert client.put(f"/api/trmnl/devices/{dev}", json=bad).status_code == 400, bad
+    d = client.put(f"/api/trmnl/devices/{dev}", json={"playlist": [{"layout": "full", "screens": ["photos"]}], "photos": "album:12"}).json()
+    assert d["playlist"] == [{"layout": "full", "screens": ["photos"]}] and d["photos"] == "album:12"
+    img = picture(out, out.get("/api/display", headers=device(key=key)).json()["image_url"])
+    assert img.size == (800, 480) and grays(img) == 2 and asked == ["album:12"] and drawn[-1] in ("7", "8")  # lying down, as the panel
+    first = drawn[-1]
+    trmnlserver.db.ex("UPDATE prt_trmnl_devices SET state = JSON_SET(state, '$.photo.at', 0) WHERE id = %s", (dev,))
+    picture(out, out.get("/api/display", headers=device(key=key)).json()["image_url"])
+    assert drawn[-1] in ("7", "8") and drawn[-1] != first  # the next turn: the other one of the panel's shape
+    assert client.put(f"/api/trmnl/devices/{dev}", json={"photos": ""}).json()["photos"] == ""
+    picture(client, f"/api/trmnl/devices/{dev}/preview.png")
+    assert asked[-1] == "rediscover"  # as the wall display
+    monkeypatch.setattr(widgets, "get", lambda *a, **k: {"items": []})
+    trmnlserver.db.ex("UPDATE prt_trmnl_devices SET state = JSON_REMOVE(state, '$.photo') WHERE id = %s", (dev,))
+    assert picture(client, f"/api/trmnl/devices/{dev}/preview.png").size == (800, 480)  # a notice: none to show

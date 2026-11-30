@@ -111,7 +111,40 @@ def test_the_reterminal_e1004_in_color(screen, size):
         na, nb = a.histogram()[255], b.histogram()[255]
         assert abs(na - nb) <= 0.08 * max(nb, 100), (rgb, na, nb)  # a bar of colour may be a pixel longer
         lost = ImageChops.subtract(a, b.filter(ImageFilter.MaxFilter(5))).histogram()[255] + ImageChops.subtract(b, a.filter(ImageFilter.MaxFilter(5))).histogram()[255]
-        assert lost <= 0.01 * max(na + nb, 100), (rgb, lost)
+        assert lost <= (0.01 if size == "full" else 0.045) * max(na + nb, 100), (rgb, lost)  # (ORPHAN: the header left alone is blue)
+
+
+# the reTerminal E1002 in its colours (a Spectra 6 panel of 800 x 480; the framework's screen--color-6a, Chromium's
+# picture taken to the nearest ink): every screen in every size, where common.liquid's style gives a screen of inks its
+# colours (grays in blue, the title bars in ink, temperatures in red and blue)
+E1002 = [(s, z) for s in trmnl.SCREENS for z in trmnl.SIZES]
+
+
+@pytest.mark.parametrize("screen,size", E1002)
+def test_the_reterminal_e1002_in_color(screen, size):
+    img, ref = drawn(screen, size, 1, inks=True), Image.open(os.path.join(REF, f"{screen}-{size}-e1002.png"))
+    assert img.size == (800, 480) and img.mode == "P"
+    assert trmnldraw.same(img, ref) <= 0.012
+    assert apart(img, ref) <= (0.04 if (screen, size, 1) in ORPHAN else 0.015)
+    for rgb in trmnldraw.PALETTE[2:]:  # each ink where the framework has it, to the pixel or two
+        a, b = in_ink(img, rgb), in_ink(ref, rgb)
+        na, nb = a.histogram()[255], b.histogram()[255]
+        assert abs(na - nb) <= 0.08 * max(nb, 100) + 400, (rgb, na, nb)  # a label set between two pixels there is one taller
+        lost = ImageChops.subtract(a, b.filter(ImageFilter.MaxFilter(5))).histogram()[255] + ImageChops.subtract(b, a.filter(ImageFilter.MaxFilter(5))).histogram()[255]
+        assert lost <= (0.01 if size == "full" else 0.045) * max(na + nb, 100), (rgb, lost)  # (ORPHAN: the header left alone is blue)
+
+
+def test_a_screen_of_inks_has_no_gray_pattern():
+    """On a panel of inks a gray is a pattern of black dots, hard to read there: the gray texts are blue, the title bar
+    and an item's plain mark solid. A black pixel with no black around it is such a dot; a screen of grays has
+    thousands (its bars and marks), one of inks next to none."""
+    def dots(img):
+        black = img.convert("RGB").convert("L").point(lambda v: 255 if v == 0 else 0)
+        around = black.filter(ImageFilter.Kernel((3, 3), [1, 1, 1, 1, 0, 1, 1, 1, 1], scale=8))
+        return ImageChops.multiply(black, around.point(lambda v: 255 if v == 0 else 0)).histogram()[255]
+    for screen in trmnl.SCREENS:
+        assert dots(drawn(screen, "full", 1)) > 1000
+        assert dots(drawn(screen, "full", 1, inks=True)) < 30, screen
 
 
 def test_colors_stay_on_a_screen_of_inks():
@@ -265,6 +298,7 @@ def test_what_the_markup_uses_is_known():
              "title--large", "title--small", "title--xlarge", "title_bar", "value", "value--base", "value--large", "value--small", "value--tnums", "value--xlarge",
              "value--xxlarge", "value--xxxlarge", "w--full"}
     known |= {"h--full", "inline", "label--error", "label--primary"} | {f"bg--{t}" for t in trmnldraw.INKS}  # the colours of a screen of inks
+    known |= {f"io-{t}" for t in ("red", "green", "blue")} | {f"io-bar-{t}" for t in ("red", "green", "blue")}  # common.liquid's style for one
     large = {"block", "flex"}  # what may follow lg: (the classes for the TRMNL X): these two, a size of text, a gap, a width, a height
     grays = {"hidden", "inline", "label--inverted"}  # what may follow 1bit: 2bit: 4bit: (a screen of grays given back its look)
     used = set()
@@ -275,6 +309,7 @@ def test_what_the_markup_uses_is_known():
             for cls in re.findall(r'class="([^"]*)"', part):
                 cls = re.sub(r"\{\{ (\w+) \}\}", lambda k: said.get(k.group(1), k.group(0)), cls)
                 cls = re.sub(r"bg--\{\{ \w+\.ink \}\}", " ".join(f"bg--{t}" for t in trmnldraw.INKS), cls)  # iostart/trmnl/__init__.py's ink()
+                cls = re.sub(r"io-\{\{ [\w.]+ \}\}", "io-red io-green io-blue", cls)  # warmth(), a ring's ink
                 used |= {c for c in re.sub(r"\{[%{].*?[%}]\}", " ", cls).split() if not c.startswith("col--span-") and not re.fullmatch(r"(lg:)?[wh]--\d+|gap--\[\d+px\]", c)}
     plain = {c for c in used if ":" not in c}
     sized = {c[3:] for c in used if c.startswith("lg:")}

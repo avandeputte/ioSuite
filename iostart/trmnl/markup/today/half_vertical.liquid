@@ -6,7 +6,7 @@
     </div>
     {%- if weather %}
     <div class="flex flex--col flex--right">
-      <span class="value value--small lg:value--base">{{ weather.temp }}</span>
+      <span class="value value--small lg:value--base{% if weather.ink != blank %} io-{{ weather.ink }}{% endif %}">{{ weather.temp }}</span>
       <span class="label label--small lg:label--base" data-clamp="1">{{ weather.text }}</span>
     </div>
     {%- endif %}
@@ -14,7 +14,7 @@
   <div class="columns" data-overflow="true" data-overflow-max-cols="1" data-overflow-counter="true">
     <div class="column">
       {%- for g in list %}
-      <span class="label label--underline group-header" data-group-header="true">{{ g.label }}</span>
+      <span class="label label--underline io-blue group-header" data-group-header="true">{{ g.label }}</span>
       {%- for r in g.rows %}
       <div class="item">
         <div class="meta">{% if r.ink != blank %}<div class="bg--{{ r.ink }} w--full h--full {{ inks_only }}"></div>{% endif %}</div>
@@ -30,7 +30,7 @@
     </div>
   </div>
 </div>
-<div class="title_bar">
+<div class="title_bar io-bar-blue">
   <img class="image" src="{{ iosuite_icon }}">
   <span class="title">Today</span>
   <span class="instance">{{ updated }}</span>

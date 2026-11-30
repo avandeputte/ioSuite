@@ -53,11 +53,11 @@ def test_screens(client, apps_answer):
     assert len(tasks["tasks"]) == 2 and tasks["overdue"] == 1
     docs = client.get(f"/api/trmnl/docs?tz={TZ}").json()
     assert docs["items"][0] == {"title": "Morgan's passport", "kind": "Passport", "who": "", "when": "Expired 7 days ago",
-                                "date": docs["items"][0]["date"], "expired": True}
-    assert docs["items"][1]["when"] == "Expires in 12 days" and docs["expired"] == 1
+                                "date": docs["items"][0]["date"], "expired": True, "ink": "red"}
+    assert docs["items"][1]["when"] == "Expires in 12 days" and docs["expired"] == 1 and docs["items"][1]["ink"] == "yellow"  # within a month
     health = client.get(f"/api/trmnl/health?tz={TZ}").json()
     assert health["steps"] == "1,000" and health["sleep"] == "7 h 11 min" and len(health["week"]) == 7
-    assert health["rings"][0] == {"name": "Move", "value": "180", "goal": "500", "unit": "kcal", "pct": 36}
+    assert health["rings"][0] == {"name": "Move", "ink": "red", "value": "180", "goal": "500", "unit": "kcal", "pct": 36}
     money = client.get(f"/api/trmnl/money?tz={TZ}").json()
     assert money["bills"] == [{"day": "Today", "name": "Con Edison", "amount": "$142.17"}] and money["behind"] == ["Chase"]
     # the graph: the week from today, what falls due each day against the heaviest day
@@ -112,6 +112,8 @@ def test_weather_screen(client, apps_answer, monkeypatch):
     assert ys[0] == 0 and ys[-1] == 100 and ys == sorted(ys)
     assert [d["day"] for d in w["days"]][0] == "Today" and len(w["days"]) == 5 and w["days"][0]["rain"] == "" and w["days"][1] | {"day": ""} == {
         "day": "", "icon": trmnl.WX.index("rain"), "text": "Showers", "hi": "64°", "lo": "50°", "rain": "60%"}
+    assert w["ink"] == "" and [h["ink"] for h in w["hours"]][:2] == ["", ""]  # neither cold nor hot: black on a colour screen
+    assert [trmnl.warmth(v, True) for v in (49, 50, 76, 77)] == ["blue", "", "", "red"] and [trmnl.warmth(v, False) for v in (9, 10, 25, None)] == ["blue", "", "red", ""]
     assert len(json.dumps(trmnl.fit(w)).encode()) <= trmnl.LIMIT
     z = zipfile.ZipFile(io.BytesIO(client.get("/api/trmnl/weather/plugin.zip").content))
     assert "base64_encode" in z.read("full.liquid").decode() and "capture wx_all" in z.read("shared.liquid").decode()
@@ -139,7 +141,7 @@ def test_today_lists_what_the_card_lists(monkeypatch):
     assert first["label"] == "Today" and first["more"] == 2
     assert [(r["title"], r["when"]) for r in first["rows"]] == [("Ann & Rob", "Anniversary"), ("Theo: no school", "All day"), ("Riley's dentist", "9:30 AM"),
                                                                  ("Sign the form", "Due 3 PM"), ("Call the plumber", "To do")]
-    assert [r["ink"] for r in first["rows"]] == ["", "", "blue", "", ""]  # the calendar's colour, for a colour screen
+    assert [r["ink"] for r in first["rows"]] == ["red", "", "blue", "", ""]  # a date red, the calendar's colour, for a colour screen
     assert [g["label"] for g in d["list"][1:]] == ["Saturday \u00b7 Nov 21", "Tuesday \u00b7 Nov 24"]
     assert [(r["title"], r["note"]) for r in d["list"][1]["rows"]] == [("Grandma Joan", "\u00b7 turns 80"), ("Soccer", "")]
     feed.update(today=[], days=[], tasks={"items": [], "more": 0, "overdue": 0}, birthdays=[],
@@ -170,7 +172,7 @@ def test_plugin_zip(client):
     assert not re.search(r"iostart-[0-9a-f]{8}-", s)  # no password in the file
     for size in trmnl.SIZES:
         m = z.read(f"{size}.liquid").decode()
-        assert 'class="layout' in m and 'class="title_bar"' in m and "view--" not in m
+        assert 'class="layout' in m and 'class="title_bar' in m and "view--" not in m
     push = zipfile.ZipFile(io.BytesIO(client.get("/api/trmnl/money/plugin.zip?mode=push").content)).read("settings.yml").decode()
     assert "strategy: webhook" in push and "polling_url" not in push
     assert client.get("/api/trmnl/nothing/plugin.zip").status_code == 404
@@ -193,7 +195,7 @@ def test_markup_renders():
         m = trmnl.markup(screen)
         for size in trmnl.SIZES:
             html = env.parse(m["shared"] + m[size]).render(sample | forecast if screen == "weather" else sample)
-            assert 'class="title_bar"' in html and "{{" not in html and "{%" not in html, (screen, size)
+            assert 'class="title_bar' in html and "{{" not in html and "{%" not in html, (screen, size)
             if screen == "weather":  # each glyph is a whole picture of its own, written out by Liquid
                 pics = re.findall(r'src="data:image/svg\+xml;base64,([^"]+)"', html)
                 assert pics and all(base64.b64decode(x).startswith(b"<svg ") and base64.b64decode(x).endswith(b"</svg>") for x in pics), size

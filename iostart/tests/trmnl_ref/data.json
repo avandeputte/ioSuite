@@ -20,7 +20,8 @@
      "lo": "44\u00b0",
      "text": "Sunny"
     }
-   ]
+   ],
+   "ink": "blue"
   },
   "list": [
    {
@@ -93,7 +94,7 @@
       "when": "Birthday",
       "note": "\u00b7 turns 80",
       "late": false,
-      "ink": ""
+      "ink": "red"
      },
      {
       "title": "Recycling out",
@@ -167,7 +168,7 @@
       "when": "Birthday",
       "note": "",
       "late": false,
-      "ink": ""
+      "ink": "red"
      }
     ],
     "more": 0
@@ -359,7 +360,8 @@
     "who": "Morgan",
     "when": "Expired 7 days ago",
     "date": "Nov 12, 2026",
-    "expired": true
+    "expired": true,
+    "ink": "red"
    },
    {
     "title": "Car registration",
@@ -367,7 +369,8 @@
     "who": "",
     "when": "Expires in 12 days",
     "date": "Dec 1, 2026",
-    "expired": false
+    "expired": false,
+    "ink": "yellow"
    },
    {
     "title": "Riley's driver license",
@@ -375,7 +378,8 @@
     "who": "Riley",
     "when": "Expires in 57 days",
     "date": "Jan 15, 2027",
-    "expired": false
+    "expired": false,
+    "ink": "green"
    },
    {
     "title": "Home insurance policy",
@@ -383,7 +387,8 @@
     "who": "",
     "when": "Expires in 74 days",
     "date": "Feb 1, 2027",
-    "expired": false
+    "expired": false,
+    "ink": "green"
    }
   ],
   "more": 0,
@@ -403,21 +408,24 @@
     "value": "412",
     "goal": "600",
     "unit": "kcal",
-    "pct": 69
+    "pct": 69,
+    "ink": "red"
    },
    {
     "name": "Exercise",
     "value": "24",
     "goal": "30",
     "unit": "min",
-    "pct": 80
+    "pct": 80,
+    "ink": "green"
    },
    {
     "name": "Stand",
     "value": "5",
     "goal": "12",
     "unit": "h",
-    "pct": 42
+    "pct": 42,
+    "ink": "blue"
    }
   ],
   "sleep": "7 h 11 min",
@@ -586,56 +594,64 @@
     "icon": 2,
     "temp": "48\u00b0",
     "rain": "",
-    "y": 80
+    "y": 80,
+    "ink": "blue"
    },
    {
     "time": "10 AM",
     "icon": 3,
     "temp": "49\u00b0",
     "rain": "",
-    "y": 60
+    "y": 60,
+    "ink": "blue"
    },
    {
     "time": "11 AM",
     "icon": 3,
     "temp": "51\u00b0",
     "rain": "",
-    "y": 20
+    "y": 20,
+    "ink": ""
    },
    {
     "time": "12 PM",
     "icon": 2,
     "temp": "52\u00b0",
     "rain": "25%",
-    "y": 0
+    "y": 0,
+    "ink": ""
    },
    {
     "time": "1 PM",
     "icon": 5,
     "temp": "52\u00b0",
     "rain": "55%",
-    "y": 0
+    "y": 0,
+    "ink": ""
    },
    {
     "time": "2 PM",
     "icon": 5,
     "temp": "51\u00b0",
     "rain": "70%",
-    "y": 20
+    "y": 20,
+    "ink": ""
    },
    {
     "time": "3 PM",
     "icon": 5,
     "temp": "49\u00b0",
     "rain": "65%",
-    "y": 60
+    "y": 60,
+    "ink": "blue"
    },
    {
     "time": "4 PM",
     "icon": 2,
     "temp": "47\u00b0",
     "rain": "30%",
-    "y": 100
+    "y": 100,
+    "ink": "blue"
    }
   ],
   "days": [
@@ -679,6 +695,7 @@
     "lo": "27\u00b0",
     "rain": "65%"
    }
-  ]
+  ],
+  "ink": "blue"
  }
 }

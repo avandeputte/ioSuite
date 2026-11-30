@@ -13,7 +13,7 @@
     <div class="col--span-4 flex flex--col flex--left gap--small lg:gap--medium">
         {%- for r in rings %}
         <div class="flex flex--row flex--between w--full">
-          <span class="title title--small lg:title--base lg:text--bold">{{ r.name }}</span>
+          <span class="title title--small lg:title--base lg:text--bold io-{{ r.ink }}">{{ r.name }}</span>
           <span class="label label--small lg:label--large">{{ r.value }}{% if r.goal != "" %} / {{ r.goal }}{% endif %} {{ r.unit }}</span>
         </div>
         {%- endfor %}
@@ -21,7 +21,7 @@
   </div>
   {%- endunless %}
 </div>
-<div class="title_bar">
+<div class="title_bar io-bar-red">
   <img class="image" src="{{ iosuite_icon }}">
   <span class="title">Health</span>
   <span class="instance">{{ updated }}</span>

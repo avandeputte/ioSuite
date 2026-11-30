@@ -8,10 +8,10 @@
       <div class="flex flex--col flex--left gap--small lg:gap--base">
         <div class="flex flex--row flex--left gap lg:gap--large">
           <img class="image w--16 h--16 lg:w--24 lg:h--24 {{ grays_only }}" src="data:image/svg+xml;base64,{{ wx_open | append: wx[icon] | append: '</svg>' | base64_encode }}"><img class="image w--16 h--16 lg:w--24 lg:h--24 {{ inks_only }}" src="data:image/svg+xml;base64,{{ wx_open | append: wx_ink[icon] | append: '</svg>' | base64_encode }}">
-          <span class="value value--xxlarge lg:value--xxxlarge">{{ temp }}</span>
+          <span class="value value--xxlarge lg:value--xxxlarge{% if ink != blank %} io-{{ ink }}{% endif %}">{{ temp }}</span>
         </div>
         <span class="title lg:title--large">{{ text }}</span>
-        {%- if hi != "" %}<span class="label lg:label--large">High {{ hi }} &middot; Low {{ lo }}</span>{% endif %}
+        {%- if hi != "" %}<span class="label lg:label--large"><span>High <span class="io-red">{{ hi }}</span> &middot; Low <span class="io-blue">{{ lo }}</span></span></span>{% endif %}
         {%- if feels != "" %}<span class="label lg:label--large">Feels like {{ feels }}</span>{% endif %}
         {%- if note != "" %}<span class="label label--primary {{ on_grays }} lg:label--large">{{ note }}</span>{% endif %}
       </div>
@@ -24,7 +24,7 @@
     <div class="col--span-8 flex flex--col flex--left gap lg:gap--large">
       {%- if hours.size > 0 %}
       <div class="flex flex--col flex--left gap--small lg:gap--base">
-        <span class="label label--underline lg:label--xlarge">The next hours</span>
+        <span class="label label--underline io-blue lg:label--xlarge">The next hours</span>
         <div class="flex flex--row flex--left gap--none">
           {%- for h in hours limit: 8 %}
           <div class="flex flex--col flex--center gap--xsmall w--16 lg:w--20 lg:gap--small">
@@ -37,7 +37,7 @@
         <div class="flex flex--row flex--left gap--none">
           {%- for h in hours limit: 8 %}
           <div class="flex flex--col flex--center gap--xsmall w--16 lg:w--20 lg:gap--small">
-            <span class="title title--small lg:title--large lg:text--bold" data-pixel-perfect="true">{{ h.temp }}</span>
+            <span class="title title--small lg:title--large lg:text--bold{% if h.ink != blank %} io-{{ h.ink }}{% endif %}" data-pixel-perfect="true">{{ h.temp }}</span>
             <span class="label label--small label--gray lg:label--base" data-pixel-perfect="true">{% if h.rain != "" %}{{ h.rain }}{% else %}&nbsp;{% endif %}</span>
           </div>
           {%- endfor %}
@@ -45,14 +45,14 @@
       </div>
       {%- endif %}
       <div class="flex flex--col flex--left gap--small w--full lg:gap--base">
-        <span class="label label--underline lg:label--xlarge">The coming days</span>
+        <span class="label label--underline io-blue lg:label--xlarge">The coming days</span>
         {%- for d in days %}
         <div class="grid grid--cols-12 w--full">
           <div class="col--span-2 flex flex--row flex--left"><span class="title title--small lg:title--base lg:text--bold">{{ d.day }}</span></div>
           <div class="col--span-1 flex flex--row flex--left"><img class="image w--8 h--8 lg:w--12 lg:h--12 {{ grays_only }}" src="data:image/svg+xml;base64,{{ wx_open | append: wx[d.icon] | append: '</svg>' | base64_encode }}"><img class="image w--8 h--8 lg:w--12 lg:h--12 {{ inks_only }}" src="data:image/svg+xml;base64,{{ wx_open | append: wx_ink[d.icon] | append: '</svg>' | base64_encode }}"></div>
           <div class="col--span-5 flex flex--row flex--left"><span class="label lg:label--large" data-clamp="1">{{ d.text }}</span></div>
           <div class="col--span-2 flex flex--row flex--left"><span class="label label--gray lg:label--large">{{ d.rain }}</span></div>
-          <div class="col--span-2 flex flex--row flex--right"><span class="label lg:label--large">{{ d.hi }} / {{ d.lo }}</span></div>
+          <div class="col--span-2 flex flex--row flex--right"><span class="label lg:label--large"><span><span class="io-red">{{ d.hi }}</span> / <span class="io-blue">{{ d.lo }}</span></span></span></div>
         </div>
         {%- endfor %}
       </div>
@@ -60,7 +60,7 @@
   </div>
   {%- endunless %}
 </div>
-<div class="title_bar">
+<div class="title_bar io-bar-blue">
   <img class="image" src="{{ iosuite_icon }}">
   <span class="title">Weather</span>
   <span class="instance">{% if place != "" %}{{ place }} &middot; {% endif %}updated {{ updated }}</span>
