@@ -11,9 +11,12 @@ through this server, with the one token, so what the page can do is what the adm
   "control" for it, and only by an editor or an admin of the start page: a viewer sees the state and switches nothing
   (iostart/homeassistant/api.py). Home Assistant itself decides nothing per person.
 
-A room (rooms(), room()) is a second list of the same kind, for a wall display that hangs in it: the admin names the
-room and picks its entities, with the same "control" tick, and a display shows the room it was given. What a room
-lets a display switch is what the admin ticked in it, as on the card.
+A room (rooms(), room()) is an area of Home Assistant, for a wall display that hangs in it: the rooms are Home
+Assistant's own, with what it has in each, so there is no second list to keep. A room shows what people use of its
+area (the lights, the thermostat, the players, the room's temperature) and leaves out what Home Assistant itself
+keeps aside (diagnostic and configuration entities). An admin puts a room on a display, which is what lets the
+displays switch in it: the lights, switches, fans, players and thermostats by themselves, a lock or a cover only when
+the admin says so; the admin may hide an entity, or show one more, room by room.
 
 Home Assistant is on the local network and quick: all its states are fetched in one call and kept STATES_TTL seconds
 here, so a houseful of open pages refreshing at once costs one call. The settings come from the database once every
@@ -35,15 +38,14 @@ from iosuite_shared import admin as suite_admin, credentials, db as shared_db, l
 from iostart import config
 
 APP = config.APP
-from iostart.homeassistant.feed import Feed
+from iostart.homeassistant.feed import Feed, ask as _ask
 
 STATES_TTL = 5          # seconds the states are kept (the card redraws every minute, the search box types faster)
 SETTINGS_TTL = 10       # seconds the settings read from the database are kept (save() drops them at once)
 TIMEOUT = 6
 MAX_ENTITIES = 40       # on the card
-MAX_ROOMS = 24          # rooms for the wall displays
-MAX_ROOM_ENTITIES = 60  # in one room
-AREAS_TTL = 60          # seconds Home Assistant's areas are kept
+MAX_ROOM_ENTITIES = 400  # an admin's choices kept for one room
+AREAS_TTL = 120          # seconds Home Assistant's areas, and what is in each, are kept
 LOW_BATTERY = 15        # percent
 _lock = threading.Lock()
 _cache = {"at": 0.0, "items": None, "live": False}   # live: fed by the websocket (iostart/homeassistant/feed.py), never stale
@@ -123,7 +125,7 @@ def _saved() -> dict:
     except ValueError:
         saved_rooms = []
     c = {"url": rows.get("HA_URL") or "", "token": tok, "entities": chosen, "ids": {e["id"] for e in chosen},
-         "rooms": [r for r in saved_rooms if isinstance(r, dict) and r.get("id") and isinstance(r.get("entities"), list)],
+         "rooms": {str(r["id"]): r["entities"] for r in saved_rooms if isinstance(r, dict) and r.get("id") and isinstance(r.get("entities"), dict)},
          "builtin": rows.get("HA_BUILTIN_ALERTS") != "0", "name": rows.get("HA_NAME") or "",
          "assist": rows.get("HA_ASSIST") != "0", "speak": rows.get("HA_ASSIST_SPEAK") != "0",
          "pipeline": rows.get("HA_ASSIST_PIPELINE") or ""}
@@ -605,35 +607,21 @@ def alerts(states: list[dict], chosen: list[dict], by: dict | None = None) -> li
     return out[:12]
 
 
-# how a room's picker lists an area: what people switch first, then what they set, then what they only read
-_KINDS = ("light", "switch", "fan", "scene", "script", "media_player", "climate", "cover", "lock", "humidifier", "vacuum",
-          "input_boolean", "button", "input_button", "sensor", "binary_sensor")
-
-
-def search(q: str, limit: int = 8, area: str = "") -> list[dict]:
-    """Entities whose name or id contains every word of q (the search box; Settings' picker with a higher limit).
-    area: only those Home Assistant has in that area (a room's picker), all of them when q is empty."""
+def search(q: str, limit: int = 8) -> list[dict]:
+    """Entities whose name or id contains every word of q (the search box; Settings' picker with a higher limit)."""
     words = [w for w in re.split(r"\s+", (q or "").lower().strip()) if w]
-    if (not words and not area) or not enabled():
+    if not words or not enabled():
         return []
-    within = None
-    if area:
-        within = set(next((a["entities"] for a in areas() if a["id"] == area), []))
     chosen = {c["id"]: c for c in entities()}
     out = []
     for st in all_states():
         eid = st.get("entity_id") or ""
-        if within is not None and eid not in within:
-            continue
         hay = f"{eid.replace('_', ' ').replace('.', ' ')} {(st.get('attributes') or {}).get('friendly_name') or ''}".lower()
         if all(w in hay for w in words):
             d = describe(st, chosen.get(eid))
             d["chosen"] = eid in chosen
             out.append(d)
-    if area:
-        out.sort(key=lambda d: (_KINDS.index(d["domain"]) if d["domain"] in _KINDS else len(_KINDS), d["name"].lower()))
-    else:  # the ones on the card first, then by name
-        out.sort(key=lambda d: (not d["chosen"], d["name"].lower()))
+    out.sort(key=lambda d: (not d["chosen"], d["name"].lower()))   # the ones on the card first, then by name
     out = out[:limit]
     devs = device_ids([d["id"] for d in out])
     for d in out:
@@ -644,113 +632,155 @@ def search(q: str, limit: int = 8, area: str = "") -> list[dict]:
 
 # ------------------------------------------------------------------ rooms: a wall display's own page
 
+# a room, in this order: what people switch first, then what they set, then what they only read
+_KINDS = ("light", "switch", "fan", "scene", "media_player", "climate", "cover", "lock", "humidifier", "vacuum", "input_boolean",
+          "sensor", "binary_sensor")
+# what a room shows of its area by itself: these kinds whole, and of the sensors the ones that say how the room is
+_ROOM_KINDS = ("light", "switch", "fan", "scene", "media_player", "climate", "cover", "lock", "humidifier", "vacuum", "input_boolean")
+_ROOM_SENSORS = {"sensor": ("temperature", "humidity", "carbon_dioxide", "pm25", "aqi", "illuminance"),
+                 "binary_sensor": ("door", "window", "garage_door", "opening", "motion", "occupancy", "presence", "smoke", "gas", "moisture",
+                                   "carbon_monoxide", "lock")}
+# and what a display may switch there by itself; a lock or a cover takes the admin's own word (HOWS: tap)
+_ROOM_TAPS = ("light", "switch", "fan", "scene", "media_player", "climate", "humidifier", "vacuum", "input_boolean")
+HOWS = ("tap", "show", "hide")   # an entity in a room: a tap switches it, it is only shown, it is left out
+
 _areas = {"at": 0.0, "v": None}
-_AREAS = ("{% set ns = namespace(a=[]) %}{% for i in areas() %}{% set ns.a = ns.a + [{'id': i, 'name': area_name(i), "
-          "'entities': area_entities(i) | list}] %}{% endfor %}{{ ns.a | to_json }}")
+
+
+def _registries() -> list:
+    """Home Assistant's area, device and entity registries, as its websocket lists them."""
+    try:
+        return _ask(url(), token(), ["config/area_registry/list", "config/device_registry/list", "config/entity_registry/list"])
+    except Exception as e:  # noqa: BLE001 - not reachable, refused, or an answer that is none
+        raise HAError(f"Home Assistant's areas: {str(e)[:120] or e.__class__.__name__}")
 
 
 def areas() -> list[dict]:
-    """Home Assistant's own areas, to start a room from: [{id, name, entities: [ids]}], by name, kept AREAS_TTL
-    seconds. By way of the template API (the REST API does not list the area registry)."""
+    """Home Assistant's areas with what is in each: [{id, name, entities: {entity id: aside}}], by name, kept AREAS_TTL
+    seconds. An entity is in the area Home Assistant gives it, else in its device's; disabled and hidden ones are
+    left out, and `aside` says Home Assistant keeps it out of the way (a diagnostic or configuration entity). From
+    its registries, which only the websocket lists."""
     now = time.monotonic()
     if _areas["v"] is not None and now - _areas["at"] < AREAS_TTL:
         return _areas["v"]
-    got = _call("POST", "/api/template", {"template": _AREAS})
-    if isinstance(got, str):
-        try:
-            got = json.loads(got)
-        except ValueError:
-            got = None
-    out = [{"id": str(a["id"]), "name": str(a.get("name") or a["id"]), "entities": [e for e in a.get("entities") or [] if isinstance(e, str)]}
-           for a in (got if isinstance(got, list) else []) if isinstance(a, dict) and a.get("id")]
-    out.sort(key=lambda a: a["name"].lower())
-    _areas.update(at=now, v=out)
+    reg_areas, reg_devices, reg_entities = _registries()
+    of_device = {d.get("id"): d.get("area_id") for d in reg_devices or [] if isinstance(d, dict)}
+    out = {str(a["area_id"]): {"id": str(a["area_id"]), "name": str(a.get("name") or a["area_id"]), "entities": {}}
+           for a in reg_areas or [] if isinstance(a, dict) and a.get("area_id")}
+    for e in reg_entities or []:
+        if not isinstance(e, dict) or e.get("disabled_by") or e.get("hidden_by") or not _ENTITY_RE.match(str(e.get("entity_id") or "")):
+            continue
+        a = out.get(str(e.get("area_id") or of_device.get(e.get("device_id")) or ""))
+        if a:
+            a["entities"][e["entity_id"]] = bool(e.get("entity_category"))
+    got = sorted(out.values(), key=lambda a: a["name"].lower())
+    _areas.update(at=now, v=got)
+    return got
+
+
+def _how(entity_id: str, aside: bool, cls: str, said: dict) -> str:
+    """How a room has an entity (HOWS): the admin's word for it, else by its kind."""
+    if said.get(entity_id) in HOWS:
+        return said[entity_id]
+    dom = _domain(entity_id)
+    if aside or not (dom in _ROOM_KINDS or cls in _ROOM_SENSORS.get(dom, ())):
+        return "hide"
+    return "tap" if dom in _ROOM_TAPS else "show"
+
+
+def _in_room(a: dict, edit: bool = False) -> list[tuple[dict, str]]:
+    """(the state, how) of what an area has, what is switched before what is only read; with `edit` what is left out too."""
+    said = _saved()["rooms"].get(a["id"]) or {}
+    out = []
+    for st in all_states():
+        eid = st.get("entity_id") or ""
+        if eid in a["entities"]:
+            how = _how(eid, a["entities"][eid], str((st.get("attributes") or {}).get("device_class") or ""), said)
+            if edit or how != "hide":
+                out.append((st, how))
+    name = lambda st: str((st.get("attributes") or {}).get("friendly_name") or st["entity_id"]).lower()  # noqa: E731
+    out.sort(key=lambda x: (x[1] == "hide", _KINDS.index(_domain(x[0]["entity_id"])) if _domain(x[0]["entity_id"]) in _KINDS else len(_KINDS), name(x[0])))
     return out
 
 
-def _room_entity(e: dict) -> dict:
-    return {"id": str(e["id"]), "name": str(e.get("name") or "")[:64].strip(), "control": bool(e.get("control"))}
-
-
 def rooms() -> list[dict]:
-    """The rooms the admin made for the wall displays, by name: [{id, name, entities: [{id, name, control}]}]."""
-    out = [{"id": str(r["id"]), "name": str(r.get("name") or r["id"]),
-            "entities": [_room_entity(e) for e in r["entities"] if isinstance(e, dict) and _ENTITY_RE.match(str(e.get("id", "")))]}
-           for r in _saved()["rooms"]]
-    return sorted(out, key=lambda r: r["name"].lower())
+    """Home Assistant's areas as rooms for the wall displays, by name: [{id, name, count, on}]. count: how many
+    entities the room shows; on: an admin put it on a display, so the displays may switch in it."""
+    used = _saved()["rooms"]
+    return [{"id": a["id"], "name": a["name"], "count": len(_in_room(a)), "on": a["id"] in used} for a in areas()]
+
+
+def _area(room_id: str) -> dict:
+    a = next((a for a in areas() if a["id"] == room_id), None)
+    if not a:
+        raise HAError("No such room in Home Assistant", 404)
+    return a
 
 
 def save_room(room_id: str, body: dict) -> dict:
-    """{name, entities: [{id, name?, control?}]}: the room made, or made over. room_id "" for a new one (its id comes
-    from its name). The room as saved."""
-    body = body if isinstance(body, dict) else {}
-    name = re.sub(r"\s+", " ", str(body.get("name") or "")).strip()[:40]
-    if not name:
-        raise HAError("A name for the room, please", 400)
-    items = body.get("entities")
-    if not isinstance(items, list) or len(items) > MAX_ROOM_ENTITIES:
-        raise HAError(f"entities: a list of up to {MAX_ROOM_ENTITIES}", 400)
-    seen, ents = set(), []
-    for e in items:
-        if not isinstance(e, dict) or not _ENTITY_RE.match(str(e.get("id", ""))):
-            raise HAError("entities: each with an id like light.kitchen", 400)
-        if e["id"] not in seen:
-            seen.add(e["id"])
-            ents.append(_room_entity(e))
-    all_ = rooms()
-    if room_id:
-        if not any(r["id"] == room_id for r in all_):
-            raise HAError("No such room", 404)
-    else:
-        if len(all_) >= MAX_ROOMS:
-            raise HAError(f"Up to {MAX_ROOMS} rooms", 400)
-        base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "room"
-        room_id, n = base, 2
-        while any(r["id"] == room_id for r in all_):
-            room_id, n = f"{base}-{n}", n + 1
-    room_ = {"id": room_id, "name": name, "entities": ents}
-    suite_admin.set_setting(config.APP, "HA_ROOMS", json.dumps([r for r in all_ if r["id"] != room_id] + [room_]))
+    """An admin puts the room on a display, or changes it. {entities: {entity id: tap | show | hide}}: the admin's own
+    word for those, where it differs from what the room does by itself; the rest goes by its kind."""
+    a = _area(room_id)
+    said = (body if isinstance(body, dict) else {}).get("entities") or {}
+    if not isinstance(said, dict) or len(said) > MAX_ROOM_ENTITIES or not all(isinstance(k, str) and _ENTITY_RE.match(k) and v in HOWS for k, v in said.items()):
+        raise HAError(f"entities: up to {MAX_ROOM_ENTITIES}, each an id like light.kitchen with tap, show or hide", 400)
+    cls = {s.get("entity_id"): str((s.get("attributes") or {}).get("device_class") or "") for s in all_states()} if said else {}
+    kept = {k: v for k, v in said.items() if k in a["entities"] and v != _how(k, a["entities"][k], cls.get(k, ""), {})}
+    all_ = {**_saved()["rooms"], room_id: kept}
+    suite_admin.set_setting(config.APP, "HA_ROOMS", json.dumps([{"id": k, "entities": v} for k, v in all_.items()]))
     reload()
-    return room_
+    return {"id": room_id, "name": a["name"], "on": True, "entities": kept}
 
 
 def delete_room(room_id: str) -> None:
-    all_ = rooms()
-    if not any(r["id"] == room_id for r in all_):
-        raise HAError("No such room", 404)
-    suite_admin.set_setting(config.APP, "HA_ROOMS", json.dumps([r for r in all_ if r["id"] != room_id]))
+    """The room is on no display any more: nothing is switched in it, and the admin's choices for it are dropped."""
+    all_ = _saved()["rooms"]
+    if room_id not in all_:
+        raise HAError("That room is on no display", 404)
+    suite_admin.set_setting(config.APP, "HA_ROOMS", json.dumps([{"id": k, "entities": v} for k, v in all_.items() if k != room_id]))
     reload()
 
 
-def room(room_id: str) -> dict:
-    """A room as a wall display shows it: {enabled, id, name, live, items: [describe…]}, in the admin's order, from
-    the same copy of the states as the card."""
+def room(room_id: str, edit: bool = False) -> dict:
+    """A room as a wall display shows it: {enabled, id, name, on, live, items: [describe…]}, from the same copy of the
+    states as the card. `control` on an item: a tap switches it (only in a room an admin put on a display). edit (the
+    admin's picker): what the room leaves out too, each with `how` (HOWS) and `taps` (a tap could switch it)."""
     if not enabled():
         return {"enabled": False}
-    r = next((r for r in rooms() if r["id"] == room_id), None)
-    if not r:
-        raise HAError("No such room", 404)
+    a = _area(room_id)
     feed.ensure()
-    out = {"enabled": True, "id": r["id"], "name": r["name"], "live": feed.live, "items": []}
+    on = room_id in _saved()["rooms"]
+    out = {"enabled": True, "id": a["id"], "name": a["name"], "on": on, "live": feed.live, "items": []}
     try:
-        by = {s.get("entity_id"): s for s in all_states()}
+        got = _in_room(a, edit)
     except HAError as e:
         return {**out, "error": str(e)}
-    for c in r["entities"]:
-        st = by.get(c["id"])
-        out["items"].append(describe(st, c) if st else {"id": c["id"], "domain": _domain(c["id"]), "name": c["name"] or _title(c["id"].split(".", 1)[-1]),
-                                                        "state": "missing", "text": "Not in Home Assistant", "on": None, "control": False, "unit": "", "class": "", "icon": ""})
+    for st, how in got:
+        d = describe(st, {"control": how == "tap" and (on or edit)})
+        if edit:
+            d.update(how=how, taps=_domain(d["id"]) in CONTROLS or _domain(d["id"]) in ("climate", "cover"))
+        out["items"].append(d)
     return out
 
 
 def _allowed(entity_id: str) -> dict:
-    """The entity as the admin lets it be switched: ticked on the card, or in a room of a wall display."""
+    """The entity as the admin lets it be switched: ticked on the card, or one a tap switches in a room that is on a
+    display."""
     c = next((c for c in entities() if c["id"] == entity_id and c["control"]), None)
-    if not c:
-        c = next((e for r in _saved()["rooms"] for e in r["entities"] if e["id"] == entity_id and e["control"]), None)
-    if not c:
-        raise HAError("The page may not control that entity (Settings › Home Assistant)", 403)
-    return c
+    if c:
+        return c
+    used = _saved()["rooms"]
+    if used:
+        try:
+            ars = [a for a in areas() if a["id"] in used and entity_id in a["entities"]]
+        except HAError:
+            ars = []
+        cls = ""
+        if ars and _domain(entity_id) in _ROOM_SENSORS:
+            cls = str((next((s for s in all_states() if s.get("entity_id") == entity_id), {}).get("attributes") or {}).get("device_class") or "")
+        if any(_how(entity_id, a["entities"][entity_id], cls, used[a["id"]]) == "tap" for a in ars):
+            return {"id": entity_id, "name": "", "control": True}
+    raise HAError("The page may not control that entity (Settings › Home Assistant)", 403)
 
 
 def _service(entity_id: str, c: dict, service: str, data: dict | None = None, expects_change: bool = True) -> dict:
