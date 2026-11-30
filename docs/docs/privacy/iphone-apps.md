@@ -1,9 +1,9 @@
-# Privacy policy: the iPhone and iPad apps
+# Privacy policy: the Apple apps
 
-*Last updated 27 November 2026.*
+*Last updated 30 November 2026.*
 
-This policy covers the ioSuite apps for iPhone and iPad: **ioStart**, **ioNote**, **ioHealthSync**, **ioRecipe** and **ioMoney** (ioPix has
-[its own](https://iopix.net/privacy/)). Each one is an app for an ioSuite server: a self-hosted program that you, or
+This policy covers the ioSuite apps for iPhone and iPad: **ioPix**, **ioStart**, **ioNote**, **ioHealthSync**,
+**ioRecipe** and **ioMoney**, and ioPix for Mac and Apple TV. Each one is an app for an ioSuite server: a self-hosted program that you, or
 someone in your household, runs on your own computer or server. The apps' author does not run a server for them.
 
 ## In short
@@ -22,6 +22,12 @@ the start page under *Settings › Account*; *Sign out* in the app removes it to
 
 ## What each app handles
 
+- **ioPix**: your photo library as your server shows it to you (photos, videos, people, places, albums), the edits you
+  make, and the photos and videos you choose to send to the library, from the share sheet or the photo library (or,
+  when you turn it on, from the new ones it lists for you to pick). It reads only the photos you pick or allow. When
+  you search for a place to set a photo's location, the text is sent to Apple's Maps service, under
+  [Apple's privacy policy](https://www.apple.com/legal/privacy/). On a Mac, the photos you choose to keep offline are
+  kept as files in your Pictures folder.
 - **ioStart**: your bookmarks, the start page's Today list (events, tasks, birthdays and bills from the other apps on
   your server), your news feeds and their articles. Pages you open from a bookmark or an article are loaded directly
   from that website, which sees your visit as it would in Safari. A copy of what the start page said last is kept on
@@ -46,7 +52,7 @@ the start page under *Settings › Account*; *Sign out* in the app removes it to
 - **To your server only**, at the address you typed, over the connection that address uses (HTTPS when it starts
   with `https://`).
 - **Nobody else.** No analytics, no telemetry, no crash reports, no advertising, no tracking and no third-party
-  services. The apps' author receives nothing.
+  services, apart from Apple's Maps service for ioPix's place search, above. The apps' author receives nothing.
 
 What happens to your data on the server is up to whoever runs that server; it stays in its database.
 

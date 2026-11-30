@@ -22,8 +22,8 @@ and attaches the domain.
 | Account resources | Include › your account |
 | Zone resources | Include › Specific zone › `iothing.net` |
 
-The same token publishes iopix.net, the ioPix website (the Cloudflare Pages project `iopix`, built from
-[`iopix-site/`](../iopix-site/README.md)); for that it also needs Account › **Cloudflare Pages** › **Edit**.
+The same token publishes iopix.net, which only redirects to the ioPix pages here (the Cloudflare Pages project
+`iopix`, [`iopix-site/`](../iopix-site/README.md)); for that it also needs Account › **Cloudflare Pages** › **Edit**.
 
 The two zone permissions are for the custom domain: Wrangler adds the `iosuite` DNS record and the route itself.
 

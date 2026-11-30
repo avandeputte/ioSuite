@@ -90,7 +90,6 @@ chips = ["Content and face search", "A map of every photo", "Edits digiKam reads
 hero = "iopix-explore.jpg"
 hero_alt = "ioPix Explore: library totals, photos from this day in past years and a shuffle of older ones"
 alone = "ioPix needs the photos (a folder, read-only unless you turn on editing), a MariaDB or MySQL database for what it builds, and the Shared ioSuite database for its accounts. digiKam is optional."
-links = [["iopix.net", "https://iopix.net"]]
 appstore = "https://apple.co/3XBqfTQ"
 
 [[iopix.highlights]]
