@@ -28,9 +28,11 @@ export const haLink = (t) => `${(S.ha && S.ha.url) || ''}${t.device ? `/config/d
 export async function haAct(id, action) {
   try { return await api(`api/ha/${encodeURIComponent(id)}/${action}`, { method: 'POST' }); } catch (e) { fail(e); return null; }
 }
+// what has no switch, only something to set (an option, a number): the card links to it, a wall display's panel sets it
+const HA_SET_ONLY = { select: true, input_select: true, number: true, input_number: true, water_heater: true };
 const haTile = (t) => {
   const kids = [icon(haIcon(t), 's'), h('span', { class: 'hbody' }, h('span', { class: 'hname' }, t.name), h('span', { class: 'hstate small' }, t.text || t.state))];
-  if (!t.control) return h('a', { class: `hatile${t.on ? ' on' : ''}${t.state === 'unavailable' || t.state === 'missing' ? ' off' : ''}`, href: haLink(t), title: `${t.id} · ${t.device ? 'its device' : 'its history'} in Home Assistant`, target: '_blank', rel: 'noreferrer' }, kids);
+  if (!t.control || HA_SET_ONLY[t.domain]) return h('a', { class: `hatile${t.on ? ' on' : ''}${t.state === 'unavailable' || t.state === 'missing' ? ' off' : ''}`, href: haLink(t), title: `${t.id} · ${t.device ? 'its device' : 'its history'} in Home Assistant`, target: '_blank', rel: 'noreferrer' }, kids);
   if (HA_POPUPS[t.domain]) {  // a thermostat, a cover: a popup with its controls instead of a toggle
     const b = h('button', { class: `hatile ctl${t.on ? ' on' : ''}`, title: `${t.id} · tap for its controls` }, kids);
     b.onclick = () => haPopup(t, (r) => { if (b.isConnected) b.replaceWith(haTile({ ...t, ...r, control: t.control })); });

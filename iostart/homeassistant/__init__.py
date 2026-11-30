@@ -72,6 +72,10 @@ CONTROLS = {
     "climate": ("climate.toggle", "climate.turn_on", "climate.turn_off"),  # the card opens its own popup (set_climate) instead
 }
 ACTIONS = ("toggle", "on", "off")
+# what /set sets (set_entity); the ones not in CONTROLS have no switch at all, only what is set
+SETS = ("climate", "cover", "light", "media_player", "fan", "humidifier", "vacuum", "select", "input_select", "number", "input_number",
+        "water_heater")
+MAX_OPTIONS = 40        # modes, sources, options of one entity
 # a binary sensor of one of these kinds that is on needs attention wherever it is (the built-in alerts)
 URGENT_CLASSES = {"moisture": "Leak", "smoke": "Smoke", "gas": "Gas", "carbon_monoxide": "Carbon monoxide",
                   "safety": "Unsafe", "problem": "Problem", "tamper": "Tampered"}
@@ -492,17 +496,26 @@ def describe(st: dict, chosen: dict | None = None) -> dict:
         text = "Home" if state == "home" else ("Away" if state == "not_home" else _title(state))
     elif dom == "light" and state == "on" and isinstance(a.get("brightness"), (int, float)):
         text = f"On · {round(a['brightness'] / 255 * 100)}%"
+    elif dom == "fan" and state == "on" and (a.get("preset_mode") or isinstance(a.get("percentage"), (int, float))):
+        text = f"On · {_title(str(a['preset_mode']))}" if a.get("preset_mode") else f"On · {round(a['percentage'])}%"
+    elif dom == "humidifier" and state == "on" and isinstance(a.get("humidity"), (int, float)):
+        text = f"On · {a['humidity']:g}%"
+    elif dom == "water_heater":
+        cur, target = a.get("current_temperature"), a.get("temperature")
+        text = f"{_title(state)}" + (f" · {cur:g}°" if isinstance(cur, (int, float)) else "") + (f" → {target:g}°" if isinstance(target, (int, float)) else "")
     else:
         text = _title(state)
     out = {"id": eid, "domain": dom, "name": name, "state": state, "text": text, "unit": unit, "on": on, "class": cls,
-           "icon": a.get("icon") or "", "control": bool(chosen.get("control")) and dom in CONTROLS and state != "unavailable",
+           "icon": a.get("icon") or "", "control": bool(chosen.get("control")) and (dom in CONTROLS or dom in SETS) and state != "unavailable",
            "changed": st.get("last_changed")}
     bat = a.get("battery_level")
     if isinstance(bat, (int, float)):
         out["battery"] = bat
+    feat = a.get("supported_features") if isinstance(a.get("supported_features"), int) else 0
+    num = lambda k: a.get(k) if isinstance(a.get(k), (int, float)) and not isinstance(a.get(k), bool) else None  # noqa: E731
+    word = lambda k: a.get(k) if isinstance(a.get(k), str) else None  # noqa: E731
+    words = lambda k: [m for m in (a.get(k) if isinstance(a.get(k), list) else []) if isinstance(m, str)][:MAX_OPTIONS]  # noqa: E731
     if dom == "media_player":  # what a player's tile needs: what plays, its picture, its volume, what it can do
-        feat = a.get("supported_features") if isinstance(a.get("supported_features"), int) else 0
-        num = lambda k: a.get(k) if isinstance(a.get(k), (int, float)) else None  # noqa: E731
         vol, pic = num("volume_level"), a.get("entity_picture") if isinstance(a.get("entity_picture"), str) else ""
         if pic.startswith("/") and not pic.startswith("//"):   # Home Assistant's own: through this server, with the token
             pic = f"api/ha/{eid}/picture?v={hashlib.sha1(pic.encode()).hexdigest()[:12]}"
@@ -513,25 +526,69 @@ def describe(st: dict, chosen: dict | None = None) -> dict:
                         "volume": round(vol * 100) if vol is not None else None, "muted": bool(a.get("is_volume_muted")),
                         "duration": num("media_duration"), "position": num("media_position"), "positionAt": a.get("media_position_updated_at") or None,
                         "canPause": bool(feat & 1), "canVolume": bool(feat & 4), "canPrevious": bool(feat & 16), "canNext": bool(feat & 32),
-                        "canStop": bool(feat & 4096), "canPlay": bool(feat & 16384)}
+                        "canStop": bool(feat & 4096), "canPlay": bool(feat & 16384),
+                        # and what its own panel sets: where the sound comes from and how it sounds, mute, shuffle, repeat, its power
+                        "canMute": bool(feat & 8), "canOn": bool(feat & 128), "canOff": bool(feat & 256),
+                        "source": word("source"), "sources": words("source_list") if feat & 2048 else [],
+                        "sound": word("sound_mode"), "sounds": words("sound_mode_list") if feat & 65536 else [],
+                        "shuffle": bool(a.get("shuffle")), "canShuffle": bool(feat & 32768),
+                        "repeat": word("repeat") or "off", "canRepeat": bool(feat & 262144)}
     if dom == "light":  # what a slider needs: how bright it is (percent, None when off), and whether it dims at all
         modes = a.get("supported_color_modes") if isinstance(a.get("supported_color_modes"), list) else []
         bri = a.get("brightness")
+        rgb = a.get("rgb_color") if isinstance(a.get("rgb_color"), (list, tuple)) and len(a["rgb_color"]) == 3 else None
         out["light"] = {"brightness": round(bri / 255 * 100) if isinstance(bri, (int, float)) else None,
-                        "dims": any(m != "onoff" for m in modes) or isinstance(bri, (int, float))}
+                        "dims": any(m != "onoff" for m in modes) or isinstance(bri, (int, float)),
+                        # white from warm to cold, a color, an effect: as the light takes them
+                        "canKelvin": "color_temp" in modes, "kelvin": num("color_temp_kelvin"),
+                        "minKelvin": num("min_color_temp_kelvin") or 2000, "maxKelvin": num("max_color_temp_kelvin") or 6500,
+                        "canColor": any(m in ("hs", "rgb", "rgbw", "rgbww", "xy") for m in modes),
+                        "color": [int(v) for v in rgb] if rgb and all(isinstance(v, (int, float)) for v in rgb) else None,
+                        "effect": word("effect"), "effects": words("effect_list") if feat & 4 else []}
     if dom == "cover":  # what the cover popup needs: open / close / stop / a position, as the cover supports them
-        feat = a.get("supported_features") if isinstance(a.get("supported_features"), int) else 0
-        out["cover"] = {"position": a.get("current_position") if isinstance(a.get("current_position"), (int, float)) else None,
-                        "canOpen": bool(feat & 1), "canClose": bool(feat & 2), "canPosition": bool(feat & 4), "canStop": bool(feat & 8), "moving": state in ("opening", "closing")}
+        out["cover"] = {"position": num("current_position"),
+                        "canOpen": bool(feat & 1), "canClose": bool(feat & 2), "canPosition": bool(feat & 4), "canStop": bool(feat & 8), "moving": state in ("opening", "closing"),
+                        "tilt": num("current_tilt_position"), "canTilt": bool(feat & 128)}
     if dom == "climate":  # what the climate popup needs
-        num = lambda k: a.get(k) if isinstance(a.get(k), (int, float)) else None  # noqa: E731
         out["climate"] = {"mode": state, "modes": [m for m in (a.get("hvac_modes") or []) if isinstance(m, str)], "action": a.get("hvac_action"),
                           "current": num("current_temperature"), "target": num("temperature"), "low": num("target_temp_low"), "high": num("target_temp_high"),
                           "min": num("min_temp") if num("min_temp") is not None else 7, "max": num("max_temp") if num("max_temp") is not None else 35,
                           "step": num("target_temp_step") or 0.5, "humidity": num("current_humidity"),
                           "fan": a.get("fan_mode"), "fans": [m for m in (a.get("fan_modes") or []) if isinstance(m, str)],
                           "preset": a.get("preset_mode"), "presets": [m for m in (a.get("preset_modes") or []) if isinstance(m, str)],
+                          "swing": word("swing_mode"), "swings": words("swing_modes") if feat & 32 else [],
+                          "canHumidity": bool(feat & 4), "targetHumidity": num("humidity"),
+                          "minHumidity": num("min_humidity") if num("min_humidity") is not None else 30,
+                          "maxHumidity": num("max_humidity") if num("max_humidity") is not None else 99,
                           "unit": temp_unit()}
+    if dom == "fan":  # a fan, an air purifier: how fast, its modes, whether it swings, which way it turns
+        out["fan"] = {"speed": round(num("percentage")) if num("percentage") is not None else None, "step": num("percentage_step") or 1,
+                      "canSpeed": bool(feat & 1), "oscillating": bool(a.get("oscillating")), "canOscillate": bool(feat & 2),
+                      "direction": word("direction"), "canDirection": bool(feat & 4),
+                      "preset": word("preset_mode"), "presets": words("preset_modes") if feat & 8 else []}
+    if dom == "humidifier":
+        out["humidifier"] = {"target": num("humidity"), "current": num("current_humidity"),
+                             "min": num("min_humidity") if num("min_humidity") is not None else 0,
+                             "max": num("max_humidity") if num("max_humidity") is not None else 100,
+                             "mode": word("mode"), "modes": words("available_modes") if feat & 1 else [], "action": word("action")}
+    if dom == "vacuum":
+        out["vacuum"] = {"canStart": bool(feat & 8192), "canPause": bool(feat & 4), "canStop": bool(feat & 8), "canDock": bool(feat & 16),
+                         "canLocate": bool(feat & 512), "canSpot": bool(feat & 1024),
+                         "fan": word("fan_speed"), "fans": words("fan_speed_list") if feat & 32 else []}
+    if dom in ("select", "input_select"):
+        out["select"] = {"option": state, "options": words("options")}
+    if dom in ("number", "input_number"):
+        try:
+            v = float(state)
+        except ValueError:
+            v = None
+        out["number"] = {"value": v, "min": num("min") if num("min") is not None else 0, "max": num("max") if num("max") is not None else 100,
+                         "step": num("step") or 1, "unit": unit}
+    if dom == "water_heater":
+        out["heater"] = {"current": num("current_temperature"), "target": num("temperature") if feat & 1 else None,
+                         "min": num("min_temp") if num("min_temp") is not None else 30, "max": num("max_temp") if num("max_temp") is not None else 65,
+                         "step": num("target_temp_step") or 1, "mode": word("operation_mode") or state,
+                         "modes": words("operation_list") if feat & 2 else [], "unit": temp_unit()}
     return out
 
 
@@ -634,14 +691,22 @@ def search(q: str, limit: int = 8) -> list[dict]:
 
 # a room, in this order: what people switch first, then what they set, then what they only read
 _KINDS = ("light", "switch", "fan", "scene", "media_player", "climate", "cover", "lock", "humidifier", "vacuum", "input_boolean",
-          "sensor", "binary_sensor")
+          "water_heater", "select", "input_select", "number", "input_number", "sensor", "binary_sensor")
 # what a room shows of its area by itself: these kinds whole, and of the sensors the ones that say how the room is
-_ROOM_KINDS = ("light", "switch", "fan", "scene", "media_player", "climate", "cover", "lock", "humidifier", "vacuum", "input_boolean")
+_ROOM_KINDS = ("light", "switch", "fan", "scene", "media_player", "climate", "cover", "lock", "humidifier", "vacuum", "input_boolean",
+               "water_heater", "select", "input_select", "number", "input_number")
 _ROOM_SENSORS = {"sensor": ("temperature", "humidity", "carbon_dioxide", "pm25", "aqi", "illuminance"),
                  "binary_sensor": ("door", "window", "garage_door", "opening", "motion", "occupancy", "presence", "smoke", "gas", "moisture",
                                    "carbon_monoxide", "lock")}
 # and what a display may switch there by itself; a lock or a cover takes the admin's own word (HOWS: tap)
-_ROOM_TAPS = ("light", "switch", "fan", "scene", "media_player", "climate", "humidifier", "vacuum", "input_boolean")
+_ROOM_TAPS = ("light", "switch", "fan", "scene", "media_player", "climate", "humidifier", "vacuum", "input_boolean",
+              "water_heater", "select", "input_select", "number", "input_number")
+# What Home Assistant keeps aside on a device (its settings, its upkeep: a purifier's child lock, its display, how much
+# of its filter is left) is no tile of the room: it is shown with its device, and set there only on the admin's word.
+# Of those, by themselves: the settings, and the readings in percent or in time. A signal strength or an address is not.
+_ASIDE_KINDS = ("switch", "select", "number", "light")
+_ASIDE_UNITS = ("%", "h", "d", "min")
+_ASIDE_CLASSES = ("battery", "duration", "problem")
 HOWS = ("tap", "show", "hide")   # an entity in a room: a tap switches it, it is only shown, it is left out
 
 _areas = {"at": 0.0, "v": None}
@@ -656,16 +721,16 @@ def _registries() -> list:
 
 
 def areas() -> list[dict]:
-    """Home Assistant's areas with what is in each: [{id, name, entities: {entity id: aside}}], by name, kept AREAS_TTL
-    seconds. An entity is in the area Home Assistant gives it, else in its device's; disabled and hidden ones are
-    left out, and `aside` says Home Assistant keeps it out of the way (a diagnostic or configuration entity). From
-    its registries, which only the websocket lists."""
+    """Home Assistant's areas with what is in each: [{id, name, entities: {entity id: aside}, devices: {entity id:
+    device id}}], by name, kept AREAS_TTL seconds. An entity is in the area Home Assistant gives it, else in its
+    device's; disabled and hidden ones are left out, and `aside` says Home Assistant keeps it out of the way (a
+    diagnostic or configuration entity). From its registries, which only the websocket lists."""
     now = time.monotonic()
     if _areas["v"] is not None and now - _areas["at"] < AREAS_TTL:
         return _areas["v"]
     reg_areas, reg_devices, reg_entities = _registries()
     of_device = {d.get("id"): d.get("area_id") for d in reg_devices or [] if isinstance(d, dict)}
-    out = {str(a["area_id"]): {"id": str(a["area_id"]), "name": str(a.get("name") or a["area_id"]), "entities": {}}
+    out = {str(a["area_id"]): {"id": str(a["area_id"]), "name": str(a.get("name") or a["area_id"]), "entities": {}, "devices": {}}
            for a in reg_areas or [] if isinstance(a, dict) and a.get("area_id")}
     for e in reg_entities or []:
         if not isinstance(e, dict) or e.get("disabled_by") or e.get("hidden_by") or not _ENTITY_RE.match(str(e.get("entity_id") or "")):
@@ -673,17 +738,23 @@ def areas() -> list[dict]:
         a = out.get(str(e.get("area_id") or of_device.get(e.get("device_id")) or ""))
         if a:
             a["entities"][e["entity_id"]] = bool(e.get("entity_category"))
+            if isinstance(e.get("device_id"), str) and e["device_id"]:
+                a["devices"][e["entity_id"]] = e["device_id"]
     got = sorted(out.values(), key=lambda a: a["name"].lower())
     _areas.update(at=now, v=got)
     return got
 
 
-def _how(entity_id: str, aside: bool, cls: str, said: dict) -> str:
-    """How a room has an entity (HOWS): the admin's word for it, else by its kind."""
+def _how(entity_id: str, aside: bool, attrs: dict, said: dict) -> str:
+    """How a room has an entity (HOWS): the admin's word for it, else by its kind. `attrs`: its state's attributes."""
     if said.get(entity_id) in HOWS:
         return said[entity_id]
     dom = _domain(entity_id)
-    if aside or not (dom in _ROOM_KINDS or cls in _ROOM_SENSORS.get(dom, ())):
+    cls = str(attrs.get("device_class") or "")
+    if aside:   # with its device, and never switched by itself
+        told = dom in _ASIDE_KINDS or (dom in ("sensor", "binary_sensor") and (attrs.get("unit_of_measurement") in _ASIDE_UNITS or cls in _ASIDE_CLASSES))
+        return "show" if told else "hide"
+    if not (dom in _ROOM_KINDS or cls in _ROOM_SENSORS.get(dom, ())):
         return "hide"
     return "tap" if dom in _ROOM_TAPS else "show"
 
@@ -695,19 +766,21 @@ def _in_room(a: dict, edit: bool = False) -> list[tuple[dict, str]]:
     for st in all_states():
         eid = st.get("entity_id") or ""
         if eid in a["entities"]:
-            how = _how(eid, a["entities"][eid], str((st.get("attributes") or {}).get("device_class") or ""), said)
+            how = _how(eid, a["entities"][eid], st.get("attributes") or {}, said)
             if edit or how != "hide":
                 out.append((st, how))
     name = lambda st: str((st.get("attributes") or {}).get("friendly_name") or st["entity_id"]).lower()  # noqa: E731
-    out.sort(key=lambda x: (x[1] == "hide", _KINDS.index(_domain(x[0]["entity_id"])) if _domain(x[0]["entity_id"]) in _KINDS else len(_KINDS), name(x[0])))
+    out.sort(key=lambda x: (x[1] == "hide", a["entities"][x[0]["entity_id"]], _KINDS.index(_domain(x[0]["entity_id"])) if _domain(x[0]["entity_id"]) in _KINDS else len(_KINDS), name(x[0])))
     return out
 
 
 def rooms() -> list[dict]:
     """Home Assistant's areas as rooms for the wall displays, by name: [{id, name, count, on}]. count: how many
-    entities the room shows; on: an admin put it on a display, so the displays may switch in it."""
+    entities the room shows as its own (what is shown with a device is not counted); on: an admin put it on a display,
+    so the displays may switch in it."""
     used = _saved()["rooms"]
-    return [{"id": a["id"], "name": a["name"], "count": len(_in_room(a)), "on": a["id"] in used} for a in areas()]
+    return [{"id": a["id"], "name": a["name"], "count": sum(1 for st, _ in _in_room(a) if not a["entities"][st["entity_id"]]), "on": a["id"] in used}
+            for a in areas()]
 
 
 def _area(room_id: str) -> dict:
@@ -724,8 +797,8 @@ def save_room(room_id: str, body: dict) -> dict:
     said = (body if isinstance(body, dict) else {}).get("entities") or {}
     if not isinstance(said, dict) or len(said) > MAX_ROOM_ENTITIES or not all(isinstance(k, str) and _ENTITY_RE.match(k) and v in HOWS for k, v in said.items()):
         raise HAError(f"entities: up to {MAX_ROOM_ENTITIES}, each an id like light.kitchen with tap, show or hide", 400)
-    cls = {s.get("entity_id"): str((s.get("attributes") or {}).get("device_class") or "") for s in all_states()} if said else {}
-    kept = {k: v for k, v in said.items() if k in a["entities"] and v != _how(k, a["entities"][k], cls.get(k, ""), {})}
+    attrs = {s.get("entity_id"): s.get("attributes") or {} for s in all_states()} if said else {}
+    kept = {k: v for k, v in said.items() if k in a["entities"] and v != _how(k, a["entities"][k], attrs.get(k) or {}, {})}
     all_ = {**_saved()["rooms"], room_id: kept}
     suite_admin.set_setting(config.APP, "HA_ROOMS", json.dumps([{"id": k, "entities": v} for k, v in all_.items()]))
     reload()
@@ -743,8 +816,11 @@ def delete_room(room_id: str) -> None:
 
 def room(room_id: str, edit: bool = False) -> dict:
     """A room as a wall display shows it: {enabled, id, name, on, live, items: [describe…]}, from the same copy of the
-    states as the card. `control` on an item: a tap switches it (only in a room an admin put on a display). edit (the
-    admin's picker): what the room leaves out too, each with `how` (HOWS) and `taps` (a tap could switch it)."""
+    states as the card. `control` on an item: a tap switches it (only in a room an admin put on a display). `device`
+    on an item: its device in Home Assistant, so a display can show a device's things together; `aside`: Home Assistant
+    keeps it out of the way (a setting, a reading of the device itself), so it is shown with its device and is no tile
+    of its own. edit (the admin's picker): what the room leaves out too, each with `how` (HOWS) and `taps` (a tap could
+    switch it)."""
     if not enabled():
         return {"enabled": False}
     a = _area(room_id)
@@ -757,8 +833,12 @@ def room(room_id: str, edit: bool = False) -> dict:
         return {**out, "error": str(e)}
     for st, how in got:
         d = describe(st, {"control": how == "tap" and (on or edit)})
+        if a["devices"].get(d["id"]):
+            d["device"] = a["devices"][d["id"]]
+        if a["entities"][d["id"]]:
+            d["aside"] = True
         if edit:
-            d.update(how=how, taps=_domain(d["id"]) in CONTROLS or _domain(d["id"]) in ("climate", "cover"))
+            d.update(how=how, taps=_domain(d["id"]) in CONTROLS or _domain(d["id"]) in SETS)
         out["items"].append(d)
     return out
 
@@ -775,10 +855,8 @@ def _allowed(entity_id: str) -> dict:
             ars = [a for a in areas() if a["id"] in used and entity_id in a["entities"]]
         except HAError:
             ars = []
-        cls = ""
-        if ars and _domain(entity_id) in _ROOM_SENSORS:
-            cls = str((next((s for s in all_states() if s.get("entity_id") == entity_id), {}).get("attributes") or {}).get("device_class") or "")
-        if any(_how(entity_id, a["entities"][entity_id], cls, used[a["id"]]) == "tap" for a in ars):
+        attrs = (next((s for s in all_states() if s.get("entity_id") == entity_id), {}).get("attributes") or {}) if ars else {}
+        if any(_how(entity_id, a["entities"][entity_id], attrs, used[a["id"]]) == "tap" for a in ars):
             return {"id": entity_id, "name": "", "control": True}
     raise HAError("The page may not control that entity (Settings › Home Assistant)", 403)
 
@@ -827,71 +905,203 @@ def act(entity_id: str, action: str) -> dict:
     return _service(entity_id, c, service, expects_change=_domain(entity_id) not in ("scene", "script", "button", "input_button", "automation"))
 
 
+def _number(body: dict, key: str, low: float, high: float, whole: bool = False) -> float | None:
+    """body[key] as a number from low to high, None when it is not said; anything else is refused."""
+    if body.get(key) is None:
+        return None
+    try:
+        v = int(body[key]) if whole else float(body[key])
+    except (TypeError, ValueError, OverflowError):
+        raise HAError(f"{key}: a number", 400)
+    if isinstance(body[key], bool) or v != v or not low <= v <= high:
+        raise HAError(f"{key}: {low:g} to {high:g}", 400)
+    return v
+
+
+def _option(body: dict, key: str, options: list) -> str | None:
+    """body[key] when it is one of the entity's own options, None when it is not said."""
+    if body.get(key) is None:
+        return None
+    if not isinstance(body[key], str) or body[key] not in options:
+        raise HAError(f"{key}: one of {', '.join(options) or 'none'}", 400)
+    return body[key]
+
+
+def _flag(body: dict, key: str, can: bool) -> bool | None:
+    if body.get(key) is None:
+        return None
+    if not can or not isinstance(body[key], bool):
+        raise HAError(f"{key}: true or false, on an entity that takes it", 400)
+    return body[key]
+
+
 def set_entity(entity_id: str, body: dict) -> dict:
-    """The popups. A thermostat: {temperature? | low? + high?, mode?, fan?, preset?}; a cover: {action: open | close |
-    stop} or {position: 0-100}; a light that dims: {brightness: 1-100}; a media player: {action: play | pause | stop |
-    next | previous} or {volume: 0-100}. On an entity the admin lets the page control, each checked against what it
-    offers; its state right after."""
+    """What an entity is set to, beyond on and off (the popups, a wall display's panels). Each on an entity the admin
+    lets the page control, each checked against what the entity itself offers; its state right after.
+      a thermostat: {temperature | low + high, mode, fan, preset, swing, humidity}
+      a cover: {action: open | close | stop} or {position: 0-100} or {tilt: 0-100}
+      a light: {brightness: 1-100}, {kelvin}, {color: [r, g, b]}, {effect}
+      a media player: {action: play | pause | stop | next | previous | on | off}, {volume: 0-100}, {muted}, {source},
+        {sound}, {shuffle}, {repeat: off | all | one}
+      a fan or an air purifier: {speed: 0-100}, {preset}, {oscillating}, {direction: forward | reverse}
+      a humidifier: {humidity}, {mode}
+      a vacuum: {action: start | pause | stop | dock | locate | spot}, {fan}
+      a select: {option}; a number: {value}; a water heater: {temperature}, {mode}"""
     dom = _domain(entity_id)
-    if dom not in ("climate", "cover", "light", "media_player"):
-        raise HAError("A climate, cover, light or media player entity, please", 400)
+    if dom not in SETS:
+        raise HAError("Nothing to set on that kind of entity", 400)
     c = _allowed(entity_id)
     st = next((s for s in all_states() if s.get("entity_id") == entity_id), None)
     if not st:
         raise HAError("Not in Home Assistant", 404)
     body = body if isinstance(body, dict) else {}
-    if dom == "media_player":
-        md = describe(st, c)["media"]
-        if body.get("volume") is not None:
-            try:
-                v = int(body["volume"])
-            except (TypeError, ValueError):
-                raise HAError("volume: 0 to 100", 400)
-            if not md["canVolume"] or not 0 <= v <= 100:
-                raise HAError("volume: 0 to 100, on a player that takes one", 400)
-            return _service(entity_id, c, "media_player.volume_set", {"volume_level": v / 100}, expects_change=False)
-        ways = {"play": ("media_play", md["canPlay"]), "pause": ("media_pause", md["canPause"]), "stop": ("media_stop", md["canStop"]),
-                "next": ("media_next_track", md["canNext"]), "previous": ("media_previous_track", md["canPrevious"])}
-        svc, can = ways.get(body.get("action") if isinstance(body.get("action"), str) else "", ("", False))
-        if not can:
-            raise HAError(f"action: {', '.join(k for k, (_, ok) in ways.items() if ok) or 'none'}, or volume", 400)
-        return _service(entity_id, c, f"media_player.{svc}", expects_change=svc in ("media_play", "media_pause", "media_stop"))
-    if dom == "light":
-        try:
-            pct = int(body.get("brightness"))
-        except (TypeError, ValueError):
-            raise HAError("brightness: 1 to 100", 400)
-        if not 1 <= pct <= 100 or not describe(st, c)["light"]["dims"]:
-            raise HAError("brightness: 1 to 100, on a light that dims", 400)
-        return _service(entity_id, c, "light.turn_on", {"brightness_pct": pct})
-    if dom == "cover":
-        cv = describe(st, c)["cover"]
-        if body.get("position") is not None:
-            try:
-                pos = int(body["position"])
-            except (TypeError, ValueError):
-                raise HAError("position: 0 to 100", 400)
-            if not cv["canPosition"] or not 0 <= pos <= 100:
-                raise HAError("position: 0 to 100, on a cover that takes one", 400)
-            return _service(entity_id, c, "cover.set_cover_position", {"position": pos})
-        act_ = body.get("action")
-        if act_ not in ("open", "close", "stop") or not cv["can" + act_.capitalize()]:
-            raise HAError(f"action: {', '.join(a for a in ('open', 'close', 'stop') if cv['can' + a.capitalize()])}", 400)
-        return _service(entity_id, c, f"cover.{act_}_cover", expects_change=act_ != "stop")
-    cl = describe(st, c)["climate"]
+    d = describe(st, c)
     out = None
+
+    def call(service: str, data: dict | None = None, expects_change: bool = True) -> None:
+        nonlocal out
+        out = _service(entity_id, c, service, data, expects_change=expects_change)
+
+    if dom == "media_player":
+        md = d["media"]
+        if body.get("volume") is not None:
+            if not md["canVolume"]:
+                raise HAError("volume: 0 to 100, on a player that takes one", 400)
+            call("media_player.volume_set", {"volume_level": _number(body, "volume", 0, 100, whole=True) / 100}, False)
+        if (v := _flag(body, "muted", md["canMute"])) is not None:
+            call("media_player.volume_mute", {"is_volume_muted": v}, False)
+        if (v := _option(body, "source", md["sources"])) is not None:
+            call("media_player.select_source", {"source": v}, False)
+        if (v := _option(body, "sound", md["sounds"])) is not None:
+            call("media_player.select_sound_mode", {"sound_mode": v}, False)
+        if (v := _flag(body, "shuffle", md["canShuffle"])) is not None:
+            call("media_player.shuffle_set", {"shuffle": v}, False)
+        if (v := _option(body, "repeat", ["off", "all", "one"] if md["canRepeat"] else [])) is not None:
+            call("media_player.repeat_set", {"repeat": v}, False)
+        if body.get("action") is not None or out is None:
+            ways = {"play": ("media_play", md["canPlay"]), "pause": ("media_pause", md["canPause"]), "stop": ("media_stop", md["canStop"]),
+                    "next": ("media_next_track", md["canNext"]), "previous": ("media_previous_track", md["canPrevious"]),
+                    "on": ("turn_on", md["canOn"]), "off": ("turn_off", md["canOff"])}
+            svc, can = ways.get(body.get("action") if isinstance(body.get("action"), str) else "", ("", False))
+            if not can:
+                raise HAError(f"action: {', '.join(k for k, (_, ok) in ways.items() if ok) or 'none'}, or volume", 400)
+            call(f"media_player.{svc}", None, svc not in ("media_next_track", "media_previous_track"))
+        return out
+    if dom == "light":
+        lt = d["light"]
+        if body.get("brightness") is not None:
+            if not lt["dims"]:
+                raise HAError("brightness: 1 to 100, on a light that dims", 400)
+            call("light.turn_on", {"brightness_pct": _number(body, "brightness", 1, 100, whole=True)})
+        if body.get("kelvin") is not None:
+            if not lt["canKelvin"]:
+                raise HAError("kelvin: on a light that takes a white", 400)
+            call("light.turn_on", {"color_temp_kelvin": _number(body, "kelvin", lt["minKelvin"], lt["maxKelvin"], whole=True)}, False)
+        if body.get("color") is not None:
+            rgb = body["color"]
+            if not lt["canColor"] or not isinstance(rgb, list) or len(rgb) != 3 or not all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 255 for v in rgb):
+                raise HAError("color: [red, green, blue], each 0 to 255, on a light that takes a color", 400)
+            call("light.turn_on", {"rgb_color": rgb}, False)
+        if (v := _option(body, "effect", lt["effects"])) is not None:
+            call("light.turn_on", {"effect": v}, False)
+        if out is None:
+            raise HAError("Nothing to set: brightness, kelvin, color or effect", 400)
+        return out
+    if dom == "cover":
+        cv = d["cover"]
+        if body.get("position") is not None:
+            if not cv["canPosition"]:
+                raise HAError("position: 0 to 100, on a cover that takes one", 400)
+            call("cover.set_cover_position", {"position": _number(body, "position", 0, 100, whole=True)})
+        if body.get("tilt") is not None:
+            if not cv["canTilt"]:
+                raise HAError("tilt: 0 to 100, on a cover that tilts", 400)
+            call("cover.set_cover_tilt_position", {"tilt_position": _number(body, "tilt", 0, 100, whole=True)}, False)
+        if body.get("action") is not None or out is None:
+            act_ = body.get("action")
+            if act_ not in ("open", "close", "stop") or not cv["can" + act_.capitalize()]:
+                raise HAError(f"action: {', '.join(a for a in ('open', 'close', 'stop') if cv['can' + a.capitalize()])}, or position", 400)
+            call(f"cover.{act_}_cover", None, act_ != "stop")
+        return out
+    if dom == "fan":
+        fn = d["fan"]
+        if body.get("speed") is not None:
+            if not fn["canSpeed"]:
+                raise HAError("speed: 0 to 100, on a fan that takes one", 400)
+            pct = _number(body, "speed", 0, 100, whole=True)
+            call("fan.set_percentage", {"percentage": pct}) if pct else call("fan.turn_off")
+        if (v := _option(body, "preset", fn["presets"])) is not None:
+            call("fan.set_preset_mode", {"preset_mode": v}, False)
+        if (v := _flag(body, "oscillating", fn["canOscillate"])) is not None:
+            call("fan.oscillate", {"oscillating": v}, False)
+        if (v := _option(body, "direction", ["forward", "reverse"] if fn["canDirection"] else [])) is not None:
+            call("fan.set_direction", {"direction": v}, False)
+        if out is None:
+            raise HAError("Nothing to set: speed, preset, oscillating or direction", 400)
+        return out
+    if dom == "humidifier":
+        hm = d["humidifier"]
+        if (v := _number(body, "humidity", hm["min"], hm["max"], whole=True)) is not None:
+            call("humidifier.set_humidity", {"humidity": v}, False)
+        if (v := _option(body, "mode", hm["modes"])) is not None:
+            call("humidifier.set_mode", {"mode": v}, False)
+        if out is None:
+            raise HAError("Nothing to set: humidity or mode", 400)
+        return out
+    if dom == "vacuum":
+        vc = d["vacuum"]
+        if (v := _option(body, "fan", vc["fans"])) is not None:
+            call("vacuum.set_fan_speed", {"fan_speed": v}, False)
+        if body.get("action") is not None or out is None:
+            ways = {"start": ("start", vc["canStart"]), "pause": ("pause", vc["canPause"]), "stop": ("stop", vc["canStop"]),
+                    "dock": ("return_to_base", vc["canDock"]), "locate": ("locate", vc["canLocate"]), "spot": ("clean_spot", vc["canSpot"])}
+            svc, can = ways.get(body.get("action") if isinstance(body.get("action"), str) else "", ("", False))
+            if not can:
+                raise HAError(f"action: {', '.join(k for k, (_, ok) in ways.items() if ok) or 'none'}, or fan", 400)
+            call(f"vacuum.{svc}", None, svc != "locate")
+        return out
+    if dom in ("select", "input_select"):
+        v = _option(body, "option", d["select"]["options"])
+        if v is None:
+            raise HAError("Nothing to set: option", 400)
+        call(f"{dom}.select_option", {"option": v})
+        return out
+    if dom in ("number", "input_number"):
+        v = _number(body, "value", d["number"]["min"], d["number"]["max"])
+        if v is None:
+            raise HAError("Nothing to set: value", 400)
+        call(f"{dom}.set_value", {"value": v})
+        return out
+    if dom == "water_heater":
+        wh = d["heater"]
+        if body.get("temperature") is not None:
+            if wh["target"] is None:
+                raise HAError("temperature: on a heater that takes one", 400)
+            call("water_heater.set_temperature", {"temperature": _number(body, "temperature", wh["min"], wh["max"])}, False)
+        if (v := _option(body, "mode", wh["modes"])) is not None:
+            call("water_heater.set_operation_mode", {"operation_mode": v}, False)
+        if out is None:
+            raise HAError("Nothing to set: temperature or mode", 400)
+        return out
+    cl = d["climate"]
     if body.get("mode") is not None:
         if body["mode"] not in cl["modes"]:
             raise HAError(f"mode: one of {', '.join(cl['modes']) or 'none'}", 400)
-        out = _service(entity_id, c, "climate.set_hvac_mode", {"hvac_mode": body["mode"]})
+        call("climate.set_hvac_mode", {"hvac_mode": body["mode"]})
     if body.get("fan") is not None:
         if body["fan"] not in cl["fans"]:
             raise HAError(f"fan: one of {', '.join(cl['fans']) or 'none'}", 400)
-        out = _service(entity_id, c, "climate.set_fan_mode", {"fan_mode": body["fan"]})
+        call("climate.set_fan_mode", {"fan_mode": body["fan"]})
     if body.get("preset") is not None:
         if body["preset"] not in cl["presets"]:
             raise HAError(f"preset: one of {', '.join(cl['presets']) or 'none'}", 400)
-        out = _service(entity_id, c, "climate.set_preset_mode", {"preset_mode": body["preset"]})
+        call("climate.set_preset_mode", {"preset_mode": body["preset"]})
+    if (v := _option(body, "swing", cl["swings"])) is not None:
+        call("climate.set_swing_mode", {"swing_mode": v}, False)
+    if body.get("humidity") is not None:
+        if not cl["canHumidity"]:
+            raise HAError("humidity: on a thermostat that takes one", 400)
+        call("climate.set_humidity", {"humidity": _number(body, "humidity", cl["minHumidity"], cl["maxHumidity"], whole=True)}, False)
     temps = {}
     for k, hk in (("temperature", "temperature"), ("low", "target_temp_low"), ("high", "target_temp_high")):
         if body.get(k) is not None:
@@ -905,7 +1115,7 @@ def set_entity(entity_id: str, body: dict) -> dict:
     if temps:
         if ("target_temp_low" in temps) != ("target_temp_high" in temps):
             raise HAError("low and high together", 400)
-        out = _service(entity_id, c, "climate.set_temperature", temps)
+        call("climate.set_temperature", temps)
     if out is None:
-        raise HAError("Nothing to set: temperature, low + high, mode, fan or preset", 400)
+        raise HAError("Nothing to set: temperature, low + high, mode, fan, preset, swing or humidity", 400)
     return out

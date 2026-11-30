@@ -166,10 +166,12 @@ async def ha_room_delete(room_id: str):
 
 @router.post("/api/ha/{entity_id}/set", dependencies=[access.editor])
 async def ha_set(entity_id: str, request: Request):
-    """Editors and admins. The popups: a thermostat takes {temperature? | low? + high?, mode?, fan?, preset?}, a cover
-    {action: open | close | stop} or {position: 0-100}, a light that dims {brightness: 1-100}, a media player {action:
-    play | pause | stop | next | previous} or {volume: 0-100}; on an entity the admin lets the page control (on the
-    card or in a room). Returns the entity's state right after."""
+    """Editors and admins. What an entity is set to beyond on and off (the popups, a wall display's panels): a
+    thermostat's temperature, mode, fan, preset, swing and humidity; a cover's position and tilt; a light's brightness,
+    white, color and effect; a player's volume, source and sound; a fan's or an air purifier's speed, preset and
+    swing; a humidifier, a vacuum, a select, a number, a water heater (the keys: homeassistant.set_entity). On an
+    entity the admin lets the page control (on the card or in a room), each checked against what the entity offers.
+    Returns the entity's state right after."""
     return await run_in_threadpool(_ha, ha.set_entity, entity_id, await json_body(request))
 
 
