@@ -4,6 +4,8 @@
 [ioHealth](../iohealth/), [ioCalendar](../iocalendar/), [ioTask](../iotask/), [ioRecipe](../iorecipe/), [ioThings](../iothings/), [ioMoney](../iomoney/),
 [ioContact](../iocontact/), [ioNote](../ionote/)).*
 
+<a href="https://apps.apple.com/app/iostart/id6834241241"><img src="../iosuite_shared/static/public/app-store-badge.svg" alt="Download ioStart on the App Store" height="40"></a>
+
 A self-hosted home page for the family: a tile per app, signed in with the suite's shared accounts ([`iosuite_shared`](../iosuite_shared/)), so
 one sign-in here is a sign-in everywhere the page links to. FastAPI and a single-page vanilla JS app, built the same
 way as the other io apps, with its few settings in MariaDB / MySQL. Each tile shows what matters today in its app (today's events, photos from
@@ -236,8 +238,8 @@ this day, last night's sleep…).
   front (no offline copy). On a phone it has a search box, rows to tap, a ⋯ menu per link and folder, and a short
   link form (the address; the name is the site's address when left empty). Sign-in is the page's own: behind
   Cloudflare Access a home-screen app signs in once by itself (it keeps its own cookies, apart from the browser's).
-- **ioStart, the iPhone and iPad app** ([avandeputte/iosuite-apps](https://github.com/avandeputte/iosuite-apps), folder
-  `iostart/`): the tree with search and editing, a share sheet entry that bookmarks the page open in any browser, and a
+- **ioStart, the iPhone and iPad app** (on the [App Store](https://apps.apple.com/app/iostart/id6834241241); source in
+  [avandeputte/iosuite-apps](https://github.com/avandeputte/iosuite-apps), folder `iostart/`): the tree with search and editing, a share sheet entry that bookmarks the page open in any browser, and a
   built-in browser (WebKit) for opening bookmarks inside the app, a Today screen (what the start page's Today card
   lists: events, tasks to tick off, birthdays, the week's bills, with what you switched off in Customize left out), the
   feed reader (the same feeds, read and starred as on the page), plus home screen widgets (today, the next event,

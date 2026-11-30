@@ -11,6 +11,8 @@ your server.
 [The ioHealth page on the website, with more screenshots →](https://iosuite.iothing.net/ioHealth/)
 { .md-button }
 
+[![Download ioHealthSync on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apps.apple.com/app/iohealthsync/id6832069715)
+
 ![The ioHealth dashboard: activity rings, last night's sleep and the trend of every metric](../img/iohealth.jpg)
 
 ## What it does
@@ -59,5 +61,5 @@ iosuite install --add iohealth
 | Devices | the ioHealthSync iPhone app's sign-in and its uploads at `/health/v1/…`, at the [address for devices](../reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
 | Source | [iohealth](https://github.com/avandeputte/iosuite/tree/main/iohealth) (server), [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) (the ioHealthSync iPhone app) |
 
-The iPhone app is built from [iosuite-apps/iohealth](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) with Xcode. See
+The iPhone app is on the [App Store](https://apps.apple.com/app/iohealthsync/id6832069715); to build it yourself, it is in [iosuite-apps/iohealth](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth). See
 [Phones, Macs and other apps](devices.md).

@@ -21,6 +21,12 @@
     "GET /api/bookmarks/site-icon"
   ],
   "order": 10,
+  "appstore": {
+    "name": "ioStart",
+    "url": "https://apps.apple.com/app/iostart/id6834241241",
+    "devices": "iPhone and iPad",
+    "hint": "Your day, your news feeds and the bookmarks, with a share sheet entry and home screen widgets."
+  },
   "aside": "the start page",
   "compose": {
     "name": "home",

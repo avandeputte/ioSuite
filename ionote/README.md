@@ -2,6 +2,8 @@
 
 *Your notes, clipboard snippets and screenshots, searchable everywhere.*
 
+<a href="https://apps.apple.com/app/ionote/id6828201341"><img src="../iosuite_shared/static/public/app-store-badge.svg" alt="Download ioNote on the App Store" height="40"></a>
+
 The server behind ioNote: a web app for reading, writing and organising notes from any browser, and the API the
 ioNote apps for Mac and iPhone/iPad use ([iosuite-apps](https://github.com/avandeputte/iosuite-apps/tree/main/ionote)). Everything is kept
 in one MariaDB/MySQL database, pictures included. It is built the same way as its sibling
