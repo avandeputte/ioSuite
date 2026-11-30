@@ -61,7 +61,7 @@ SIZE_MOST = 200_000  # a setup, written down
 # what a page holds by itself; the rest (the colour, the units, the photo strip, the wall display…) is the person's
 PAGE = ("hidden", "order", "cards", "style", "sizes", "todayOff", "todayDays", "bookmarks", "grid", "whens", "badges")
 EMPTY = {"hidden": [], "order": [], "cards": [], "strip": None, "search": None, "stripMove": None, "stripEvery": None,
-         "wallBg": None, "wallEvery": None, "wallPhotos": None, "style": None, "sizes": {}, "todayOff": [], "todayDays": None, "weatherOff": [],
+         "wallBg": None, "wallEvery": None, "wallPhotos": None, "wallCalendarsOff": [], "style": None, "sizes": {}, "todayOff": [], "todayDays": None, "weatherOff": [],
          "units": None, "accent": None, "text": None, "bookmarks": None, "grid": None, "whens": {}, "badges": [], "name": None, "pages": []}
 DEVICE = re.compile(r"[A-Za-z0-9]{8,32}")  # a device's id, as the browser made it up
 DEVICES_MOST = 12  # a person's devices with a setup of their own
@@ -356,6 +356,7 @@ FIELDS = {
     "wallBg": _one_of("wallBg", WALL_BGS, ", or nothing (photos)"),
     "wallEvery": _one_of("wallEvery", WALL_EVERY, " seconds, or nothing (60)"),
     "wallPhotos": _wall_photos,
+    "wallCalendarsOff": _keys("wallCalendarsOff", lambda k: type(k) is int and 0 < k < 2 ** 53, "a list of ioCalendar calendar ids", once=False),
     "style": _one_of("style", STYLES, ", or nothing (cards)"),
     "sizes": _sizes,
     "todayOff": _keys("todayOff", lambda k: isinstance(k, str) and k in TODAY_PARTS, f"a list of {', '.join(TODAY_PARTS)}", once=False),
@@ -459,7 +460,8 @@ def get(user_id: int, device: str | None = None) -> dict:
     strip: rediscover|onthisday|off|null, search: a web search engine (ENGINES) | null,
     stripMove: shuffle|page|off|null, stripEvery: seconds (STRIP_EVERY) | null,
     wallBg: photos|sky|black|null, wallEvery: seconds (WALL_EVERY) | null,
-    wallPhotos: rediscover|onthisday|favorites|album:<ioPix album id>|null, style: cards|today|null,
+    wallPhotos: rediscover|onthisday|favorites|album:<ioPix album id>|null,
+    wallCalendarsOff: [ioCalendar calendar ids a wall display leaves out], style: cards|today|null,
     sizes: {app key: card|tile}, todayOff: [events|tasks|birthdays|bills|health|photos], todayDays: 0-3|null,
     weatherOff: [warnings|sun|air|pollen], units: metric|imperial|null, accent: a colour (ACCENTS) | null, text: compact|large|null, bookmarks: icons|folded|null,
     grid: {cols, sections: [{id, title, when, blocks}]} | null, whens: {key: when}, badges: [{id, app | entity, when}],

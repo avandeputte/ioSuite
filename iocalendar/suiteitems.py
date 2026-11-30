@@ -122,9 +122,10 @@ def _about(local) -> _Calendars:
 def _pick(o: dict, colors: dict) -> dict:
     """An occurrence as the tile shows it, and what its details add where there is any: who of the family it is for
     ({name, color}), the other people on it, the calendar it is on, its notes, whether it repeats, and whether it is on
-    a calendar of the viewer's own (own: a screen the whole family reads says whose such an event is)."""
+    a calendar of the viewer's own (own: a screen the whole family reads says whose such an event is). calendarId: for
+    a screen that leaves some calendars out (a wall display)."""
     out = {"title": o.get("title") or "(no title)", "start": o.get("start"), "end": o.get("end"), "allDay": bool(o.get("allDay")),
-           "location": o.get("location"), "color": colors.get(o.get("calendarId"))}
+           "location": o.get("location"), "color": colors.get(o.get("calendarId")), "calendarId": o.get("calendarId")}
     fam = getattr(colors, "family", {})
     who = [{"name": fam[i].get("displayName") or fam[i].get("name"), "color": fam[i].get("color")} for i in o.get("members") or [] if i in fam]
     more = {"who": who, "people": [str(p) for p in (o.get("people") or []) if p][:12], "calendar": getattr(colors, "names", {}).get(o.get("calendarId")),
@@ -201,9 +202,13 @@ MAX_DAYS = 45   # a month's grid, six weeks, and a little
 
 
 def tile(local, tz, n, kind):
-    """kind: nothing (today), "week", "week:<id>" (the week of one member of the family), or "days:<YYYY-MM-DD>:<n>"
-    (n days from that one, up to MAX_DAYS, with up to 400 events: a month's grid)."""
+    """kind: nothing (today), "week", "week:<id>" (the week of one member of the family), "days:<YYYY-MM-DD>:<n>"
+    (n days from that one, up to MAX_DAYS, with up to 400 events: a month's grid), or "calendars" (the calendars the
+    viewer sees, to choose from: {calendars: [{id, name, color, mine}]})."""
     what, _, who = (kind or "").partition(":")
+    if what == "calendars":
+        return {"calendars": [{"id": c["id"], "name": c.get("name") or "", "color": c.get("color"), "mine": bool(c.get("mine"))}
+                              for c in local.get("/api/calendars").get("items", [])]}
     if what == "days":
         day, _, count = who.partition(":")
         try:

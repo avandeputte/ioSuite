@@ -191,6 +191,31 @@ def test_days_for_a_month(client, apps_answer):
     assert client.get("/api/wall/days?start=nonsense&days=999").status_code == 200
 
 
+def test_calendars_left_off_the_wall(client, apps_answer):
+    """A wall hangs where everyone reads it: the calendars the person left out in Customize are in neither the feed
+    nor the month, and a day with nothing else on is not there at all."""
+    table, _, _ = apps_answer
+    soon = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=30)
+    table[("iocalendar", "/api/calendars")] = {"items": [{"id": 1, "color": "#963522", "name": "Family", "mine": False},
+                                                         {"id": 2, "color": "#2266aa", "name": "Private", "mine": True}]}
+    table[("iocalendar", "/api/occurrences")] = lambda p: {"items": [
+        {"calendarId": 1, "title": "Dinner", "start": soon.isoformat(), "end": (soon + dt.timedelta(hours=1)).isoformat(), "allDay": False, "location": ""},
+        {"calendarId": 2, "title": "Appointment", "start": soon.isoformat(), "end": (soon + dt.timedelta(hours=1)).isoformat(), "allDay": False, "location": ""}]}
+    titles = lambda d: [o["title"] for o in d["today"]]  # noqa: E731
+    assert titles(client.get("/api/wall/feed").json()) == ["Dinner", "Appointment"]
+    cals = client.get("/api/widgets/iocalendar?kind=calendars").json()["calendars"]
+    assert cals == [{"id": 1, "name": "Family", "color": "#963522", "mine": False}, {"id": 2, "name": "Private", "color": "#2266aa", "mine": True}]
+    assert client.put("/api/me/layout", json={"wallCalendarsOff": [2]}).json()["wallCalendarsOff"] == [2]
+    assert titles(client.get("/api/wall/feed").json()) == ["Dinner"]
+    table[("iocalendar", "/api/occurrences")] = lambda p: {"items": [
+        {"calendarId": 1, "title": "Trip", "start": "2027-01-04", "end": "2027-01-05", "allDay": True, "location": ""},
+        {"calendarId": 2, "title": "Appointment", "start": "2027-01-12T09:30:00-05:00", "end": "2027-01-12T10:00:00-05:00", "allDay": False, "location": ""}]}
+    d = client.get("/api/wall/days?tz=America/New_York&start=2026-12-27&days=42").json()
+    assert [(x["date"], [o["title"] for o in x["items"]]) for x in d["days"]] == [("2027-01-04", ["Trip"])]
+    for bad in (["Private"], [0], [True], 2, [2.5]):
+        assert client.put("/api/me/layout", json={"wallCalendarsOff": bad}).status_code == 400, bad
+
+
 def test_feed_says_whose_an_event_on_a_calendar_of_ones_own_is(client, apps_answer):
     """The wall is read by the whole family: an event on a calendar of the person signed in, tagged with no one, is
     theirs; one on a shared calendar is nobody's in particular, and a tag is what it says."""
