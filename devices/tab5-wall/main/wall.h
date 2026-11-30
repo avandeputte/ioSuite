@@ -266,7 +266,7 @@ void ui_wall_tick(void);         /* every second: the clock, timers */
 void ui_wall_viewing(bool on);   /* a view is over the wall: its own parts go, the photo darkens */
 
 /* the views a swipe away from the wall (ui_views.c) */
-#define VIEWS 6
+#define VIEWS 4
 void ui_views_init(lv_obj_t *parent);
 void ui_views_swipe(int dir);    /* 1: the next one, -1: the one before */
 void ui_views_home(void);        /* back to the wall */

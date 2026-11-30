@@ -43,7 +43,8 @@ void settings_load(void)
     if (nvs_open("wall", NVS_READONLY, &h) != ESP_OK) {
         return;
     }
-    if (nvs_get_u32(h, "views_off", &VIEWS_OFF) != ESP_OK) VIEWS_OFF = 0;
+    /* a bit per view, in ui_views.c's order; the key is of the four views there are since money and health went */
+    if (nvs_get_u32(h, "views_hid", &VIEWS_OFF) != ESP_OK) VIEWS_OFF = 0;
     wall_settings_t got;
     size_t n = sizeof got;
     if (nvs_get_blob(h, "cfg", &got, &n) == ESP_OK && n == sizeof got && got.version == CFG_VERSION) {
@@ -79,7 +80,7 @@ static void write_now(void)
     }
     if (views_due) {
         views_due = false;
-        nvs_set_u32(h, "views_off", VIEWS_OFF);
+        nvs_set_u32(h, "views_hid", VIEWS_OFF);
     }
     nvs_commit(h);
     nvs_close(h);
