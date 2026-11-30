@@ -37,6 +37,12 @@ What else the firmware's protocol has, set per device in Settings › TRMNL:
 * what the device says with every look: battery, charging, signal, firmware, what woke it. A battery that runs low
   is told to its owner once (push, kind "trmnl").
 
+Photos (PHOTOS): besides the suite's screens a device's playlist may have a photo of ioPix's, filling the display,
+a new one at each turn (the last ones shown not again soon). Which photos is the device's own choice (its "photos":
+one album, the person's favorites, Rediscover, On this day), else the person's wall display's (Customize › Photos ›
+The wall display: wall.photo_kind). A photo is dithered to what the panel has: its inks on a colour panel, its grays
+on the others (draw.photo). TRMNL's own plugins have no photo: their data goes by TRMNL's cloud, small and worded.
+
 Left out on purpose: firmware updates (update_firmware, firmware_url). The device keeps the firmware it has; telling
 it to flash one is not something to do untested.
 """
@@ -45,6 +51,7 @@ import datetime as dt
 import functools
 import hashlib
 import hmac
+import io
 import json
 import logging
 import re
@@ -55,7 +62,7 @@ import time
 from iosuite_shared import credentials, push, suite
 from iosuite_shared.errors import Invalid
 
-from iostart import config, db, trmnl
+from iostart import apps, config, db, layout, trmnl, wall, widgets
 from iostart.trmnl import draw as trmnldraw, push as trmnlpush
 
 log = logging.getLogger("iostart.trmnl")
@@ -100,6 +107,9 @@ class NotFound(Exception):
 
 _lock = threading.Lock()
 _images = {}  # device id -> (key, PNG bytes): the picture its last answer named
+PHOTOS = "photos"   # the playlist's photo of ioPix's (a screen of this server alone: it fills the display)
+PHOTO_TURN = 120    # seconds a photo stays the one its entry shows (a picture asked for again, a preview)
+PHOTO_SEEN = 30     # photos shown lately, not picked again while others are there
 
 
 def _mac(v) -> str:
@@ -356,7 +366,7 @@ def _function(d: dict, fn: str, base: str) -> dict:
         return _answer(d, _picture(d, base, stay=True), refresh(d), action=wire)
     if fn == "send":
         at = st.get("at", 0) % len(playlist(d))
-        names = ", ".join(trmnl.SCREENS[k]["name"] for k in playlist(d)[at]["screens"])
+        names = ", ".join(trmnl.SCREENS[k]["name"] if k in trmnl.SCREENS else "Photos" for k in playlist(d)[at]["screens"])
         try:
             push.notify(d["owner"], "trmnl", f"{_name(d)}: {names}", "Open to see what the screen shows",
                         url=push.link(APP, f"api/trmnl/devices/{d['id']}/preview.png?at={at}"), tag=f"trmnl-send-{d['id']}")
@@ -469,7 +479,7 @@ def playlist(d: dict, user=None) -> list:
         layout = it.get("layout") if isinstance(it, dict) else None
         if layout not in trmnldraw.LAYOUTS:
             continue
-        want = [s for s in (it.get("screens") or []) if s in trmnl.SCREENS]
+        want = [s for s in (it.get("screens") or []) if s in trmnl.SCREENS or (s == PHOTOS and layout == "full")]
         if len(want) == len(trmnldraw.LAYOUTS[layout]):
             out.append({"layout": layout, "screens": want})
     return out or [{"layout": "full", "screens": ["today"]}]
@@ -567,10 +577,50 @@ def _draw(d: dict, at: int, kind: str = "playlist"):
     except Invalid:  # the app password was revoked: say so on the screen, where its owner looks
         return _notice(d, "This screen cannot read your ioSuite any more",
                        "Open the start page, Settings › TRMNL, and save this screen again"), "revoked"
+    if item["screens"] == [PHOTOS]:
+        return _photo(d, who, conf["tz"])
     datas = [(k, trmnl.build(who, k, conf["tz"], conf["clock"] == 24)) for k in item["screens"]]
     digest = hashlib.sha256(json.dumps([item["layout"], bits, d["width"], d["height"],
                                         [[k, {a: v for a, v in x.items() if a != "updated"}] for k, x in datas]], sort_keys=True).encode()).hexdigest()
     return picture(render(datas, item["layout"], bits, s, d["width"], d["height"]), bits), digest
+
+
+def photo_source(d: dict) -> str:
+    """Which photos the device's photo entry shows: its own choice, else its owner's wall display's."""
+    own = d["settings"].get("photos")
+    return own if own and wall.PHOTO_KIND.fullmatch(own) and own != "off" else wall.photo_kind(layout.get(d["owner"]) or {})
+
+
+def _photo(d: dict, who, tz: str = ""):
+    """(PNG, digest) of the playlist's photo: one of ioPix's from the device's source, a new one when its entry comes
+    round again (PHOTO_TURN), the ones that suit the panel's shape first and the last ones shown not again soon."""
+    bits, kind, st, now = grays(d), photo_source(d), d["state"], time.time()
+    w, h = d["width"], d["height"]
+    last = st.get("photo") or {}
+    pid = last.get("id") if last.get("kind") == kind and now - last.get("at", 0) < PHOTO_TURN else None
+    try:
+        if pid is None:
+            tile = widgets.get(who, "iopix", tz=tz, kind=kind, n=24) or {}
+            items = [x for x in tile.get("items") or [] if x.get("id") is not None]
+            if not items:
+                return _notice(d, "No photos to show", "The album or kind of photos this screen shows has none it may show"), "photos-none"
+            seen = [str(x) for x in st.get("photosSeen") or []]
+            wide = lambda x: not (x.get("w") and x.get("h")) or (x["w"] >= x["h"]) == (w >= h)  # noqa: E731  the panel's shape
+            pool = ([x for x in items if wide(x) and str(x["id"]) not in seen] or [x for x in items if str(x["id"]) not in seen]
+                    or [x for x in items if wide(x)] or items)
+            pid = str(secrets.choice(pool)["id"])
+            st["photo"] = {"id": pid, "kind": kind, "at": now}
+            st["photosSeen"] = ([x for x in seen if x != pid] + [pid])[-PHOTO_SEEN:]
+        body, _ = widgets.image(who, "iopix", "photo", pid, "preview")
+        from PIL import Image
+        img = trmnldraw.photo(Image.open(io.BytesIO(body)), w, h, 1 if bits == COLOR else bits, bits == COLOR)
+    except widgets.Unavailable as e:
+        return _notice(d, "ioPix does not answer", str(e.args[-1] if e.args else "") or "The photos cannot be read right now"), "photos-away"
+    except Exception as e:  # noqa: BLE001  a file Pillow cannot read
+        log.warning("TRMNL: photo %s could not be drawn: %s", pid, e)
+        st.pop("photo", None)
+        return _notice(d, "This photo cannot be shown", "The next look shows another"), "photos-bad"
+    return trmnldraw.png(img, 1 if bits == COLOR else bits), f"photo-{pid}-{bits}-{w}x{h}"
 
 
 def _picture(d: dict, base: str, waiting: bool = False, stay: bool = False, again: bool = False, quiet: bool = False, identify: bool = False) -> dict:
@@ -622,7 +672,8 @@ def public(d: dict, user=None) -> dict:
             "playlist": playlist(d), "pairing": st.get("pairUntil", 0) >= time.time(), "log": (st.get("log") or [])[-LOG_KEEP:],
             "charging": bool(st.get("charging")), "quiet": quiet(d), "quietNow": quiet_left(d) is not None,
             "button": d["settings"].get("button") if d["settings"].get("button") in BUTTON else "sleep", "hold": bool(st.get("hold")),
-            "clean": bool(d["settings"].get("clean")), "verbose": bool(d["settings"].get("verbose")), "resetting": bool(st.get("reset"))}
+            "clean": bool(d["settings"].get("clean")), "verbose": bool(d["settings"].get("verbose")), "resetting": bool(st.get("reset")),
+            "photos": d["settings"].get("photos") or ""}
 
 
 def quiet(d: dict):
@@ -633,9 +684,20 @@ def quiet(d: dict):
     return {"from": q["from"], "to": q["to"], "show": q.get("show") if q.get("show") in QUIET_SHOW else QUIET_SHOW[0]}
 
 
+def screens(user) -> list:
+    """The screens a device of this person may show: the suite's (trmnl.screens), and ioPix's photos when they may see
+    ioPix (a photo fills the display: the "full" layout alone)."""
+    out = trmnl.screens(user)
+    reg = apps.registered().get("iopix")
+    if reg and reg.get("url") and apps.may_see(user, reg):
+        out = out + [{"key": PHOTOS, "name": "Photos", "about": "ioPix: a photo, a new one each time, from the album you pick", "full": True}]
+    return out
+
+
 def state(user) -> dict:
-    """What Settings › TRMNL shows of this: the person's devices, the layouts and how many screens each takes."""
-    return {"devices": [public(d) for d in devices_of(user["id"])],
+    """What Settings › TRMNL shows of this: the person's devices, the screens they may show (deviceScreens), the
+    layouts and how many screens each takes."""
+    return {"devices": [public(d) for d in devices_of(user["id"])], "deviceScreens": screens(user),
             "layouts": [{"key": k, "places": trmnldraw.sizes(k)} for k in trmnldraw.LAYOUTS], "refreshes": list(REFRESH), "buttons": list(BUTTON),
             "deviceServer": address(), "deviceLocal": local_address(), "devicePaths": list(PATHS)}
 
@@ -648,7 +710,7 @@ def claim(user, code: str) -> dict:
         raise NotFound("No screen is waiting with this code (it shows it until someone takes it)")
     trmnlpush.ensure_password(user)  # what its screens are read with: the person's own "TRMNL" app password
     d = _row(r)
-    have = [s["key"] for s in trmnl.screens(user)]
+    have = [s["key"] for s in trmnl.screens(user)]  # the suite's screens to start with; photos when asked
     d["settings"] = {"playlist": [{"layout": "full", "screens": [k]} for k in have] or [{"layout": "full", "screens": ["today"]}], "refresh": 900}
     d["state"] = {k: v for k, v in d["state"].items() if k in ("seen", "volts", "percent", "rssi", "firmware", "charging", "usb")}
     db.ex("UPDATE prt_trmnl_devices SET owner = %s, settings = %s, state = %s WHERE id = %s AND owner IS NULL",
@@ -666,7 +728,8 @@ def _mine(user, dev_id: int) -> dict:
 
 
 def configure(user, dev_id: int, b: dict) -> dict:
-    """Body: {name?, refresh? (seconds, one of REFRESH), bits? (1|2|4, or "color" on a colour panel), playlist? [{layout, screens}], pair? (true:
+    """Body: {name?, refresh? (seconds, one of REFRESH), bits? (1|2|4, or "color" on a colour panel), playlist? [{layout, screens}],
+    photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, or "" as the person's wall display), pair? (true:
     open Pair again for ten minutes), quiet? ({from, to, show} as "HH:MM" of the person's day, or null: none),
     button? (one of BUTTON: what a double press does), hold? (the screen it shows stays), clean? (a full redraw every
     time), verbose? (the device's detailed log), reset? (true: at its next look the device forgets its Wi-Fi and its
@@ -688,19 +751,30 @@ def configure(user, dev_id: int, b: dict) -> dict:
         items = b["playlist"] if isinstance(b["playlist"], list) else []
         if not 1 <= len(items) <= 12:
             raise Invalid("A screen shows 1 to 12 things in turn")
-        may = {s["key"] for s in trmnl.screens(user)}
+        may = {s["key"] for s in screens(user)}
         out = []
         for it in items:
-            layout = it.get("layout") if isinstance(it, dict) else None
-            if layout not in trmnldraw.LAYOUTS:
-                raise Invalid(f"No layout {layout!r}")
+            lay = it.get("layout") if isinstance(it, dict) else None
+            if lay not in trmnldraw.LAYOUTS:
+                raise Invalid(f"No layout {lay!r}")
             want = it.get("screens") if isinstance(it.get("screens"), list) else []
-            if len(want) != len(trmnldraw.LAYOUTS[layout]) or any(s not in may for s in want):
-                raise Invalid(f"Layout {layout} takes {len(trmnldraw.LAYOUTS[layout])} of your screens")
-            out.append({"layout": layout, "screens": want})
+            if len(want) != len(trmnldraw.LAYOUTS[lay]) or any(s not in may for s in want):
+                raise Invalid(f"Layout {lay} takes {len(trmnldraw.LAYOUTS[lay])} of your screens")
+            if PHOTOS in want and lay != "full":
+                raise Invalid("A photo fills the screen: it takes the layout of one screen")
+            out.append({"layout": lay, "screens": want})
         d["settings"]["playlist"] = out
         d["state"].pop("shown", None)
         d["state"]["at"] = -1
+    if "photos" in b:
+        v = str(b["photos"] or "")
+        if v and (v == "off" or not wall.PHOTO_KIND.fullmatch(v)):
+            raise Invalid("Photos: rediscover, onthisday, favorites, album:<id>, or nothing (as your wall display)")
+        if v:
+            d["settings"]["photos"] = v
+        else:
+            d["settings"].pop("photos", None)
+        d["state"].pop("photo", None)
     if "quiet" in b:
         q = b["quiet"]
         if not q:
@@ -751,19 +825,21 @@ def local_address():
     return u
 
 
-def preview(user, dev_id: int, at: int = 0, layout: str = "", screens: list = None) -> bytes:
+def preview(user, dev_id: int, at: int = 0, layout: str = "", screens_: list = None) -> bytes:
     """What the device would show now (Settings › TRMNL's picture): entry `at` of its playlist, or, while its
     playlist is being edited, any layout with any of the person's screens."""
     d = _mine(user, dev_id)
     if not layout:
         return _draw(d, max(0, int(at)))[0]
-    may = {s["key"] for s in trmnl.screens(user)}
-    screens = screens or []
-    if layout not in trmnldraw.LAYOUTS or len(screens) != len(trmnldraw.LAYOUTS[layout]) or any(k not in may for k in screens):
+    may = {s["key"] for s in screens(user)}
+    want = screens_ or []
+    if layout not in trmnldraw.LAYOUTS or len(want) != len(trmnldraw.LAYOUTS[layout]) or any(k not in may for k in want) or (PHOTOS in want and layout != "full"):
         raise NotFound("No such layout, or not that many of your screens")
     conf = trmnlpush.settings(user["id"])
     who = trmnlpush.asker(user["id"])
-    datas = [(k, trmnl.build(who, k, conf["tz"], conf["clock"] == 24)) for k in screens]
+    if want == [PHOTOS]:
+        return _photo(d, who, conf["tz"])[0]
+    datas = [(k, trmnl.build(who, k, conf["tz"], conf["clock"] == 24)) for k in want]
     bits = grays(d)
     return picture(render(datas, layout, bits, scale(d), d["width"], d["height"]), bits)
 

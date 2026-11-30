@@ -2,6 +2,7 @@
 import { confirmDialog, fail, fld, icon, toast } from '../../api/auth/frame.js';
 import { h } from '../../api/auth/ui.js';
 import { api, pad2, S } from './core.js';
+import { widget } from './tiles.js';
 
 // ------------------------------------------------------------------ settings › TRMNL (the suite on an e-ink display)
 /** Settings › TRMNL: the suite on a TRMNL e-ink display. Each screen is a TRMNL private plugin, downloaded as the zip
@@ -79,8 +80,10 @@ export async function setTrmnl(el) {
     } catch (e) { fail(e); }
   }
   function drawDevices() {
-    const mine = d.screens.map((s) => s.key);
-    const name = (k) => (d.screens.find((s) => s.key === k) || { name: k }).name;
+    const all = d.deviceScreens || d.screens;  // a device may also show ioPix's photos (full only)
+    const mine = all.filter((s) => !s.full).map((s) => s.key);
+    const whole = all.map((s) => s.key);
+    const name = (k) => (all.find((s) => s.key === k) || { name: k }).name;
     if (d.devices.length === 1 && open[`d-${d.devices[0].id}`] == null) open[`d-${d.devices[0].id}`] = true;
     devs.replaceChildren(...d.devices.map((x) => {
       const st = x.resetting ? h('span', { class: 'trmnl-state bad' }, 'Resets at its next look')
@@ -98,7 +101,8 @@ export async function setTrmnl(el) {
           const places = (d.layouts.find((l) => l.key === it.layout) || { places: [] }).places;
           const lay = h('select', { class: 't', 'aria-label': 'Layout', onchange: () => {
             const n = d.layouts.find((l) => l.key === lay.value).places.length;
-            const fill = it.screens.concat(mine.filter((k) => !it.screens.includes(k)), mine).slice(0, n);  // the ones not shown yet first
+            const kept = it.screens.filter((k) => n === 1 || mine.includes(k));
+            const fill = kept.concat(mine.filter((k) => !kept.includes(k)), mine).slice(0, n);  // the ones not shown yet first
             shown[x.id] = i;
             set(x.playlist.map((o, j) => (j === i ? { layout: lay.value, screens: fill } : o)));
           } }, d.layouts.map((l) => h('option', { value: l.key, selected: l.key === it.layout ? true : null }, LAYOUT[l.key] || l.key)));
@@ -106,7 +110,7 @@ export async function setTrmnl(el) {
             const sel = h('select', { class: 't', 'aria-label': `Screen ${j + 1}`, onchange: () => {
               shown[x.id] = i;
               set(x.playlist.map((o, k) => (k === i ? { ...o, screens: o.screens.map((v, m) => (m === j ? sel.value : v)) } : o)));
-            } }, mine.map((k) => h('option', { value: k, selected: k === it.screens[j] ? true : null }, name(k))));
+            } }, (it.layout === 'full' ? whole : mine).map((k) => h('option', { value: k, selected: k === it.screens[j] ? true : null }, name(k))));
             return sel;
           });
           const move = (to) => { const l = x.playlist.slice(); l.splice(to, 0, l.splice(i, 1)[0]); shown[x.id] = to; set(l); };
@@ -122,6 +126,20 @@ export async function setTrmnl(el) {
           shown[x.id] = x.playlist.length;
           set(x.playlist.concat([{ layout: 'full', screens: [mine.find((k) => !used.includes(k)) || mine[0]] }]));
         } }, icon('add', 's'), 'Add');
+        const photos = x.playlist.some((o) => o.screens.includes('photos')) ? h('select', { class: 't', onchange: () => device(x, { photos: photos.value }) },
+          h('option', { value: '' }, 'As your wall display'),
+          [['rediscover', 'Rediscover'], ['onthisday', 'On this day'], ['favorites', 'My favorites']].map(([v, t]) => h('option', { value: v, selected: v === x.photos ? true : null }, t)),
+          x.photos.startsWith('album:') ? h('option', { value: x.photos, selected: true }, 'An album') : null) : null;
+        if (photos) {
+          widget('iopix', { kind: 'albums' }).then((r) => {
+            const albums = (r && r.albums) || [];
+            if (!albums.length) return;
+            photos.querySelector('option[value^="album:"]')?.remove();
+            const g = h('optgroup', { label: 'Albums' }, albums.map((a) => h('option', { value: `album:${a.id}`, selected: `album:${a.id}` === x.photos ? true : null }, `${a.name} (${a.n})`)));
+            if (x.photos.startsWith('album:') && !albums.some((a) => `album:${a.id}` === x.photos)) g.append(h('option', { value: x.photos, selected: true }, 'An album no longer there'));
+            photos.append(g);
+          }).catch(() => {});
+        }
         // quiet hours: the device sleeps through them (TRMNL's sleep mode)
         const q = x.quiet || { from: '22:00', to: '07:00', show: 'sleep' };
         const quiet = (b) => device(x, { quiet: { ...q, ...b } });
@@ -136,7 +154,8 @@ export async function setTrmnl(el) {
             h('div', null,
               h('h3', null, 'Shows in turn'),
               h('div', { class: 'trmnl-rows' }, rows),
-              h('div', { class: 'btns left' }, add, check('Stay on what it shows now', x.hold, (v) => device(x, { hold: v })))),
+              h('div', { class: 'btns left' }, add, check('Stay on what it shows now', x.hold, (v) => device(x, { hold: v }))),
+              photos ? fld('Photos from', photos) : null),
             h('img', { class: 'trmnl-pic', alt: `What ${x.name} shows`, style: `aspect-ratio: ${x.width} / ${x.height}`, src: `api/trmnl/devices/${x.id}/preview.png?at=${at}&v=${Date.now()}` })),
           h('div', { class: 'grid' }, fld('Name', title), fld('Looks again every', every), bits ? fld('Shades', bits) : null, fld('Two presses of its button', button)),
           check('Quiet hours', x.quiet, (v) => device(x, { quiet: v ? q : null }), 'It sleeps through them: no flashing at night, and the battery lasts longer. A press of its button still wakes it.'),

@@ -1368,6 +1368,37 @@ def inked(img: Image.Image) -> Image.Image:
     return out
 
 
+# the inks as a Spectra 6 panel shows them (darker and duller than their names): a photo is matched against these, so
+# that its dots fall where the panel's own colours come nearest, and then printed in PALETTE
+SEEN = [(255, 255, 255), (20, 20, 20), (165, 30, 30), (40, 120, 60), (35, 70, 160), (225, 205, 40)]
+
+
+def photo(img: Image.Image, width: int, height: int, bits: int = 1, inks: bool = False) -> Image.Image:
+    """A photo for an e-ink screen: cut to fill width x height (the middle, a little above it, where faces are), its
+    contrast and colour raised a little (e-ink is paler than a screen that glows), and dithered (Floyd–Steinberg) to
+    what the screen has: on a panel of inks a palette picture of PALETTE (as inked() gives), else the grays of `bits`
+    (as quantize() gives), which png() writes."""
+    from PIL import ImageEnhance, ImageOps
+    img = ImageOps.fit(ImageOps.exif_transpose(img).convert("RGB"), (width, height), Image.LANCZOS, centering=(0.5, 0.42))
+    img = ImageEnhance.Contrast(img).enhance(1.15)
+    if inks:
+        img = ImageEnhance.Color(img).enhance(1.25)
+        pal = Image.new("P", (1, 1))
+        pal.putpalette([c for rgb in SEEN for c in rgb] + [0] * (768 - 3 * len(SEEN)))
+        out = img.quantize(palette=pal, dither=Image.Dither.FLOYDSTEINBERG)
+        out.putpalette([c for rgb in PALETTE for c in rgb])
+        return out
+    gray = ImageOps.autocontrast(img.convert("L"), cutoff=1)
+    levels = (1 << min(bits, 8)) - 1
+    if levels == 1:
+        return gray.convert("1", dither=Image.Dither.FLOYDSTEINBERG).convert("L")
+    tones = [round(i * 255 / levels) for i in range(levels + 1)]
+    pal = Image.new("P", (1, 1))
+    pal.putpalette([t for v in tones for t in (v, v, v)] + [0] * (768 - 3 * len(tones)))
+    out = gray.convert("RGB").quantize(palette=pal, dither=Image.Dither.FLOYDSTEINBERG)
+    return Image.frombytes("L", out.size, out.point(tones + [0] * (256 - len(tones))).tobytes())
+
+
 def quantize(img: Image.Image, bits: int) -> Image.Image:
     """To the grays the screen has (2, 4, 16 or 256), each pixel to the nearest: no dithering, the patterns are the
     grays."""
