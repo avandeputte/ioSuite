@@ -130,6 +130,9 @@ export async function setTrmnl(el) {
           h('option', { value: '' }, 'As your wall display'),
           [['rediscover', 'Rediscover'], ['onthisday', 'On this day'], ['favorites', 'My favorites']].map(([v, t]) => h('option', { value: v, selected: v === x.photos ? true : null }, t)),
           x.photos.startsWith('album:') ? h('option', { value: x.photos, selected: true }, 'An album') : null) : null;
+        const LOOK = { bright: 'Bright', deep: 'Deep', smooth: 'Deep and smooth', compare: 'All three side by side (1 deep, 2 bright, 3 smooth)' };
+        const look = photos && x.bits === 'color' ? h('select', { class: 't', onchange: () => device(x, { photoLook: look.value }) },
+          ['bright', 'deep', 'smooth', 'compare'].filter((v) => x.photoLooks.includes(v)).map((v) => h('option', { value: v, selected: v === x.photoLook ? true : null }, LOOK[v]))) : null;
         if (photos) {
           widget('iopix', { kind: 'albums' }).then((r) => {
             const albums = (r && r.albums) || [];
@@ -155,7 +158,8 @@ export async function setTrmnl(el) {
               h('h3', null, 'Shows in turn'),
               h('div', { class: 'trmnl-rows' }, rows),
               h('div', { class: 'btns left' }, add, check('Stay on what it shows now', x.hold, (v) => device(x, { hold: v }))),
-              photos ? fld('Photos from', photos) : null),
+              photos ? fld('Photos from', photos) : null,
+              look ? fld('Photo colors', look) : null),
             h('img', { class: 'trmnl-pic', alt: `What ${x.name} shows`, style: `aspect-ratio: ${x.width} / ${x.height}`, src: `api/trmnl/devices/${x.id}/preview.png?at=${at}&v=${Date.now()}` })),
           h('div', { class: 'grid' }, fld('Name', title), fld('Looks again every', every), bits ? fld('Shades', bits) : null, fld('Two presses of its button', button)),
           check('Quiet hours', x.quiet, (v) => device(x, { quiet: v ? q : null }), 'It sleeps through them: no flashing at night, and the battery lasts longer. A press of its button still wakes it.'),
