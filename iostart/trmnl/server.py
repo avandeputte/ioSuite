@@ -613,14 +613,16 @@ def _photo(d: dict, who, tz: str = ""):
             st["photosSeen"] = ([x for x in seen if x != pid] + [pid])[-PHOTO_SEEN:]
         body, _ = widgets.image(who, "iopix", "photo", pid, "preview")
         from PIL import Image
-        img = trmnldraw.photo(Image.open(io.BytesIO(body)), w, h, 1 if bits == COLOR else bits, bits == COLOR)
+        test = bits == COLOR and bool(d["settings"].get("photoTest"))  # the same photo three ways, to compare on the panel
+        src = Image.open(io.BytesIO(body))
+        img = trmnldraw.photo_test(src, w, h) if test else trmnldraw.photo(src, w, h, 1 if bits == COLOR else bits, bits == COLOR)
     except widgets.Unavailable as e:
         return _notice(d, "ioPix does not answer", str(e.args[-1] if e.args else "") or "The photos cannot be read right now"), "photos-away"
     except Exception as e:  # noqa: BLE001  a file Pillow cannot read
         log.warning("TRMNL: photo %s could not be drawn: %s", pid, e)
         st.pop("photo", None)
         return _notice(d, "This photo cannot be shown", "The next look shows another"), "photos-bad"
-    return trmnldraw.png(img, 1 if bits == COLOR else bits), f"photo-{pid}-{bits}-{w}x{h}"
+    return trmnldraw.png(img, 1 if bits == COLOR else bits), f"photo-{pid}-{bits}-{w}x{h}{'-test' if test else ''}"
 
 
 def _picture(d: dict, base: str, waiting: bool = False, stay: bool = False, again: bool = False, quiet: bool = False, identify: bool = False) -> dict:
@@ -673,7 +675,7 @@ def public(d: dict, user=None) -> dict:
             "charging": bool(st.get("charging")), "quiet": quiet(d), "quietNow": quiet_left(d) is not None,
             "button": d["settings"].get("button") if d["settings"].get("button") in BUTTON else "sleep", "hold": bool(st.get("hold")),
             "clean": bool(d["settings"].get("clean")), "verbose": bool(d["settings"].get("verbose")), "resetting": bool(st.get("reset")),
-            "photos": d["settings"].get("photos") or ""}
+            "photos": d["settings"].get("photos") or "", "photoTest": bool(d["settings"].get("photoTest"))}
 
 
 def quiet(d: dict):
@@ -729,7 +731,7 @@ def _mine(user, dev_id: int) -> dict:
 
 def configure(user, dev_id: int, b: dict) -> dict:
     """Body: {name?, refresh? (seconds, one of REFRESH), bits? (1|2|4, or "color" on a colour panel), playlist? [{layout, screens}],
-    photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, or "" as the person's wall display), pair? (true:
+    photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, or "" as the person's wall display), photoTest? (a colour panel shows each photo three ways, to compare), pair? (true:
     open Pair again for ten minutes), quiet? ({from, to, show} as "HH:MM" of the person's day, or null: none),
     button? (one of BUTTON: what a double press does), hold? (the screen it shows stays), clean? (a full redraw every
     time), verbose? (the device's detailed log), reset? (true: at its next look the device forgets its Wi-Fi and its
@@ -775,6 +777,8 @@ def configure(user, dev_id: int, b: dict) -> dict:
         else:
             d["settings"].pop("photos", None)
         d["state"].pop("photo", None)
+    if "photoTest" in b:  # a colour panel: its photos three ways side by side (draw.photo_test), until its owner has chosen
+        d["settings"]["photoTest"] = bool(b["photoTest"])
     if "quiet" in b:
         q = b["quiet"]
         if not q:

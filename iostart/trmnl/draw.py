@@ -1372,20 +1372,74 @@ def inked(img: Image.Image) -> Image.Image:
 # that its dots fall where the panel's own colours come nearest, and then printed in PALETTE
 SEEN = [(255, 255, 255), (20, 20, 20), (165, 30, 30), (40, 120, 60), (35, 70, 160), (225, 205, 40)]
 
+SEEN_SEEED = [(255, 255, 255), (0, 0, 0), (229, 57, 53), (29, 185, 84), (0, 76, 255), (255, 216, 0)]  # the inks as Seeed's own example takes them
+LOOKS = ("", "seeed", "smooth")  # a photo three ways (photo_test): ours; Seeed's colours; ours with a wider spread (Jarvis)
+_JARVIS = ((1, 0, 7), (2, 0, 5), (-2, 1, 3), (-1, 1, 5), (0, 1, 7), (1, 1, 5), (2, 1, 3), (-2, 2, 1), (-1, 2, 3), (0, 2, 5), (1, 2, 3), (2, 2, 1))
 
-def photo(img: Image.Image, width: int, height: int, bits: int = 1, inks: bool = False) -> Image.Image:
+
+def _jarvis(img: Image.Image, seen: list) -> bytes:
+    """The picture as indexes into `seen`, what each pixel misses spread over twelve neighbours (Jarvis, Judice and
+    Ninke: wider than Floyd–Steinberg's four, so flat tones grain less)."""
+    w, h = img.size
+    src = img.tobytes()
+    rows = [[0.0] * (3 * (w + 4)) for _ in range(3)]  # this line's and the next two lines' share of what was missed
+    out = bytearray(w * h)
+    for y in range(h):
+        cur, at = rows[0], y * w * 3
+        for x in range(w):
+            i = 3 * (x + 2)
+            r, g, b = src[at] + cur[i], src[at + 1] + cur[i + 1], src[at + 2] + cur[i + 2]
+            at += 3
+            r, g, b = min(max(r, 0.0), 255.0), min(max(g, 0.0), 255.0), min(max(b, 0.0), 255.0)
+            best, k = 1e9, 0
+            for j, (pr, pg, pb) in enumerate(seen):
+                dist = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2
+                if dist < best:
+                    best, k = dist, j
+            out[y * w + x] = k
+            pr, pg, pb = seen[k]
+            er, eg, eb = (r - pr) / 48, (g - pg) / 48, (b - pb) / 48
+            for dx, dy, n in _JARVIS:
+                row, j = rows[dy], i + 3 * dx
+                row[j] += er * n
+                row[j + 1] += eg * n
+                row[j + 2] += eb * n
+        rows = [rows[1], rows[2], [0.0] * (3 * (w + 4))]
+    return bytes(out)
+
+
+def photo_test(img: Image.Image, width: int, height: int) -> Image.Image:
+    """One photo three ways side by side on a panel of inks, numbered 1 to 3 (LOOKS), for its owner to say which the
+    real panel shows best: the same cut of the photo in each."""
+    out = Image.new("P", (width, height), 0)
+    out.putpalette([c for rgb in PALETTE for c in rgb])
+    part = width // 3
+    draw = ImageDraw.Draw(out)
+    f = _font("Inter", max(18, height // 16))
+    for n, look in enumerate(LOOKS):
+        out.paste(photo(img, part - (4 if n < 2 else 0), height, 1, True, look), (n * part, 0))
+        draw.rectangle((n * part + 8, 8, n * part + 8 + f.size * 1.4, 8 + f.size * 1.4), fill=1)
+        draw.text((n * part + 8 + f.size * 0.7, 8 + f.size * 0.7), str(n + 1), font=f, fill=0, anchor="mm")
+    return out
+
+
+def photo(img: Image.Image, width: int, height: int, bits: int = 1, inks: bool = False, look: str = "") -> Image.Image:
     """A photo for an e-ink screen: cut to fill width x height (the middle, a little above it, where faces are), its
     contrast and colour raised a little (e-ink is paler than a screen that glows), and dithered (Floyd–Steinberg) to
     what the screen has: on a panel of inks a palette picture of PALETTE (as inked() gives), else the grays of `bits`
-    (as quantize() gives), which png() writes."""
+    (as quantize() gives), which png() writes. `look` (inks alone) is one of LOOKS, for photo_test."""
     from PIL import ImageEnhance, ImageOps
     img = ImageOps.fit(ImageOps.exif_transpose(img).convert("RGB"), (width, height), Image.LANCZOS, centering=(0.5, 0.42))
     img = ImageEnhance.Contrast(img).enhance(1.15)
     if inks:
         img = ImageEnhance.Color(img).enhance(1.25)
-        pal = Image.new("P", (1, 1))
-        pal.putpalette([c for rgb in SEEN for c in rgb] + [0] * (768 - 3 * len(SEEN)))
-        out = img.quantize(palette=pal, dither=Image.Dither.FLOYDSTEINBERG)
+        seen = SEEN_SEEED if look == "seeed" else SEEN
+        if look == "smooth":
+            out = Image.frombytes("P", img.size, _jarvis(img, seen))
+        else:
+            pal = Image.new("P", (1, 1))
+            pal.putpalette([c for rgb in seen for c in rgb] + [0] * (768 - 3 * len(seen)))
+            out = img.quantize(palette=pal, dither=Image.Dither.FLOYDSTEINBERG)
         out.putpalette([c for rgb in PALETTE for c in rgb])
         return out
     gray = ImageOps.autocontrast(img.convert("L"), cutoff=1)
