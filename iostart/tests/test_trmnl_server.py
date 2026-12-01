@@ -501,3 +501,25 @@ def test_photos_in_turn(client, paired, monkeypatch):
     monkeypatch.setattr(widgets, "get", lambda *a, **k: {"items": []})
     trmnlserver.db.ex("UPDATE prt_trmnl_devices SET state = JSON_REMOVE(state, '$.photo') WHERE id = %s", (dev,))
     assert picture(client, f"/api/trmnl/devices/{dev}/preview.png").size == (800, 480)  # a notice: none to show
+
+
+def test_a_photo_three_ways(client, apps_answer, monkeypatch):
+    """A colour panel's owner may have each photo shown three ways side by side, to say which the panel shows best."""
+    from iostart import widgets
+    out = client.__class__(client.app)
+    e = device(Model="reterminal_e1002")
+    s = out.get("/api/setup", headers=e).json()
+    d = client.post("/api/trmnl/devices", json={"code": s["friendly_id"]}).json()
+    buf = io.BytesIO()
+    Image.linear_gradient("L").resize((400, 300)).convert("RGB").save(buf, "JPEG")
+    monkeypatch.setattr(widgets, "get", lambda *a, **k: {"items": [{"id": 7, "w": 400, "h": 300}]})
+    monkeypatch.setattr(widgets, "image", lambda *a, **k: (buf.getvalue(), "image/jpeg"))
+    r = client.put(f"/api/trmnl/devices/{d['id']}", json={"playlist": [{"layout": "full", "screens": ["photos"]}], "photoTest": True}).json()
+    assert r["photoTest"] is True and r["bits"] == "color"
+    img = picture(client, f"/api/trmnl/devices/{d['id']}/preview.png")
+    assert img.size == (800, 480) and img.mode == "P"
+    rgb = img.convert("RGB")
+    thirds = [rgb.crop((n * 266 + 40, 60, n * 266 + 260, 480)).tobytes() for n in range(3)]
+    assert len(set(thirds)) == 3  # three looks of the same cut
+    client.put(f"/api/trmnl/devices/{d['id']}", json={"photoTest": False})
+    assert picture(client, f"/api/trmnl/devices/{d['id']}/preview.png").tobytes() != img.tobytes()
