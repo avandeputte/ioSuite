@@ -1,5 +1,6 @@
-/* The views beside the wall, a swipe away: the calendar's week, today's tasks, money, health, the papers to renew and
- * the weather. Each is one of the start page's TRMNL screens (/api/trmnl/<screen>: the same data, already worded, as
+/* The views beside the wall, a swipe away: the calendar's week, today's tasks, the papers to renew and the weather.
+ * Never money, never health: a wall is read by everyone who walks by, and those are nobody else's business. Each is
+ * one of the start page's TRMNL screens (/api/trmnl/<screen>: the same data, already worded, as
  * the person the device is signed in as), drawn here over the wall's photo, darkened. Which ones there are is the
  * start page's answer (/api/trmnl: the apps this person may see); which of those are swiped to is chosen in Settings.
  *
@@ -32,14 +33,11 @@ typedef struct {
 
 static void draw_calendar(const cJSON *d);
 static void draw_tasks(const cJSON *d);
-static void draw_money(const cJSON *d);
-static void draw_health(const cJSON *d);
 static void draw_docs(const cJSON *d);
 static void draw_weather(const cJSON *d);
 
 static const kind_t KINDS[VIEWS] = {
-    {"calendar", "Calendar", draw_calendar}, {"tasks", "Tasks", draw_tasks}, {"money", "Money", draw_money},
-    {"health", "Health", draw_health}, {"docs", "Documents", draw_docs}, {"weather", "Weather", draw_weather},
+    {"calendar", "Calendar", draw_calendar}, {"tasks", "Tasks", draw_tasks}, {"docs", "Documents", draw_docs}, {"weather", "Weather", draw_weather},
 };
 
 static lv_obj_t *layer, *title, *clock_lbl, *date_lbl, *body, *dots;
@@ -104,14 +102,6 @@ static lv_obj_t *line(lv_obj_t *parent, const lv_font_t *f, lv_color_t c, const 
     } else {
         lv_obj_set_width(l, w);
     }
-    return l;
-}
-
-static lv_obj_t *head(lv_obj_t *parent, const char *text)
-{
-    lv_obj_t *l = label(parent, font_bold(20), DIM, text);
-    lv_obj_set_style_text_letter_space(l, 2, 0);
-    lv_obj_set_style_pad_bottom(l, P(6), 0);
     return l;
 }
 
@@ -253,129 +243,6 @@ static void draw_tasks(const cJSON *d)
         lv_obj_t *r = row(w, 16);
         lv_obj_set_width(r, cw);
         more_line(r, num(d, "more"));
-    }
-}
-
-/* ------------------------------------------------------------------ money: the week's bills, accounts running low */
-
-static void draw_money(const cJSON *d)
-{
-    const cJSON *bills = list(d, "bills"), *low = list(d, "low"), *behind = list(d, "behind"), *x;
-    lv_obj_t *w = row(body, 64);
-    lv_obj_set_size(w, BODY_W, BODY_H);
-    lv_obj_set_flex_align(w, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    int lw = count(low) || count(behind) ? P(700) : BODY_W;
-    lv_obj_t *l = column(w, 6);
-    lv_obj_set_width(l, lw);
-    head(l, "BILLS THIS WEEK");
-    if (!count(bills)) line(l, font_text(28), DIM, "No bills this week", lw, false);
-    cJSON_ArrayForEach(x, bills) {
-        lv_obj_t *r = row(l, 16);
-        lv_obj_set_width(r, lw);
-        line(r, font_text(24), DIM, str(x, "day"), P(130), false);
-        line(r, font_text(28), TEXT, str(x, "name"), 0, true);
-        label(r, font_bold(28), TEXT, str(x, "amount"));
-    }
-    more_line(l, num(d, "more"));
-    if (count(bills) && str(d, "total")[0]) {
-        lv_obj_t *rule = box(l);
-        lv_obj_set_size(rule, lw, 1);
-        lv_obj_set_style_bg_color(rule, DIM, 0);
-        lv_obj_set_style_bg_opa(rule, LV_OPA_50, 0);
-        lv_obj_t *r = row(l, 16);
-        lv_obj_set_width(r, lw);
-        line(r, font_text(28), DIM, "In all", 0, true);
-        label(r, font_bold(28), TEXT, str(d, "total"));
-    }
-    if (lw == BODY_W) return;
-    lv_obj_t *rc = column(w, 6);
-    lv_obj_set_flex_grow(rc, 1);
-    if (count(low)) head(rc, "RUNNING LOW");
-    cJSON_ArrayForEach(x, low) {
-        lv_obj_t *t = label(rc, font_text(26), SUNNY, cJSON_IsString(x) ? x->valuestring : "");
-        lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(t, lv_pct(100));
-    }
-    if (count(behind)) lv_obj_set_style_pad_top(head(rc, "NOT UP TO DATE"), count(low) ? P(18) : 0, 0);
-    cJSON_ArrayForEach(x, behind) {
-        lv_obj_t *t = label(rc, font_text(26), TEXT, cJSON_IsString(x) ? x->valuestring : "");
-        lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(t, lv_pct(100));
-    }
-}
-
-/* ------------------------------------------------------------------ health: steps, rings, sleep, the week */
-
-static void draw_health(const cJSON *d)
-{
-    static const uint32_t RING[] = {0xff4f79, 0xa4e84a, 0x45d6e0};
-    const cJSON *rings = list(d, "rings"), *week = list(d, "week"), *x;
-    lv_obj_t *w = row(body, 56);
-    lv_obj_set_size(w, BODY_W, BODY_H);
-    lv_obj_set_flex_align(w, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-
-    lv_obj_t *a = column(w, 0);
-    lv_obj_set_width(a, P(380));
-    label(a, font_light(92), TEXT, str(d, "steps"));
-    label(a, font_text(26), DIM, "steps today");
-    if (str(d, "sleep")[0]) {
-        lv_obj_set_style_pad_top(head(a, "LAST NIGHT"), P(34), 0);
-        label(a, font_text(36), TEXT, str(d, "sleep"));
-        if (str(d, "in_bed")[0]) lv_label_set_text_fmt(label(a, font_text(22), DIM, ""), "asleep, %s in bed", str(d, "in_bed"));
-    }
-
-    if (count(rings)) {
-        lv_obj_t *b = column(w, 22);
-        lv_obj_set_width(b, P(330));
-        int i = 0;
-        cJSON_ArrayForEach(x, rings) {
-            lv_color_t c = lv_color_hex(RING[i++ % 3]);
-            lv_obj_t *r = row(b, 20);
-            lv_obj_t *arc = lv_arc_create(r);
-            lv_obj_set_size(arc, P(96), P(96));
-            lv_obj_remove_style(arc, NULL, LV_PART_KNOB);
-            lv_obj_remove_flag(arc, LV_OBJ_FLAG_CLICKABLE);
-            lv_arc_set_rotation(arc, 270);
-            lv_arc_set_bg_angles(arc, 0, 360);
-            lv_arc_set_range(arc, 0, 100);
-            lv_arc_set_value(arc, num(x, "pct"));
-            lv_obj_set_style_arc_width(arc, P(13), LV_PART_MAIN);
-            lv_obj_set_style_arc_width(arc, P(13), LV_PART_INDICATOR);
-            lv_obj_set_style_arc_color(arc, c, LV_PART_MAIN);
-            lv_obj_set_style_arc_opa(arc, LV_OPA_30, LV_PART_MAIN);
-            lv_obj_set_style_arc_color(arc, c, LV_PART_INDICATOR);
-            lv_obj_t *t = column(r, 0);
-            label(t, font_text(22), DIM, str(x, "name"));
-            const char *goal = str(x, "goal");
-            lv_label_set_text_fmt(label(t, font_text(28), TEXT, ""), "%s%s%s %s", str(x, "value"), goal[0] ? " / " : "", goal, str(x, "unit"));
-        }
-    }
-
-    if (count(week)) {
-        lv_obj_t *c = column(w, 0);
-        lv_obj_set_flex_grow(c, 1);
-        head(c, "STEPS THIS WEEK");
-        lv_obj_t *bars = row(c, 0);
-        lv_obj_set_width(bars, lv_pct(100));
-        lv_obj_set_flex_align(bars, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-        lv_obj_set_style_pad_top(bars, P(12), 0);
-        cJSON_ArrayForEach(x, week) {
-            lv_obj_t *col = column(bars, 8);
-            lv_obj_set_flex_align(col, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            lv_obj_set_size(col, P(48), P(300));
-            int pct = num(x, "pct");
-            lv_obj_t *bar = box(col);
-            lv_obj_set_size(bar, P(34), pct > 2 ? P(250) * pct / 100 : P(5));
-            lv_obj_set_style_radius(bar, P(8), 0);
-            lv_obj_set_style_bg_color(bar, lv_color_white(), 0);
-            lv_obj_set_style_bg_opa(bar, pct >= 100 ? LV_OPA_COVER : LV_OPA_60, 0);
-            label(col, font_text(22), DIM, str(x, "day"));
-        }
-        if (str(d, "average")[0]) {
-            lv_obj_t *l = label(c, font_text(24), DIM, "");
-            lv_label_set_text_fmt(l, "%s a day on average", str(d, "average"));
-            lv_obj_set_style_pad_top(l, P(16), 0);
-        }
     }
 }
 
