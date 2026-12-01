@@ -109,6 +109,7 @@ _lock = threading.Lock()
 _images = {}  # device id -> (key, PNG bytes): the picture its last answer named
 PHOTOS = "photos"   # the playlist's photo of ioPix's (a screen of this server alone: it fills the display)
 PHOTO_TURN = 120    # seconds a photo stays the one its entry shows (a picture asked for again, a preview)
+PHOTO_COMPARE = "compare"  # a photoLook: the three looks side by side (draw.photo_test)
 PHOTO_SEEN = 30     # photos shown lately, not picked again while others are there
 
 
@@ -585,6 +586,12 @@ def _draw(d: dict, at: int, kind: str = "playlist"):
     return picture(render(datas, item["layout"], bits, s, d["width"], d["height"]), bits), digest
 
 
+def photo_look(d: dict) -> str:
+    """How the device's photos are matched to a colour panel's inks: one of draw.LOOKS, or PHOTO_COMPARE."""
+    v = d["settings"].get("photoLook")
+    return v if v in trmnldraw.LOOKS + (PHOTO_COMPARE,) else "bright"
+
+
 def photo_source(d: dict) -> str:
     """Which photos the device's photo entry shows: its own choice, else its owner's wall display's."""
     own = d["settings"].get("photos")
@@ -613,14 +620,17 @@ def _photo(d: dict, who, tz: str = ""):
             st["photosSeen"] = ([x for x in seen if x != pid] + [pid])[-PHOTO_SEEN:]
         body, _ = widgets.image(who, "iopix", "photo", pid, "preview")
         from PIL import Image
-        img = trmnldraw.photo(Image.open(io.BytesIO(body)), w, h, 1 if bits == COLOR else bits, bits == COLOR)
+        look = photo_look(d)
+        test = bits == COLOR and look == PHOTO_COMPARE  # the same photo three ways, to compare on the panel
+        src = Image.open(io.BytesIO(body))
+        img = trmnldraw.photo_test(src, w, h) if test else trmnldraw.photo(src, w, h, 1 if bits == COLOR else bits, bits == COLOR, look)
     except widgets.Unavailable as e:
         return _notice(d, "ioPix does not answer", str(e.args[-1] if e.args else "") or "The photos cannot be read right now"), "photos-away"
     except Exception as e:  # noqa: BLE001  a file Pillow cannot read
         log.warning("TRMNL: photo %s could not be drawn: %s", pid, e)
         st.pop("photo", None)
         return _notice(d, "This photo cannot be shown", "The next look shows another"), "photos-bad"
-    return trmnldraw.png(img, 1 if bits == COLOR else bits), f"photo-{pid}-{bits}-{w}x{h}"
+    return trmnldraw.png(img, 1 if bits == COLOR else bits), f"photo-{pid}-{bits}-{w}x{h}-{look}"
 
 
 def _picture(d: dict, base: str, waiting: bool = False, stay: bool = False, again: bool = False, quiet: bool = False, identify: bool = False) -> dict:
@@ -673,7 +683,7 @@ def public(d: dict, user=None) -> dict:
             "charging": bool(st.get("charging")), "quiet": quiet(d), "quietNow": quiet_left(d) is not None,
             "button": d["settings"].get("button") if d["settings"].get("button") in BUTTON else "sleep", "hold": bool(st.get("hold")),
             "clean": bool(d["settings"].get("clean")), "verbose": bool(d["settings"].get("verbose")), "resetting": bool(st.get("reset")),
-            "photos": d["settings"].get("photos") or ""}
+            "photos": d["settings"].get("photos") or "", "photoLook": photo_look(d), "photoLooks": list(trmnldraw.LOOKS) + [PHOTO_COMPARE]}
 
 
 def quiet(d: dict):
@@ -729,7 +739,7 @@ def _mine(user, dev_id: int) -> dict:
 
 def configure(user, dev_id: int, b: dict) -> dict:
     """Body: {name?, refresh? (seconds, one of REFRESH), bits? (1|2|4, or "color" on a colour panel), playlist? [{layout, screens}],
-    photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, or "" as the person's wall display), pair? (true:
+    photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, or "" as the person's wall display), photoLook? (a colour panel: how photos are matched to its inks, one of draw.LOOKS, or "compare": the three side by side), pair? (true:
     open Pair again for ten minutes), quiet? ({from, to, show} as "HH:MM" of the person's day, or null: none),
     button? (one of BUTTON: what a double press does), hold? (the screen it shows stays), clean? (a full redraw every
     time), verbose? (the device's detailed log), reset? (true: at its next look the device forgets its Wi-Fi and its
@@ -775,6 +785,11 @@ def configure(user, dev_id: int, b: dict) -> dict:
         else:
             d["settings"].pop("photos", None)
         d["state"].pop("photo", None)
+    if "photoLook" in b:
+        if b["photoLook"] not in trmnldraw.LOOKS + (PHOTO_COMPARE,):
+            raise Invalid(f"Photo colors: one of {', '.join(trmnldraw.LOOKS + (PHOTO_COMPARE,))}")
+        d["settings"]["photoLook"] = b["photoLook"]
+        d["state"].pop("shown", None)
     if "quiet" in b:
         q = b["quiet"]
         if not q:
