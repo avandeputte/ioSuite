@@ -130,9 +130,9 @@ export async function setTrmnl(el) {
           h('option', { value: '' }, 'As your wall display'),
           [['rediscover', 'Rediscover'], ['onthisday', 'On this day'], ['favorites', 'My favorites']].map(([v, t]) => h('option', { value: v, selected: v === x.photos ? true : null }, t)),
           x.photos.startsWith('album:') ? h('option', { value: x.photos, selected: true }, 'An album') : null) : null;
-        const LOOK = { bright: 'Bright', deep: 'Deep', smooth: 'Deep and smooth', compare: 'All three side by side (1 deep, 2 bright, 3 smooth)' };
+        const LOOK = { bright: 'Bright', deep: 'Deep', smooth: 'Deep and smooth', measured: 'Calibrated', compare: 'All four side by side (1 deep, 2 bright, 3 smooth, 4 calibrated)' };
         const look = photos && x.bits === 'color' ? h('select', { class: 't', onchange: () => device(x, { photoLook: look.value }) },
-          ['bright', 'deep', 'smooth', 'compare'].filter((v) => x.photoLooks.includes(v)).map((v) => h('option', { value: v, selected: v === x.photoLook ? true : null }, LOOK[v]))) : null;
+          ['bright', 'deep', 'smooth', 'measured', 'compare'].filter((v) => x.photoLooks.includes(v)).map((v) => h('option', { value: v, selected: v === x.photoLook ? true : null }, LOOK[v]))) : null;
         if (photos) {
           widget('iopix', { kind: 'albums' }).then((r) => {
             const albums = (r && r.albums) || [];
