@@ -43,6 +43,11 @@ one album, the person's favorites, Rediscover, On this day), else the person's w
 The wall display: wall.photo_kind). A photo is dithered to what the panel has: its inks on a colour panel, its grays
 on the others (draw.photo). TRMNL's own plugins have no photo: their data goes by TRMNL's cloud, small and worded.
 
+Upright (a device's "turn"): a device hung on its side, its screen standing. The screens are drawn standing (the
+framework's screen--portrait, and the markup's portrait: classes and `portrait`), and the picture is sent lying, turned
+the other way, in the panel's own size: no firmware needs to know, and a device turned to the right or the left (its
+top on that side) sees it upright.
+
 Left out on purpose: firmware updates (update_firmware, firmware_url). The device keeps the firmware it has; telling
 it to flash one is not something to do untested.
 """
@@ -111,6 +116,7 @@ PHOTOS = "photos"   # the playlist's photo of ioPix's (a screen of this server a
 PHOTO_TURN = 120    # seconds a photo stays the one its entry shows (a picture asked for again, a preview)
 PHOTO_COMPARE = "compare"  # a photoLook: the looks side by side (draw.photo_test)
 PHOTO_SEEN = 30     # photos shown lately, not picked again while others are there
+TURNS = ("right", "left")  # a device hung upright: which side its top went to (its setting "turn"; none: lying, as made)
 
 
 def _mac(v) -> str:
@@ -468,6 +474,29 @@ def scale(d: dict) -> float:
     return 1.0 if d["width"] <= 1000 else d["width"] / 1040
 
 
+def turn(d: dict) -> str:
+    """"right" or "left": the device hangs upright, its top to that side; "" as it lies."""
+    v = d["settings"].get("turn")
+    return v if v in TURNS else ""
+
+
+def size(d: dict) -> tuple:
+    """The size its screens are drawn at: the panel's, standing when the device hangs upright."""
+    return (d["height"], d["width"]) if turn(d) else (d["width"], d["height"])
+
+
+def _turned(d: dict, body: bytes) -> bytes:
+    """A picture drawn standing, as the panel lies: turned against the way the device was turned."""
+    if not turn(d):
+        return body
+    from PIL import Image
+    img = Image.open(io.BytesIO(body))
+    img.load()
+    img = img.transpose(Image.Transpose.ROTATE_90 if turn(d) == "right" else Image.Transpose.ROTATE_270)
+    bits = grays(d)
+    return trmnldraw.png(img if img.mode == "P" else img.convert("L"), 1 if bits == COLOR else bits)
+
+
 def refresh(d: dict) -> int:
     r = d["settings"].get("refresh")
     return r if r in REFRESH else 900
@@ -503,7 +532,8 @@ def picture(img, bits) -> bytes:
 
 def render(datas: list, layout: str, bits=1, s: float = 1.0, width: int = None, height: int = None):
     """The picture of one playlist entry: datas = what trmnl.build gave for each of its screens, [(screen, data)]."""
-    views = [_template(screen, size).render(data) for (screen, data), size in zip(datas, trmnldraw.sizes(layout))]
+    portrait = bool(width and height and height > width)  # a device hung upright: the markup's own portrait layout
+    views = [_template(screen, size).render({**data, "portrait": True} if portrait else data) for (screen, data), size in zip(datas, trmnldraw.sizes(layout))]
     return drawer(bits, s).screen(views, layout, width, height)
 
 
@@ -538,14 +568,14 @@ def _notice(d: dict, title: str, text: str, code: str = "") -> bytes:
     import liquid
     bits = grays(d)
     view = liquid.Environment().parse(NOTICE).render({"title": title, "text": text, "code": " ".join(code), "instance": d["name"] or d["mac"]})
-    return picture(drawer(bits, scale(d)).screen([view], "full", d["width"], d["height"]), bits)
+    return picture(drawer(bits, scale(d)).screen([view], "full", *size(d)), bits)
 
 
 def _sleep(d: dict, until: str) -> bytes:
     import liquid
     bits = grays(d)
     view = liquid.Environment().parse(SLEEP).render({"icon": base64.b64encode(SLEEP_ICON.encode()).decode(), "until": until, "instance": d["name"] or d["mac"]})
-    return picture(drawer(bits, scale(d)).screen([view], "full", d["width"], d["height"]), bits)
+    return picture(drawer(bits, scale(d)).screen([view], "full", *size(d)), bits)
 
 
 def _facts(d: dict) -> str:
@@ -558,7 +588,13 @@ def _facts(d: dict) -> str:
 
 
 def _draw(d: dict, at: int, kind: str = "playlist"):
-    """(PNG, digest) of what the device shows: entry `at` of its playlist, or one of the screens of words (waiting
+    """(PNG, digest) of what the device shows, as its panel lies (_upright, turned when the device hangs upright)."""
+    body, digest = _upright(d, at, kind)
+    return _turned(d, body), digest + (f"-{turn(d)}" if turn(d) else "")
+
+
+def _upright(d: dict, at: int, kind: str = "playlist"):
+    """(PNG, digest) of what the device shows, as it is seen: entry `at` of its playlist, or one of the screens of words (waiting
     for someone to take it, quiet until a time, identify: which device this is)."""
     if kind == "waiting":
         return _notice(d, "This screen is not yours yet", "Open the start page, Settings › TRMNL, and type this code under Add a screen", d["code"]), "waiting-" + d["code"]
@@ -581,9 +617,9 @@ def _draw(d: dict, at: int, kind: str = "playlist"):
     if item["screens"] == [PHOTOS]:
         return _photo(d, who, conf["tz"])
     datas = [(k, trmnl.build(who, k, conf["tz"], conf["clock"] == 24)) for k in item["screens"]]
-    digest = hashlib.sha256(json.dumps([item["layout"], bits, d["width"], d["height"],
+    digest = hashlib.sha256(json.dumps([item["layout"], bits, *size(d),
                                         [[k, {a: v for a, v in x.items() if a != "updated"}] for k, x in datas]], sort_keys=True).encode()).hexdigest()
-    return picture(render(datas, item["layout"], bits, s, d["width"], d["height"]), bits), digest
+    return picture(render(datas, item["layout"], bits, s, *size(d)), bits), digest
 
 
 def photo_look(d: dict) -> str:
@@ -602,7 +638,7 @@ def _photo(d: dict, who, tz: str = ""):
     """(PNG, digest) of the playlist's photo: one of ioPix's from the device's source, a new one when its entry comes
     round again (PHOTO_TURN), the ones that suit the panel's shape first and the last ones shown not again soon."""
     bits, kind, st, now = grays(d), photo_source(d), d["state"], time.time()
-    w, h = d["width"], d["height"]
+    w, h = size(d)
     last = st.get("photo") or {}
     pid = last.get("id") if last.get("kind") == kind and now - last.get("at", 0) < PHOTO_TURN else None
     try:
@@ -683,7 +719,8 @@ def public(d: dict, user=None) -> dict:
             "charging": bool(st.get("charging")), "quiet": quiet(d), "quietNow": quiet_left(d) is not None,
             "button": d["settings"].get("button") if d["settings"].get("button") in BUTTON else "sleep", "hold": bool(st.get("hold")),
             "clean": bool(d["settings"].get("clean")), "verbose": bool(d["settings"].get("verbose")), "resetting": bool(st.get("reset")),
-            "photos": d["settings"].get("photos") or "", "photoLook": photo_look(d), "photoLooks": list(trmnldraw.LOOKS) + [PHOTO_COMPARE]}
+            "photos": d["settings"].get("photos") or "", "photoLook": photo_look(d), "photoLooks": list(trmnldraw.LOOKS) + [PHOTO_COMPARE],
+            "turn": turn(d)}
 
 
 def quiet(d: dict):
@@ -739,7 +776,7 @@ def _mine(user, dev_id: int) -> dict:
 
 def configure(user, dev_id: int, b: dict) -> dict:
     """Body: {name?, refresh? (seconds, one of REFRESH), bits? (1|2|4, or "color" on a colour panel), playlist? [{layout, screens}],
-    photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, or "" as the person's wall display), photoLook? (a colour panel: how photos are matched to its inks, one of draw.LOOKS, or "compare": all of them side by side), pair? (true:
+    turn? ("right" or "left": it hangs upright, its top to that side; "": as it lies), photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, or "" as the person's wall display), photoLook? (a colour panel: how photos are matched to its inks, one of draw.LOOKS, or "compare": all of them side by side), pair? (true:
     open Pair again for ten minutes), quiet? ({from, to, show} as "HH:MM" of the person's day, or null: none),
     button? (one of BUTTON: what a double press does), hold? (the screen it shows stays), clean? (a full redraw every
     time), verbose? (the device's detailed log), reset? (true: at its next look the device forgets its Wi-Fi and its
@@ -785,6 +822,14 @@ def configure(user, dev_id: int, b: dict) -> dict:
         else:
             d["settings"].pop("photos", None)
         d["state"].pop("photo", None)
+    if "turn" in b:
+        if b["turn"] not in TURNS + ("", None):
+            raise Invalid("Hangs: as it lies (\"\"), or upright with its top to the right or the left")
+        if b["turn"]:
+            d["settings"]["turn"] = b["turn"]
+        else:
+            d["settings"].pop("turn", None)
+        d["state"].pop("photo", None)  # (its pictures' digests name the turn: the next look draws anew)
     if "photoLook" in b:
         if b["photoLook"] not in trmnldraw.LOOKS + (PHOTO_COMPARE,):
             raise Invalid(f"Photo colors: one of {', '.join(trmnldraw.LOOKS + (PHOTO_COMPARE,))}")
@@ -845,7 +890,7 @@ def preview(user, dev_id: int, at: int = 0, layout: str = "", screens_: list = N
     playlist is being edited, any layout with any of the person's screens."""
     d = _mine(user, dev_id)
     if not layout:
-        return _draw(d, max(0, int(at)))[0]
+        return _upright(d, max(0, int(at)))[0]
     may = {s["key"] for s in screens(user)}
     want = screens_ or []
     if layout not in trmnldraw.LAYOUTS or len(want) != len(trmnldraw.LAYOUTS[layout]) or any(k not in may for k in want) or (PHOTOS in want and layout != "full"):
@@ -856,7 +901,7 @@ def preview(user, dev_id: int, at: int = 0, layout: str = "", screens_: list = N
         return _photo(d, who, conf["tz"])[0]
     datas = [(k, trmnl.build(who, k, conf["tz"], conf["clock"] == 24)) for k in want]
     bits = grays(d)
-    return picture(render(datas, layout, bits, scale(d), d["width"], d["height"]), bits)
+    return picture(render(datas, layout, bits, scale(d), *size(d)), bits)
 
 
 def remove(user, dev_id: int) -> None:

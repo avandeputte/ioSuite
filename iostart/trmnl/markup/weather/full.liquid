@@ -4,7 +4,7 @@
   {%- if missing %}<div class="flex flex--col flex--center w--full"><span class="description">{{ missing }}</span></div>{% endif %}
   {%- unless missing %}
   <div class="grid grid--cols-12 w--full">
-    <div class="col--span-4 flex flex--col flex--left gap lg:gap--large">
+    <div class="col--span-4 portrait:col--span-12 flex flex--col flex--left gap lg:gap--large portrait:flex--row portrait:flex--between portrait:flex--bottom">
       <div class="flex flex--col flex--left gap--small lg:gap--base">
         <div class="flex flex--row flex--left gap lg:gap--large">
           <img class="image w--16 h--16 lg:w--24 lg:h--24 {{ grays_only }}" src="data:image/svg+xml;base64,{{ wx_open | append: wx[icon] | append: '</svg>' | base64_encode }}"><img class="image w--16 h--16 lg:w--24 lg:h--24 {{ inks_only }}" src="data:image/svg+xml;base64,{{ wx_open | append: wx_ink[icon] | append: '</svg>' | base64_encode }}">
@@ -21,7 +21,7 @@
         {%- if uv != "" %}<span class="label label--small label--gray lg:label--base">UV index {{ uv }}</span>{% endif %}
       </div>
     </div>
-    <div class="col--span-8 flex flex--col flex--left gap lg:gap--large">
+    <div class="col--span-8 portrait:col--span-12 flex flex--col flex--left gap lg:gap--large">
       {%- if hours.size > 0 %}
       <div class="flex flex--col flex--left gap--small lg:gap--base">
         <span class="label label--underline io-blue lg:label--xlarge">The next hours</span>

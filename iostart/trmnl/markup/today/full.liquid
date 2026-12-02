@@ -1,5 +1,5 @@
 <div class="layout layout--col layout--top layout--stretch-x gap lg:gap--large">
-  <div class="flex flex--row flex--between w--full">
+  <div class="flex flex--row flex--between w--full portrait:flex--col portrait:flex--left lg:portrait:gap--large">
     <div class="flex flex--col flex--left">
       <span class="value value--large lg:value--xxlarge">{{ weekday }}</span>
       <span class="title lg:title--xlarge">{{ date }}</span>
@@ -17,7 +17,7 @@
     </div>
     {%- endif %}
   </div>
-  <div class="columns gap--[9px]" data-overflow="true" data-overflow-max-cols="3" data-overflow-counter="true">
+  <div class="columns gap--[9px]" data-overflow="true" data-overflow-max-cols="{% if portrait %}2{% else %}3{% endif %}" data-overflow-counter="true">
     <div class="column">
       {%- for g in list %}
       <span class="label label--underline io-blue group-header" data-group-header="true">{{ g.label }}</span>
