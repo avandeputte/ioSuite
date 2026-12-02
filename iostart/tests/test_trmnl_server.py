@@ -224,7 +224,7 @@ def test_a_device_hung_upright(client, apps_answer):
     assert client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": "down"}).status_code == 400
     assert client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": ""}).json()["turn"] == ""
     assert picture(client, f"/api/trmnl/devices/{d['id']}/preview.png").size == (1600, 1200)
-    small, key = device(mac="AA:BB:CC:00:11:44"), None  # a black-and-white TRMNL upright: its grays survive the turn
+    small = device(mac="AA:BB:CC:00:11:44")  # a black-and-white TRMNL upright: its grays survive the turn
     s = out.get("/api/setup", headers=small).json()
     d = client.post("/api/trmnl/devices", json={"code": s["friendly_id"]}).json()
     client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": "right", "bits": 2})
