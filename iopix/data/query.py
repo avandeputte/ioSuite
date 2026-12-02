@@ -1,7 +1,7 @@
 """Turns filter parameters (the same ones the web UI puts in its URLs) into SQL
 against the app's index. Shared by the web API and the MCP server."""
 import re
-from iopix.data import state
+from iopix.data import state, surfaced
 
 SORTS = {
     "new": "ts DESC, id DESC", "old": "ts ASC, id ASC", "added": "mts DESC, id DESC",
@@ -94,6 +94,13 @@ def _viewer_albums(w):
     ualbums = _ints(w.all("ualbum"))
     if ualbums:
         w.ids(state.album_item_ids(ualbums))
+
+
+def _surface(w):
+    """surface=1: a pick ioPix makes by itself (On this day, Rediscover, the walls), without the photos kept out of those."""
+    if w.one("surface") == "1":
+        for sql in surfaced.clauses():
+            w.add(sql)
 
 
 def _flag(key, clauses: dict):
@@ -200,7 +207,7 @@ def _range(key, col):
 
 # every filter the query string can carry, in the order their clauses appear in the SQL
 FILTERS = [
-    _text, _selection, _favorites, _viewer_albums,
+    _text, _selection, _favorites, _viewer_albums, _surface,
     _flag("blurry", {"1": "sharpn < 0.1"}),  # the least sharp tenth of the library
     _flag("sharpest", {"1": "sharpn >= 0.8"}),
     _flag("exposure", {"dark": "(bright < 0.2 OR clip_lo > 0.5)", "bright": "(bright > 0.8 OR clip_hi > 0.3)"}),

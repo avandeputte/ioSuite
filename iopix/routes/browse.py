@@ -19,7 +19,7 @@ from fastapi.responses import Response
 from iopix.ai import analysis, concepts, moments
 from iopix import access, config, iocontact, users
 from iopix.photos import edits
-from iopix.data import index, state as appstate
+from iopix.data import index, state as appstate, surfaced
 from iopix.digikam.dkdb import in_chunks
 from iopix.ai.semantic import enabled as semantic_enabled, semantic
 from iopix.data.query import SORTS
@@ -79,8 +79,10 @@ def photos_cached(version: str, key: str) -> bytes:
 def api_random(n: int = 12, fav: str = "", ualbum: int = 0):
     """Explore › Rediscover: photos picked at random from the whole library (stills): {id, w, h, ts} and the badges
     {video, geo, faces} as /api/photos gives them (by position). fav=1: from the asker's favorites only; ualbum: from
-    one of the app's albums (one the asker may see), as for the start page's wall display."""
-    where, params, _rank = resolve([("type", "photo"), *([("fav", "1")] if fav == "1" else []), *([("ualbum", str(ualbum))] if ualbum > 0 else [])])
+    one of the app's albums (one the asker may see), as for the start page's wall display. Without the photos kept out
+    of memories and walls (surfaced.py), except from an album: one chosen for a wall shows all its photos."""
+    where, params, _rank = resolve([("type", "photo"), *([("fav", "1")] if fav == "1" else []),
+                                    *([("ualbum", str(ualbum))] if ualbum > 0 else [("surface", "1")])])
     con = db()
     try:
         rows = con.execute(f"SELECT id, w, h, ts, video, duration, lat IS NOT NULL, {HAS_PEOPLE}, dprec FROM photos WHERE {where} ORDER BY random() LIMIT ?",
@@ -153,7 +155,8 @@ def api_photos(request: Request):
         mine = _by_viewer(request)
         who = f".u{(request.state.user or {}).get('id')}" if mine else ""
         rev = appstate.rev if mine else 0  # only those depend on the viewer's tables
-        key = f"{rev}.{semantic.key}.{index.DROPS}{who}|{request.url.query}"  # DROPS: a photo moved to the trash leaves the
+        kept_out = f".s{surfaced.key()}" if request.query_params.get("surface") == "1" else ""  # new rules, a new answer
+        key = f"{rev}.{semantic.key}.{index.DROPS}{who}{kept_out}|{request.url.query}"  # DROPS: a photo moved to the trash leaves the
         # live index without a new version, and a browser that kept the old answer must not be told it is still good
         # the answer is fixed by the index version and the cache key: their hash is its ETag (304 while unchanged)
         etag = 'W/"' + hashlib.blake2b(f"{state['version']}|{key}".encode(), digest_size=12).hexdigest() + '"'
@@ -311,10 +314,11 @@ def api_events(request: Request):
 def api_explore(request: Request, md: str = "", n: int = 36, pairs: int = 3):
     """Everything the Explore page fetches, in one request (the apps): {random, thenAndNow, events, onThisDay,
     peopleGroups}, each as its own endpoint gives it (/api/random, /api/thenandnow, /api/events, /api/photos?md=,
-    /api/people/groups). md: the viewer's own today as MM-DD; without it, onThisDay is null."""
+    /api/people/groups). md: the viewer's own today as MM-DD; without it, onThisDay is null. Neither onThisDay nor random
+    has the photos kept out of memories and walls (surfaced.py)."""
     on_this_day = None
     if re.fullmatch(r"\d\d-\d\d", md or ""):
-        on_this_day = orjson.loads(gzip.decompress(photos_cached(state["version"], f"{appstate.rev}.{semantic.key}|md={md}")))
+        on_this_day = orjson.loads(gzip.decompress(photos_cached(state["version"], f"{appstate.rev}.{semantic.key}.s{surfaced.key()}|md={md}&surface=1")))
     return jresp(request, {"random": api_random(n), "thenAndNow": api_then_and_now(pairs),
                            "events": _events(state["version"]), "onThisDay": on_this_day, "peopleGroups": api_people_groups(request)})
 

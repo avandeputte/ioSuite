@@ -549,6 +549,13 @@
       "type": "text",
       "byApp": true,
       "hint": "The owner name and contact details the Edit panel offers, set in Settings › Editing."
+    },
+    {
+      "name": "NOT_SURFACED",
+      "label": "Kept out of memories and walls",
+      "type": "text",
+      "byApp": true,
+      "hint": "Tags, people and date ranges whose photos On this day, Rediscover, the start page, the wall displays and the TRMNL screens never pick, set in Settings › Display."
     }
   ],
   "ask": [
