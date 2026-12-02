@@ -18,8 +18,10 @@ reminders and contacts accounts, the ioPix, ioNote, ioStart, ioRecipe, ioMoney a
 extension. They sign in there with an app password; a browser's sign-in is not read on that port. An app that asks
 for your name and password (the browser extension; a native app) sends them there once, with the code of two-step
 sign-in when your account has it, and gets an app password of its own, which it keeps in place of what you typed:
-Settings › Account lists it under the app's name, and signing out in the app removes it. AI assistants have a third
-address, for MCP (port 8444).
+Settings › Account lists it under the app's name, and signing out in the app removes it. The iPhone and iPad apps
+share that sign-in: once one of them is signed in, another one opened for the first time signs itself in with it
+(it hands the server the first app's password and gets one of its own), so you type the address, your name and
+password once per device. AI assistants have a third address, for MCP (port 8444).
 
 That port is the one to open to the internet for phones, and it serves what they use and nothing else: calendar,
 reminders and contacts sync, bookmark sync, ioHealth's uploads, and of each app's API only the calls its native apps
