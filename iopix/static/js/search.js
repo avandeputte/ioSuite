@@ -24,6 +24,7 @@ export function chipList(p) {
     else if (k === 'type') add(k, v, v === 'video' ? 'Videos' : 'Photos only', { ic: v === 'video' ? 'video' : 'photo' });
     else if (k === 'geo') add(k, v, v === '1' ? 'Has location' : 'No location', { ic: 'place' });
     else if (k === 'untagged') add(k, v, 'Untagged', { ic: 'tag' });
+    else if (k === 'dated') add(k, v, v === '0' ? 'Date unknown' : 'Date known', { ic: 'calendar' });
     else if (k === 'bbox') add(k, v, 'Map area', { ic: 'place' });
     else if (k === 'trail') add(k, v, `Trail for ${v}`, { ic: 'map' });
     else if (k === 'faces') add(k, v, { unknown: 'Unnamed faces', suggested: 'Face suggestions', ignored: 'Ignored faces', confirmed: 'Named faces' }[v] || v, { ic: 'face' });
@@ -113,6 +114,7 @@ function suggestions(text) {
     if ('favorites'.startsWith(words[0])) out.push({ ic: 'heart', label: 'Favorites', kind: 'Filter', act: (p) => p.set('fav', '1') });
     if ('videos'.startsWith(words[0])) out.push({ ic: 'video', label: 'Videos', kind: 'Type', act: (p) => p.set('type', 'video') });
     if ('untagged'.startsWith(words[0])) out.push({ ic: 'tag', label: 'Untagged', kind: 'Filter', act: (p) => p.set('untagged', '1') });
+    if ('undated'.startsWith(words[0])) out.push({ ic: 'calendar', label: 'Date unknown', kind: 'Filter', act: (p) => p.set('dated', '0') });
   }
   return out;
 }

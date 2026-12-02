@@ -22,7 +22,7 @@ from iopix.photos import edits
 from iopix.data import index, state as appstate, surfaced
 from iopix.digikam.dkdb import in_chunks
 from iopix.ai.semantic import enabled as semantic_enabled, semantic
-from iopix.data.query import SORTS
+from iopix.data.query import SORTS, timeline
 from iosuite_shared.http import jresp
 from iopix.runtime import CACHES, app_name, db, public_version, resolve, state, tag_covers
 
@@ -47,7 +47,7 @@ HAS_PEOPLE = ("(EXISTS (SELECT 1 FROM faces f WHERE f.photo_id = photos.id AND f
 @lru_cache(maxsize=64)
 def photos_cached(version: str, key: str) -> bytes:
     items = parse_qsl(key.split("|", 1)[1], keep_blank_values=True)
-    where, params, rank = resolve(items)
+    where, params, rank = resolve(timeline(items))
     d = dict(items)
     sort = SORTS.get(d.get("sort", "new"), SORTS["new"])
     con = db()
@@ -243,7 +243,9 @@ def api_facets(request: Request):
 
 @lru_cache(maxsize=32)
 def _facets_cached(version: str, key: str) -> dict:  # `version` is only part of the cache key: a new index gets fresh facets
-    where, params, _ = resolve(parse_qsl(key.split("|", 1)[1], keep_blank_values=True))
+    items = parse_qsl(key.split("|", 1)[1], keep_blank_values=True)
+    asked = timeline(items)
+    where, params, _ = resolve(asked)
     con = db()
     try:
         # keyed, so the twenty "id IN (SELECT id FROM sel)" probes below use the b-tree
@@ -262,7 +264,7 @@ def _facets_cached(version: str, key: str) -> dict:  # `version` is only part of
         # the quick filters' counts ride along in the same pass (a photo not analysed yet matches none: NULL is not 1)
         extras = (("blurry", "sharpn < 0.1"), ("sharpest", "sharpn >= 0.8"), ("hastext", "length(ocr) >= 3"), ("bursts", "burst IS NOT NULL"),
                   ("dark", "(bright < 0.2 OR clip_lo > 0.5)"), ("bright", "(bright > 0.8 OR clip_hi > 0.3)"),
-                  ("rejects", "reject IS NOT NULL"), ("looks", "aesthn >= 0.9"), ("eyes", "eyes_closed > 0"),
+                  ("rejects", "reject IS NOT NULL"), ("undated", "dprec = 3"), ("looks", "aesthn >= 0.9"), ("eyes", "eyes_closed > 0"),
                   *((f"reject_{k}", f"(',' || reject || ',') LIKE '%,{k},%'") for k in ("blur", "eyes", "burst", "exposure")))
         rng = q("SELECT count(*), min(ts), max(ts), sum(size), sum(video), sum(lat IS NOT NULL), "
                 "min(iso), max(iso), min(aperture), max(aperture), "
@@ -278,7 +280,9 @@ def _facets_cached(version: str, key: str) -> dict:  # `version` is only part of
             "ratings": counts("rating"), "picks": counts("pick"), "colors": counts("color"),
             "albums": counts("album_id", 400), "creators": counts("creator"),
             "objects": _object_counts(q), "npeople": [c for c in counts("npeople") if c[0] is not None],
-            "extras": {k: rng[12 + i] for i, (k, _c) in enumerate(extras)},
+            "extras": {**{k: rng[12 + i] for i, (k, _c) in enumerate(extras)},
+                       # the timeline leaves them out, so the filter that finds them counts them in the whole library
+                       **({"undated": q("SELECT count(*) FROM photos WHERE dprec = 3").fetchone()[0]} if len(asked) > len(items) else {})},
             "places": [[r[0], r[1], r[2], r[3]] for r in q(
                 "SELECT place, region, country, count(*) FROM photos WHERE place IS NOT NULL AND id IN (SELECT id FROM sel) "
                 "GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 200")],

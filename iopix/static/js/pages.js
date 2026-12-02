@@ -91,7 +91,7 @@ export async function showExplore() {
       pill('Videos', S.META.videos, { type: 'video' }), pill('★★★★★', count(S.META.ratings, 5), { rating: 5 }),
       pill('★★★ and up', S.META.ratings.filter((r) => r[0] >= 3).reduce((a, r) => a + r[1], 0), { rating: 3 }),
       S.USER?.person && S.tagById.get(S.USER.person) ? pill('Photos of me', S.tagById.get(S.USER.person).nAll, { tag: S.USER.person }) : null,
-      pill('Untagged', null, { untagged: 1 }),
+      pill('Untagged', null, { untagged: 1 }), pill('Date unknown', null, { dated: 0 }),
       pill('No location', S.META.total - S.META.geotagged, { geo: 0 }), pill('Favorites', ST.fav.size, { fav: 1 }),
       h('a', { class: 'pill', href: '#/duplicates' }, 'Duplicate files'),
       h('a', { class: 'pill', href: '#/events' }, 'Events & trips'), pill('Contains text', null, { hastext: 1 }), pill('Blurry', null, { blurry: 1 }),

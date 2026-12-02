@@ -84,6 +84,20 @@ def test_year_only_month_and_unknown_round_trip_and_undo(client, lib):
         assert str(when).startswith("1992-05-01") and "Unknown" in tags and "Month and year" not in tags, (when, tags)
         assert _diff(p) == {}, _diff(p)
         index.build()
+        # off the timeline (the whole library, either order), still in its folder, and found by Date unknown
+        for _ in range(40):
+            if p["id"] in client.get("/api/photos", params={"dated": "0"}).json()["id"]:
+                break
+            time.sleep(0.25)
+        undated = client.get("/api/photos", params={"dated": "0"}).json()
+        assert p["id"] in undated["id"] and set(undated["dp"].values()) == {3} and len(undated["dp"]) == undated["count"], undated
+        for sort in ("new", "old"):
+            assert p["id"] not in client.get("/api/photos", params={"sort": sort}).json()["id"], sort
+        assert p["id"] not in client.get("/api/photos").json()["id"]
+        assert p["id"] in client.get("/api/photos", params={"album": d["album"]["id"]}).json()["id"]
+        f = client.get("/api/facets").json()
+        assert f["extras"]["undated"] >= 1 and f["count"] == len(client.get("/api/photos").json()["id"]), f["extras"]
+        assert client.get("/api/facets", params={"dated": "0"}).json()["extras"]["undated"] >= 1
 
         # the change log takes it back to month and year
         e = client.get("/api/history", params={"photo": p["id"], "action": "edit"}).json()["entries"][0]

@@ -63,6 +63,8 @@ function drawFilters(el, f, p) {
       onclick: () => applyFilter((q) => setOne(q, 'rating', n)) }, icon('star')))),
     h('h3', null, 'Date'),
     dateIn('From', 'from', f.tsMin != null ? isoDay(f.tsMin) : ''), dateIn('Until', 'to', f.tsMax != null ? isoDay(f.tsMax) : ''),
+    // left out of the timeline (the whole library), so this is where they are found to be given a date
+    f.extras.undated || p.get('dated') === '0' ? frow('Date unknown', f.extras.undated, p.get('dated') === '0', () => applyFilter((q) => setOne(q, 'dated', '0'))) : null,
     section('Year', multi('year', f.years), 6),
     section('People', tagRows(true)),
     section('Tags', [...tagRows(false), frow('Untagged', null, p.get('untagged') === '1', () => applyFilter((q) => setOne(q, 'untagged', '1')))]),
