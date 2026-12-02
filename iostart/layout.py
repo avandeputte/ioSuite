@@ -25,7 +25,7 @@ STRIP_EVERY = (30, 60, 120, 300, 600, 1800)  # how often, in seconds (null: 60)
 WALL_BGS = ("photos", "sky", "black")  # behind the wall display (null: photos, or the sky without ioPix)
 WALL_EVERY = (20, 60, 300, 900)  # how often its photo changes, in seconds (null: 60)
 STYLES = ("cards", "today", "grid")  # how the apps are laid out: a card per app, one Today card under a row of the apps, or the person's own grid of blocks (null: cards)
-WALL_PHOTOS = re.compile(r"rediscover|onthisday|favorites|album:[1-9][0-9]{0,12}")  # which ioPix photos (null: as the strip)
+WALL_PHOTOS = re.compile(r"rediscover|onthisday|favorites|(album|smart):[1-9][0-9]{0,12}")  # which ioPix photos (null: as the strip)
 SIZES = ("card", "tile")  # an app in the cards layout: always a full card, always a low tile with one line (not named: by itself)
 TODAY_PARTS = ("events", "tasks", "birthdays", "bills", "health", "photos")  # what the Today layout shows, each one to switch off
 TODAY_DAYS = (0, 1, 2, 3)  # how many of the coming days the Today card lists under today (null: the week)
@@ -115,7 +115,7 @@ def _wall_photos(v, strict):
         return None
     if not (isinstance(v, str) and WALL_PHOTOS.fullmatch(v)):
         if strict:
-            raise Invalid("wallPhotos: rediscover, onthisday, favorites, album:<id>, or nothing (as the photo strip)")
+            raise Invalid("wallPhotos: rediscover, onthisday, favorites, album:<id>, smart:<id>, or nothing (as the photo strip)")
         return None
     return v
 
@@ -460,7 +460,7 @@ def get(user_id: int, device: str | None = None) -> dict:
     strip: rediscover|onthisday|off|null, search: a web search engine (ENGINES) | null,
     stripMove: shuffle|page|off|null, stripEvery: seconds (STRIP_EVERY) | null,
     wallBg: photos|sky|black|null, wallEvery: seconds (WALL_EVERY) | null,
-    wallPhotos: rediscover|onthisday|favorites|album:<ioPix album id>|null,
+    wallPhotos: rediscover|onthisday|favorites|album:<ioPix album id>|smart:<ioPix smart album id>|null,
     wallCalendarsOff: [ioCalendar calendar ids a wall display leaves out], style: cards|today|null,
     sizes: {app key: card|tile}, todayOff: [events|tasks|birthdays|bills|health|photos], todayDays: 0-3|null,
     weatherOff: [warnings|sun|air|pollen], units: metric|imperial|null, accent: a colour (ACCENTS) | null, text: compact|large|null, bookmarks: icons|folded|null,
