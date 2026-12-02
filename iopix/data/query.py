@@ -236,9 +236,24 @@ FILTERS = [
     _flag("type", {"video": "video = 1", "photo": "video = 0"}),
     _flag("geo", {"1": "lat IS NOT NULL", "0": "lat IS NULL"}),
     _flag("untagged", {"1": "ntags = 0"}),
+    _flag("dated", {"1": "(dprec IS NULL OR dprec < 3)", "0": "dprec = 3"}),  # 0: the photos marked "Date unknown"
     _bbox,
     _range("iso", "iso"), _range("ap", "aperture"), _range("fl", "coalesce(focal35, focal)"), _range("exp", "exposure"),
 ]
+
+
+# what only orders or pages a list: a query with nothing else asks for the whole library, the timeline
+NOT_FILTERS = {"sort", "p"}
+
+
+def timeline(items) -> list:
+    """The query of a photo list: the whole library (no filter at all) is the timeline, which leaves out the photos
+    marked "Date unknown", since they have no place in time. Any filter (a folder, an album, a tag, a search,
+    dated=0 for exactly those photos) lists them as before."""
+    items = list(items)
+    if not any(k not in NOT_FILTERS and v != "" for k, v in items):
+        items.append(("dated", "1"))
+    return items
 
 
 def build_where(items) -> tuple[str, list]:
