@@ -168,6 +168,10 @@ def _family(c: str):
     """The group a class belongs to where an element takes one of the group (a size of text, a gap, a width...), or None."""
     if c == "gap" or c.startswith("gap--"):
         return "gap"
+    if c in ("flex--row", "flex--col"):
+        return "flex-direction"
+    if re.fullmatch(r"col--span-\d+", c):
+        return "span"
     m = re.fullmatch(r"([wh])--(?:\d+(?:\.5)?|full)", c)
     if m:
         return m.group(1)
@@ -179,20 +183,22 @@ def _family(c: str):
     return None
 
 
-def classes(cls, large: bool, bits: int = 1, inks: bool = False) -> set:
+def classes(cls, large: bool, bits: int = 1, inks: bool = False, portrait: bool = False) -> set:
     """An element's classes as they count on this screen. The framework's classes for one size of screen (lg:gap--large:
     on a large screen, the TRMNL X) take the place of the element's plain class of the same group there and are
     nothing elsewhere; lg:flex and lg:block show there what `hidden` hides elsewhere. The same for one depth of gray
     (1bit:, 2bit:, 4bit:), which no screen of coloured inks is: that is how the markup gives a colour to such a screen
-    alone (text--red 1bit:text--black 2bit:text--black 4bit:text--black). The suite's markup has no sm: or md: (the
-    TRMNL itself is md: its look is the plain classes)."""
+    alone (text--red 1bit:text--black 2bit:text--black 4bit:text--black). And for a screen that stands (portrait:,
+    a device set upright), alone or after lg: (lg:portrait:gap--large); the more of them a class names, the later it
+    counts, as the framework's longer selectors win. The suite's markup has no sm: or md: (the TRMNL itself is md:
+    its look is the plain classes)."""
     out = {c for c in cls if ":" not in c}
-    mine = ([] if not large else ["lg:"]) + ([] if inks else [f"{bits}bit:"])
-    for c in cls:
-        at = next((m for m in mine if c.startswith(m)), None)
-        if at is None:
+    mine = ({"lg"} if large else set()) | ({"portrait"} if portrait else set()) | (set() if inks else {f"{bits}bit"})
+    named = sorted((c.split(":") for c in cls if ":" in c), key=len)
+    for parts in named:
+        if not set(parts[:-1]) <= mine:
             continue
-        c = c[len(at):]
+        c = parts[-1]
         if c in ("flex", "block", "inline"):
             out.discard("hidden")
             continue
@@ -440,6 +446,8 @@ def _style(n: Node, s: float, bits: int = 1, dense: bool = False, inks: bool = F
                 st.ai, st.jc = "center", "center"
             if "flex--top" in c:
                 st.jc = "start"
+            if "flex--bottom" in c:
+                st.jc = "end"
         else:
             st.dir = "row"
             if "flex--row" in c:
@@ -452,6 +460,8 @@ def _style(n: Node, s: float, bits: int = 1, dense: bool = False, inks: bool = F
                 st.ai, st.jc = "center", "center"
             if "flex--top" in c:
                 st.ai = "start"
+            if "flex--bottom" in c:
+                st.ai = "end"
         if "flex--between" in c:
             st.jc = "between"
         st.shrink = True
@@ -486,6 +496,7 @@ class Drawer:
         self.bits = bits
         self.dense = scale >= 1.5 if dense is None else dense  # the framework's own rule: from 1.5 device pixels to one of its own
         self.T = TEXT_DENSE if self.dense else TEXT
+        self.portrait = False   # the screen stands (taller than wide): its portrait: classes count (screen() sets it)
 
     # -- text ----
     def font(self, n: Node, shrink: int = 0):
@@ -572,6 +583,10 @@ class Drawer:
             cw, ch = inner, 0
         elif st.kind == "columns":
             cw, ch = inner, self._columns(n, inner)
+        elif st.kind == "grid":
+            rows = self._grid_rows(n, inner)
+            cw = inner
+            ch = sum(max(h for _, _, _, h in r) for r in rows) + st.gap * max(0, len(rows) - 1)
         elif st.dir == "row":
             sz = self._row(n, inner)
             ks = self.kids(n)
@@ -621,6 +636,23 @@ class Drawer:
             for i in grow:
                 widths[i] = rest / len(grow)
         return [(w, self.size(k, w, True)[1]) for k, w in zip(ks, widths)]
+
+    def _grid_rows(self, n: Node, inner: float) -> list:
+        """A grid's children in its rows, [[(child, x, width, height)]]: a row takes columns until the next child's
+        span would pass the grid's count (col--span-12 each in a grid of 12, on a screen that stands: one under the
+        other)."""
+        colw, gap = self._grid(n, inner)
+        cols = next((int(x.split("-")[-1]) for x in n.cls if x.startswith("grid--cols-") and x.split("-")[-1].isdigit()), max(1, len(self.kids(n))))
+        rows, used = [[]], 0
+        for k in self.kids(n):
+            span = min(cols, next((int(x.split("-")[-1]) for x in k.cls if x.startswith("col--span-") and x.split("-")[-1].isdigit()), 1))
+            if used and used + span > cols:
+                rows.append([])
+                used = 0
+            w = colw * span + gap * (span - 1)
+            rows[-1].append((k, used * (colw + gap), w, self.size(k, w, True)[1]))
+            used += span
+        return [r for r in rows if r]
 
     def _grid(self, n: Node, inner: float):
         cols = next((int(x.split("-")[-1]) for x in n.cls if x.startswith("grid--cols-") and x.split("-")[-1].isdigit()), max(1, len(self.kids(n))))
@@ -732,6 +764,14 @@ class Drawer:
             return
         ks = self.kids(n)
         if not ks:
+            return
+        if st.kind == "grid":
+            cy, rows = iy, self._grid_rows(n, iw)
+            for row in rows:
+                rh = ih if len(rows) == 1 else max(h for _, _, _, h in row)  # one row: as tall as the grid
+                for k, kx, kw, kh in row:
+                    self.place(k, ix + kx, cy, kw, rh if k.st.h is None else kh)  # a grid's cells are as tall as their row
+                cy += rh + st.gap
             return
         if st.dir == "row":
             sz = self._row(n, iw)
@@ -958,7 +998,7 @@ class Drawer:
         for k in root.kids:
             k.parent = root
         for n in _walk(root):
-            n.cls = classes(n.cls, self.dense, self.bits, self.inks)  # a dense screen is the large one (the TRMNL X)
+            n.cls = classes(n.cls, self.dense, self.bits, self.inks, self.portrait)  # a dense screen is the large one (the TRMNL X)
         for n in _walk(root):
             n.st = _style(n, s, self.bits, self.dense, self.inks)
         full = size == "full"
@@ -987,6 +1027,7 @@ class Drawer:
         times the scale)."""
         s = self.s
         width, height = width or round(W * s), height or round(H * s)
+        self.portrait = height > width  # the framework's screen--portrait
         img = Image.new("L", (width, height), 255)
         cells = LAYOUTS[layout]
         g = s * GAP

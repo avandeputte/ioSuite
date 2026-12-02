@@ -95,6 +95,8 @@ export async function setTrmnl(el) {
         const set = (l) => device(x, { playlist: l });
         const title = h('input', { class: 't', value: x.name, maxlength: 60, 'aria-label': 'Name', onchange: () => device(x, { name: title.value }) });
         const facts = [x.model, `${x.width} × ${x.height}`, signal(x.rssi), x.firmware ? `firmware ${x.firmware}` : null].filter(Boolean).join(' · ');
+        const hangs = h('select', { class: 't', onchange: () => device(x, { turn: hangs.value }) },
+          [['', 'As it lies, wider than tall'], ['right', 'Upright, its top to the right'], ['left', 'Upright, its top to the left']].map(([v, t]) => h('option', { value: v, selected: v === (x.turn || '') ? true : null }, t)));
         const every = h('select', { class: 't', onchange: () => device(x, { refresh: +every.value }) }, d.refreshes.map((v) => h('option', { value: v, selected: v === x.refresh ? true : null }, EVERY(v))));
         const bits = x.canBits.length > 1 ? h('select', { class: 't', onchange: () => device(x, { bits: bits.value === 'color' ? 'color' : +bits.value }) }, x.canBits.map((v) => h('option', { value: v, selected: v === x.bits ? true : null }, GRAYS[v] || `${v} bits`))) : null;
         const rows = x.playlist.map((it, i) => {
@@ -160,8 +162,8 @@ export async function setTrmnl(el) {
               h('div', { class: 'btns left' }, add, check('Stay on what it shows now', x.hold, (v) => device(x, { hold: v }))),
               photos ? fld('Photos from', photos) : null,
               look ? fld('Photo colors', look) : null),
-            h('img', { class: 'trmnl-pic', alt: `What ${x.name} shows`, style: `aspect-ratio: ${x.width} / ${x.height}`, src: `api/trmnl/devices/${x.id}/preview.png?at=${at}&v=${Date.now()}` })),
-          h('div', { class: 'grid' }, fld('Name', title), fld('Looks again every', every), bits ? fld('Shades', bits) : null, fld('Two presses of its button', button)),
+            h('img', { class: 'trmnl-pic', alt: `What ${x.name} shows`, style: x.turn ? `aspect-ratio: ${x.height} / ${x.width}` : `aspect-ratio: ${x.width} / ${x.height}`, src: `api/trmnl/devices/${x.id}/preview.png?at=${at}&v=${Date.now()}` })),
+          h('div', { class: 'grid' }, fld('Name', title), fld('Hangs', hangs), fld('Looks again every', every), bits ? fld('Shades', bits) : null, fld('Two presses of its button', button)),
           check('Quiet hours', x.quiet, (v) => device(x, { quiet: v ? q : null }), 'It sleeps through them: no flashing at night, and the battery lasts longer. A press of its button still wakes it.'),
           x.quiet ? h('div', { class: 'grid trmnl-quiet' }, fld('From', from), fld('Until', to), fld('Meanwhile it shows', show)) : null,
           h('details', { class: 'trmnl-more', open: open[`m-${x.id}`] ? true : null, ontoggle: (e) => { open[`m-${x.id}`] = e.target.open; } }, h('summary', null, 'The device itself'),

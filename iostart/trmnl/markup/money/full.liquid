@@ -3,18 +3,18 @@
   {%- if missing %}<div class="flex flex--col flex--center w--full"><span class="description">{{ missing }}</span></div>{% endif %}
   {%- unless missing %}
   <div class="grid grid--cols-12 w--full">
-    <div class="col--span-7 flex flex--col flex--left flex--top gap--small {% if few %}lg:gap--medium{% else %}lg:gap--base{% endif %}">
+    <div class="col--span-7 portrait:col--span-12 flex flex--col flex--left flex--top gap--small {% if few %}lg:gap--medium{% else %}lg:gap--base{% endif %}">
       <span class="label label--underline io-blue lg:label--xlarge">Bills this week</span>
       {%- for b in bills %}
       <div class="flex flex--row flex--between w--full">
-        <span class="title title--small {% if few %}lg:title--large{% else %}lg:text--xlarge{% endif %} lg:text--bold" data-clamp="1">{{ b.day }} &middot; {{ b.name }}</span>
-        <span class="title title--small {% if few %}lg:title--large{% else %}lg:text--xlarge{% endif %} lg:text--bold">{{ b.amount }}</span>
+        <span class="title title--small {% if few %}lg:title--large lg:portrait:title--base{% else %}lg:text--xlarge{% endif %} lg:text--bold" data-clamp="1">{{ b.day }} &middot; {{ b.name }}</span>
+        <span class="title title--small {% if few %}lg:title--large lg:portrait:title--base{% else %}lg:text--xlarge{% endif %} lg:text--bold">{{ b.amount }}</span>
       </div>
       {%- endfor %}
       {%- if bills.size == 0 %}<span class="description lg:description--xlarge">No bills due this week</span>{% endif %}
       {%- if more > 0 %}<span class="label label--small label--gray lg:label--large">and {{ more }} more</span>{% endif %}
     </div>
-    <div class="col--span-5 flex flex--col flex--left flex--top gap lg:gap--xlarge">
+    <div class="col--span-5 portrait:col--span-12 flex flex--col flex--left flex--top gap lg:gap--xlarge lg:portrait:gap--large">
       {%- if total != "" %}
       <div class="item">
         <div class="meta"></div>
@@ -27,7 +27,7 @@
       {%- if days.size > 0 %}
       <div class="flex flex--col flex--left gap--small lg:gap--base">
         <span class="label label--underline io-blue lg:label--xlarge">Day by day</span>
-        <img class="image image--fill w--full h--24 lg:h--56 {{ grays_only }}" src="{{ days_img }}"><img class="image image--fill w--full h--24 lg:h--56 {{ inks_only }}" src="{{ days_ink }}">
+        <img class="image image--fill w--full h--24 lg:h--56 lg:portrait:h--28 {{ grays_only }}" src="{{ days_img }}"><img class="image image--fill w--full h--24 lg:h--56 lg:portrait:h--28 {{ inks_only }}" src="{{ days_ink }}">
         <div class="flex flex--row flex--left gap--none">
           {%- for d in days %}
           <div class="flex flex--col flex--center gap--none w--11 lg:w--14">

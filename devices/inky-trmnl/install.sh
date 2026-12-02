@@ -110,7 +110,7 @@ else
 # the TRMNL server: the start page's address, as Settings › TRMNL gives it (or any server of TRMNL's protocol)
 server = "$SERVER"
 
-# 180 when the frame hangs the other way up
+# 180 when the frame hangs upside down as it lies; hung upright (portrait): Settings › TRMNL › the device › Hangs
 rotate = 0
 
 # what the device calls itself; by default the TRMNL device with the same panel (13.3": reterminal_e1004)

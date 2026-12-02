@@ -200,6 +200,38 @@ def test_a_screen_in_color(client, apps_answer):
     assert r.status_code == 400 and "color" in r.text
 
 
+def test_a_device_hung_upright(client, apps_answer):
+    """A device hung on its side: its screens drawn standing (the markup's portrait layout), sent as the panel lies,
+    turned against the way the device was turned; the preview shows it standing."""
+    out = client.__class__(client.app)
+    e = device(Model="reterminal_e1004", Width="1200", Height="1600")
+    s = out.get("/api/setup", headers=e).json()
+    d = client.post("/api/trmnl/devices", json={"code": s["friendly_id"]}).json()
+    assert d["turn"] == ""
+    client.put(f"/api/trmnl/devices/{d['id']}", json={"playlist": [{"layout": "full", "screens": ["health"]}]})
+    lying = out.get("/api/display", headers={**e, "Access-Token": s["api_key"]}).json()
+    assert client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": "right"}).json()["turn"] == "right"
+    upright = picture(client, f"/api/trmnl/devices/{d['id']}/preview.png")
+    assert upright.size == (1200, 1600) and upright.mode == "P"
+    a = out.get("/api/display", headers={**e, "Access-Token": s["api_key"]}).json()
+    assert a["filename"] != lying["filename"]  # a new picture: the device draws it
+    sent = picture(out, a["image_url"])
+    assert sent.size == (1600, 1200) and sent.mode == "P"
+    assert trmnldraw.same(sent.transpose(Image.Transpose.ROTATE_270), upright) < 0.01  # top to the right (its time may be a minute on)
+    client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": "left"})
+    sent = picture(out, out.get("/api/display", headers={**e, "Access-Token": s["api_key"]}).json()["image_url"])
+    assert trmnldraw.same(sent.transpose(Image.Transpose.ROTATE_90), upright) < 0.01
+    assert client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": "down"}).status_code == 400
+    assert client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": ""}).json()["turn"] == ""
+    assert picture(client, f"/api/trmnl/devices/{d['id']}/preview.png").size == (1600, 1200)
+    small = device(mac="AA:BB:CC:00:11:44")  # a black-and-white TRMNL upright: its grays survive the turn
+    s = out.get("/api/setup", headers=small).json()
+    d = client.post("/api/trmnl/devices", json={"code": s["friendly_id"]}).json()
+    client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": "right", "bits": 2})
+    sent = picture(out, out.get("/api/display", headers={**small, "Access-Token": s["api_key"]}).json()["image_url"])
+    assert sent.size == (800, 480) and grays(sent) <= 4
+
+
 def test_only_its_owner(client, paired):
     from iosuite_shared import testing
     out, key, dev = paired

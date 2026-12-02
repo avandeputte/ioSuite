@@ -10,6 +10,11 @@ It calls itself a **Seeed reTerminal E1004**, the TRMNL device with the same 13.
 screens in colour at 1600 × 1200 with nothing to set up there. (An Inky Impression 7.3" Spectra 6 calls itself a
 reTerminal E1002.) Settings › TRMNL lists it as a reTerminal E1004; rename it there.
 
+**Hung upright** (portrait): choose it under Settings › TRMNL › the device › Hangs, "Upright, its top to the right"
+or "to the left", whichever side the Inky's top edge went to. The server then lays the screens out standing
+(1200 × 1600) and sends them turned to fit the panel, so nothing changes on the Pi. If the picture comes out upside
+down, pick the other side there.
+
 ## Install
 
 On the Pi (Raspberry Pi OS Bookworm or later, any Pi with the 40-pin header, the Inky on it), as a user that can sudo:
@@ -39,7 +44,7 @@ The same command again updates it. Remove it with `... | bash -s -- --uninstall`
 | Setting | |
 | --- | --- |
 | `server` | the start page's address |
-| `rotate` | `180` when the frame hangs the other way up |
+| `rotate` | `180` when the frame hangs upside down as it lies (hung upright: Settings › TRMNL › Hangs instead) |
 | `model` | what it calls itself (`reterminal_e1004` by default for the 13.3") |
 | `id` | the MAC address it is known by (by default Wi-Fi's, else the wired port's) |
 | `use_buttons` | `false` leaves the buttons alone (another program uses them) |
