@@ -20,7 +20,7 @@ from iopix import access, config, events, jobs as bgjobs, users
 from iopix.digikam import dkdb, library
 from iopix.faces import facevecs
 from iopix.photos import edits, scanner
-from iopix.data import index, state as appstate, appdb
+from iopix.data import index, state as appstate, appdb, surfaced
 from iopix.geo import geocode, maps
 from iopix.ai.semantic import ready as semantic_ready, ENGINES, semantic
 from iosuite_shared.http import json_body
@@ -51,6 +51,7 @@ def _settings_public() -> dict:
         "map_provider": config.live("MAP_PROVIDER", "osm"),
         "google_maps_key_set": bool(maps.key()),
         "templates": json.loads(config.live("EDIT_TEMPLATES", "[]")),
+        "not_surfaced": surfaced.rules(),
     }
 
 
@@ -124,6 +125,13 @@ def _templates(value, _body):
     tpls = [{"name": str(t.get("name", ""))[:80], "fields": {k: str(v or "")[:1000] for k, v in (t.get("fields") or {}).items() if k in edits.TEMPLATE_FIELDS}}
             for t in value if isinstance(t, dict) and t.get("name")]
     _save("EDIT_TEMPLATES", json.dumps(tpls))
+
+
+def _not_surfaced(value, _body):
+    """{tags, people, ranges}: the photos On this day, Rediscover and the walls leave out (surfaced.py)."""
+    if not isinstance(value, dict):
+        raise HTTPException(400, "not_surfaced: {tags, people, ranges}")
+    _save(surfaced.SETTING, json.dumps(surfaced.clean(value)))
 
 
 def _database(value, _body):
@@ -205,6 +213,7 @@ SETTINGS = {
     "digikam_sync": _digikam_sync,
     "digikam_closed": _digikam_closed,
     "templates": _templates,
+    "not_surfaced": _not_surfaced,
     "database": _database,
     "album_roots": _album_roots,
     "map_provider": _map_provider,

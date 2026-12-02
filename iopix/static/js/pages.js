@@ -122,7 +122,7 @@ export async function showExplore() {
     detected.hidden = false;
   }).catch(() => {});
   try {
-    const d = await api(`api/photos?md=${md}`);
+    const d = await api(`api/photos?md=${md}&surface=1`);  // without the photos kept out of memories (Settings › Display); See all has them
     if (S.route.view !== 'explore' || !d.count) return;
     for (let i = 0; i < Math.min(d.count, 8); i++) {  // one row or so; "See all" has the rest
       strip.append(h('div', { class: 'tile', style: `--ar:${Math.max(0.5, Math.min(2.2, d.w[i] / (d.h[i] || 1))).toFixed(3)}`, title: dfDay.format(date(d.ts[i])),

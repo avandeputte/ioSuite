@@ -1,10 +1,10 @@
 /** Settings: one page in tabs, as in every ioSuite app (the suite's own tabs are users.js), and the
  *  Tools page. */
 import { PREF, UNITS, act, api, dfDayLocal, errorBox, fill, fmtBytes, fmtWhen, h, icon, loadingBox, main, nf, plural, post, regionUsesMiles, store } from './core.js';
-import { S, THEMES, applyBadgePref, applyTheme, avatarOf, hashFor, infoPrefsEditor, photosWith, pollSoon, themeChoice, toast, toastError } from './state.js';
+import { S, THEMES, applyBadgePref, applyTheme, avatarOf, faceUrl, hashFor, infoPrefsEditor, photosWith, pollSoon, themeChoice, toast, toastError } from './state.js';
 import { confirmDialog } from './actions.js';
 import { appSettings } from '../../api/auth/frame.js';
-import { dbDialog, templatesSection } from './editing.js';
+import { dbDialog, tagPicker, templatesSection } from './editing.js';
 import { pageTitle } from './pages.js';
 import { renderUserMenu, setupDialog, suiteSection } from './users.js';
 import { personPicker } from './faces.js';
@@ -315,6 +315,43 @@ function displayTab(c) {
       return row('Map provider', `Google needs a key with the Map Tiles and Geocoding APIs, restricted to ${S.APP_NAME}'s address. The optional server key is for geocoding and Vision.`,
         h('span', { class: 'toolbar tight' }, sel, keyIn, srvIn));
     })() : null,
+    S.IS_ADMIN ? memoriesSection(c) : null,
+  ];
+}
+
+/** Settings › Display › Memories and walls (admins): the tags, people and date ranges whose photos On this day,
+ *  Rediscover, the start page, the wall displays and the TRMNL screens leave out, for the whole family
+ *  (iopix/data/surfaced.py). Each change is saved at once. */
+function memoriesSection(c) {
+  const { m, row, save } = c;
+  const r = { tags: [], people: [], ranges: [], ...(m.notSurfaced || {}) };
+  const put = (patch) => save({ not_surfaced: { ...r, ...patch } }, true);
+  const x = (title, onclick) => h('button', { type: 'button', class: 'tx', title, onclick }, icon('close'));
+  const chips = (ids, key, face) => h('div', { class: 'ichips' }, ids.map((id) => {
+    const t = S.tagById.get(id);
+    return h('span', { class: 'ichip', title: t ? t.full.replaceAll('/', ' › ') : `A tag no longer in the library (${id})` },
+      face && t ? h('img', { src: faceUrl(id), alt: '', loading: 'lazy' }) : null, t ? t.name : `#${id}`,
+      x('Show these again', () => put({ [key]: ids.filter((v) => v !== id) })));
+  }));
+  const dateIn = () => h('input', { class: 'einput', type: 'date', style: 'width:auto', onkeydown: (e) => e.stopPropagation() });  // the page's shortcuts stay out of the field
+  const from = dateIn(), to = dateIn();
+  const addRange = () => {
+    const a = from.value, b = to.value || from.value;
+    if (!a) { toast('Pick the first day.'); return; }
+    put({ ranges: [...r.ranges, a <= b ? [a, b] : [b, a]] });
+  };
+  const day = (d) => dfDayLocal.format(new Date(`${d}T12:00:00`));
+  return [
+    h('h2', null, 'Memories and walls'),
+    h('div', { class: 'muted intro' }, 'Photos left out of On this day, Rediscover, the start page, the wall displays and the TRMNL screens, for everyone. They stay in the library, in albums and in search. An album picked for a wall still shows all its photos.'),
+    row('Tags', 'Photos with any of these tags, or a tag under them.',
+      h('div', null, chips(r.tags, 'tags'), h('div', { class: 'mt8' }, tagPicker((t) => { if (!r.tags.includes(t.id)) put({ tags: [...r.tags, t.id] }); }, 'Leave out a tag…', { recent: false })))),
+    row('People', 'Photos with any of these people in them.',
+      h('div', null, chips(r.people, 'people', true), h('button', { type: 'button', class: 'pillbtn mt8', onclick: () => personPicker((t) => { if (!r.people.includes(t.id)) put({ people: [...r.people, t.id] }); }) }, icon('person'), 'Leave out a person'))),
+    row('Dates', 'Photos taken on these days, the first and last day included.',
+      h('div', null, h('div', { class: 'ichips' }, r.ranges.map(([a, b], i) => h('span', { class: 'ichip' }, a === b ? day(a) : `${day(a)} – ${day(b)}`,
+        x('Show these again', () => put({ ranges: r.ranges.filter((_, k) => k !== i) }))))),
+        h('div', { class: 'toolbar tight mt8' }, from, h('span', { class: 'muted' }, 'to'), to, h('button', { type: 'button', class: 'pillbtn', onclick: addRange }, 'Leave out')))),
   ];
 }
 

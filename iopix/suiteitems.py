@@ -150,7 +150,8 @@ def tile(local, tz, n, kind):
     wall display prefers landscape ones). kind asks for one of the two (onthisday still falls back to rediscover).
     For the wall display, kind "favorites" (the viewer's) or "album:<id>" (one of the app's albums the viewer may
     see) picks n of those at random ({kind, items}; none: the library's, as rediscover), and "albums" lists the albums
-    to choose from: {kind: albums, albums: [{id, name, n}]}."""
+    to choose from: {kind: albums, albums: [{id, name, n}]}. On this day, rediscover and favorites leave out the photos
+    kept out of memories and walls (iopix/data/surfaced.py); an album chosen for the wall shows all its photos."""
     n = n or 4
     if kind == "albums":
         state = local.get("/api/state")
@@ -165,7 +166,7 @@ def tile(local, tz, n, kind):
     today = dt.datetime.now(_zone(tz)).date()
     by_year: dict[int, list] = {}
     if kind != "rediscover":
-        got = local.get("/api/photos", {"md": today.strftime("%m-%d"), "type": "photo"})
+        got = local.get("/api/photos", {"md": today.strftime("%m-%d"), "type": "photo", "surface": "1"})
         for pid, ts in zip(got.get("id") or [], got.get("ts") or []):
             if ts is None:
                 continue
