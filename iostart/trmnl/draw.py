@@ -1373,9 +1373,13 @@ def inked(img: Image.Image) -> Image.Image:
 SEEN = [(255, 255, 255), (20, 20, 20), (165, 30, 30), (40, 120, 60), (35, 70, 160), (225, 205, 40)]
 
 SEEN_SEEED = [(255, 255, 255), (0, 0, 0), (229, 57, 53), (29, 185, 84), (0, 76, 255), (255, 216, 0)]  # the inks as Seeed's own example takes them
-LOOKS = ("deep", "bright", "smooth")  # how a photo is matched to the inks, a device's choice (no one is best for every photo):
+# the inks as measured on a 7.3" panel of six (docs.paperlesspaper.de/panels/dke-7-inch: a camera and a reference card, one
+# panel, not the E1002's make): white is a light gray, black a dark blue-gray, and the colours far duller than their names
+SEEN_MEASURED = [(168, 156, 160), (49, 55, 64), (118, 37, 36), (71, 106, 86), (0, 80, 138), (181, 173, 46)]
+LOOKS = ("deep", "bright", "smooth", "measured")  # how a photo is matched to the inks, a device's choice (no one is best for every photo):
 # deep takes the inks as dark and dull as a panel shows them; bright as Seeed's example does; smooth is deep with what a
-# pixel misses spread wider (Jarvis). photo_test shows the three side by side, numbered in this order
+# pixel misses spread wider (Jarvis); measured follows the method of the page SEEN_MEASURED is from (_measured).
+# photo_test shows them side by side, numbered in this order
 _JARVIS = ((1, 0, 7), (2, 0, 5), (-2, 1, 3), (-1, 1, 5), (0, 1, 7), (1, 1, 5), (2, 1, 3), (-2, 2, 1), (-1, 2, 3), (0, 2, 5), (1, 2, 3), (2, 2, 1))
 
 
@@ -1410,16 +1414,79 @@ def _jarvis(img: Image.Image, seen: list) -> bytes:
     return bytes(out)
 
 
+def _linear(v: int) -> float:
+    v /= 255
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+def _measured(img: Image.Image) -> bytes:
+    """The picture as indexes into PALETTE, by the method the page of SEEN_MEASURED describes: lightness on an S-curve
+    (t^g / (t^g + (1 - t)^g), g 1.25) and Lab chroma times 1.3, since the panel's range is short; then in linear light,
+    with the measured inks set between the paper's own black (0) and white (1) so that a photo's white is the paper's,
+    each pixel to the nearest ink and what it misses to its neighbours (Floyd–Steinberg, a line to the right, the next
+    to the left). The page's own program was not to be had; what it leaves open (the distance, how far an error may
+    run) is the plain choice here."""
+    try:
+        from PIL import ImageCms
+        srgb, lab = ImageCms.createProfile("sRGB"), ImageCms.createProfile("LAB")
+        L, a, b = ImageCms.applyTransform(img, ImageCms.buildTransform(srgb, lab, "RGB", "LAB")).split()
+        curve = [round(255 * (t ** 1.25 / (t ** 1.25 + (1 - t) ** 1.25))) for t in (v / 255 for v in range(256))]
+        chroma = [min(255, max(0, round(128 + (v - 128) * 1.3))) for v in range(256)]
+        img = ImageCms.applyTransform(Image.merge("LAB", (L.point(curve), a.point(chroma), b.point(chroma))),
+                                      ImageCms.buildTransform(lab, srgb, "LAB", "RGB"))
+    except Exception:  # noqa: BLE001  a Pillow without littleCMS: nearly the same by its own means
+        from PIL import ImageEnhance
+        img = ImageEnhance.Color(ImageEnhance.Contrast(img).enhance(1.15)).enhance(1.3)
+    lin = [_linear(v) for v in range(256)]
+    lo, hi = [lin[c] for c in SEEN_MEASURED[1]], [lin[c] for c in SEEN_MEASURED[0]]
+    inks = [tuple((lin[c] - lo[i]) / (hi[i] - lo[i]) for i, c in enumerate(rgb)) for rgb in SEEN_MEASURED]
+    w, h = img.size
+    src = img.tobytes()
+    cur, nxt = [0.0] * (3 * (w + 2)), [0.0] * (3 * (w + 2))
+    out = bytearray(w * h)
+    for y in range(h):
+        step = 1 if y % 2 == 0 else -1
+        for x in (range(w) if step == 1 else range(w - 1, -1, -1)):
+            at, i = (y * w + x) * 3, 3 * (x + 1)
+            r = min(max(lin[src[at]] + cur[i], -0.5), 1.5)
+            g = min(max(lin[src[at + 1]] + cur[i + 1], -0.5), 1.5)
+            b = min(max(lin[src[at + 2]] + cur[i + 2], -0.5), 1.5)
+            best, k = 1e9, 0
+            for j, (pr, pg, pb) in enumerate(inks):
+                dist = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2
+                if dist < best:
+                    best, k = dist, j
+            out[y * w + x] = k
+            pr, pg, pb = inks[k]
+            er, eg, eb = (r - pr) / 16, (g - pg) / 16, (b - pb) / 16
+            j = i + 3 * step
+            cur[j] += er * 7
+            cur[j + 1] += eg * 7
+            cur[j + 2] += eb * 7
+            nxt[j] += er
+            nxt[j + 1] += eg
+            nxt[j + 2] += eb
+            nxt[i] += er * 5
+            nxt[i + 1] += eg * 5
+            nxt[i + 2] += eb * 5
+            j = i - 3 * step
+            nxt[j] += er * 3
+            nxt[j + 1] += eg * 3
+            nxt[j + 2] += eb * 3
+        cur, nxt = nxt, [0.0] * (3 * (w + 2))
+    return bytes(out)
+
+
 def photo_test(img: Image.Image, width: int, height: int) -> Image.Image:
-    """One photo three ways side by side on a panel of inks, numbered 1 to 3 (LOOKS), for its owner to say which the
+    """One photo each way side by side on a panel of inks, numbered from 1 (LOOKS), for its owner to say which the
     real panel shows best: the same cut of the photo in each."""
     out = Image.new("P", (width, height), 0)
     out.putpalette([c for rgb in PALETTE for c in rgb])
-    part = width // 3
+    part = width // len(LOOKS)
     draw = ImageDraw.Draw(out)
     f = _font("Inter", max(18, height // 16))
     for n, look in enumerate(LOOKS):
-        out.paste(photo(img, part - (4 if n < 2 else 0), height, 1, True, look), (n * part, 0))
+        out.paste(photo(img, part - (4 if n < len(LOOKS) - 1 else 0), height, 1, True, look), (n * part, 0))
         draw.rectangle((n * part + 8, 8, n * part + 8 + f.size * 1.4, 8 + f.size * 1.4), fill=1)
         draw.text((n * part + 8 + f.size * 0.7, 8 + f.size * 0.7), str(n + 1), font=f, fill=0, anchor="mm")
     return out
@@ -1432,6 +1499,10 @@ def photo(img: Image.Image, width: int, height: int, bits: int = 1, inks: bool =
     (as quantize() gives), which png() writes. `look` (inks alone) is one of LOOKS."""
     from PIL import ImageEnhance, ImageOps
     img = ImageOps.fit(ImageOps.exif_transpose(img).convert("RGB"), (width, height), Image.LANCZOS, centering=(0.5, 0.42))
+    if inks and look == "measured":
+        out = Image.frombytes("P", img.size, _measured(img))
+        out.putpalette([c for rgb in PALETTE for c in rgb])
+        return out
     img = ImageEnhance.Contrast(img).enhance(1.15)
     if inks:
         img = ImageEnhance.Color(img).enhance(1.25)

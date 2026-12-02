@@ -503,8 +503,8 @@ def test_photos_in_turn(client, paired, monkeypatch):
     assert picture(client, f"/api/trmnl/devices/{dev}/preview.png").size == (800, 480)  # a notice: none to show
 
 
-def test_a_photo_three_ways(client, apps_answer, monkeypatch):
-    """How a photo is matched to a colour panel's inks is the device's choice: one of three looks, or all three side by side."""
+def test_a_photo_each_way(client, apps_answer, monkeypatch):
+    """How a photo is matched to a colour panel's inks is the device's choice: one of the looks, or all of them side by side."""
     from iostart import widgets
     out = client.__class__(client.app)
     e = device(Model="reterminal_e1002")
@@ -519,11 +519,12 @@ def test_a_photo_three_ways(client, apps_answer, monkeypatch):
     img = picture(client, f"/api/trmnl/devices/{d['id']}/preview.png")
     assert img.size == (800, 480) and img.mode == "P"
     rgb = img.convert("RGB")
-    thirds = [rgb.crop((n * 266 + 40, 60, n * 266 + 260, 480)).tobytes() for n in range(3)]
-    assert len(set(thirds)) == 3  # three looks of the same cut
+    looks = len(trmnldraw.LOOKS)
+    parts = [rgb.crop((n * (800 // looks) + 40, 60, (n + 1) * (800 // looks) - 6, 480)).tobytes() for n in range(looks)]
+    assert looks == 4 and len(set(parts)) == looks  # each look of the same cut
     seen = {img.tobytes()}
-    for look in ("bright", "deep", "smooth"):  # each of them alone, the device's choice
+    for look in trmnldraw.LOOKS:  # each of them alone, the device's choice
         assert client.put(f"/api/trmnl/devices/{d['id']}", json={"photoLook": look}).json()["photoLook"] == look
         seen.add(picture(client, f"/api/trmnl/devices/{d['id']}/preview.png").tobytes())
-    assert len(seen) == 4
+    assert len(seen) == 1 + looks
     assert client.put(f"/api/trmnl/devices/{d['id']}", json={"photoLook": "sepia"}).status_code == 400

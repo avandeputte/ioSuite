@@ -109,7 +109,7 @@ _lock = threading.Lock()
 _images = {}  # device id -> (key, PNG bytes): the picture its last answer named
 PHOTOS = "photos"   # the playlist's photo of ioPix's (a screen of this server alone: it fills the display)
 PHOTO_TURN = 120    # seconds a photo stays the one its entry shows (a picture asked for again, a preview)
-PHOTO_COMPARE = "compare"  # a photoLook: the three looks side by side (draw.photo_test)
+PHOTO_COMPARE = "compare"  # a photoLook: the looks side by side (draw.photo_test)
 PHOTO_SEEN = 30     # photos shown lately, not picked again while others are there
 
 
@@ -621,7 +621,7 @@ def _photo(d: dict, who, tz: str = ""):
         body, _ = widgets.image(who, "iopix", "photo", pid, "preview")
         from PIL import Image
         look = photo_look(d)
-        test = bits == COLOR and look == PHOTO_COMPARE  # the same photo three ways, to compare on the panel
+        test = bits == COLOR and look == PHOTO_COMPARE  # the same photo each way, to compare on the panel
         src = Image.open(io.BytesIO(body))
         img = trmnldraw.photo_test(src, w, h) if test else trmnldraw.photo(src, w, h, 1 if bits == COLOR else bits, bits == COLOR, look)
     except widgets.Unavailable as e:
@@ -739,7 +739,7 @@ def _mine(user, dev_id: int) -> dict:
 
 def configure(user, dev_id: int, b: dict) -> dict:
     """Body: {name?, refresh? (seconds, one of REFRESH), bits? (1|2|4, or "color" on a colour panel), playlist? [{layout, screens}],
-    photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, or "" as the person's wall display), photoLook? (a colour panel: how photos are matched to its inks, one of draw.LOOKS, or "compare": the three side by side), pair? (true:
+    photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, or "" as the person's wall display), photoLook? (a colour panel: how photos are matched to its inks, one of draw.LOOKS, or "compare": all of them side by side), pair? (true:
     open Pair again for ten minutes), quiet? ({from, to, show} as "HH:MM" of the person's day, or null: none),
     button? (one of BUTTON: what a double press does), hold? (the screen it shows stays), clean? (a full redraw every
     time), verbose? (the device's detailed log), reset? (true: at its next look the device forgets its Wi-Fi and its
