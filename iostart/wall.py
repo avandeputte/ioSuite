@@ -309,8 +309,8 @@ PHOTO_KIND = re.compile(r"[a-z]{2,20}(:[A-Za-z0-9_-]{1,40})?")
 
 
 def photo_kind(lay: dict) -> str:
-    """Which photos: the person's wall choice (wallPhotos: rediscover, onthisday, favorites, album:<id>), else the photo
-    strip's (layout, else the home page's default); "off" still shows photos on the wall (rediscover)."""
+    """Which photos: the person's wall choice (wallPhotos: rediscover, onthisday, favorites, album:<id>,
+    smart:<id>), else the photo strip's (layout, else the home page's default); "off" still shows photos on the wall (rediscover)."""
     k = lay.get("wallPhotos") or lay.get("strip") or apps.photo_strip()
     k = str(k or "rediscover")
     if k == "off" or not PHOTO_KIND.fullmatch(k):

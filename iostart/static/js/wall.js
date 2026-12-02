@@ -94,7 +94,7 @@ function renderWallSensors(el, d) {
 function wallSlideshow(el, caption, kind, every) {
   let queue = [], busy = false, empty = 0;
   const fill = async () => {
-    const d = await widget('iopix', { kind: !kind || kind === 'off' ? 'rediscover' : kind, n: 24 });  // favorites, album:<id> too
+    const d = await widget('iopix', { kind: !kind || kind === 'off' ? 'rediscover' : kind, n: 24 });  // favorites, album:<id>, smart:<id> too
     let items = (d && d.items) || [];
     const wide = innerWidth >= innerHeight;
     items = items.slice().sort((a, b) => (a.w && a.h ? ((a.w >= a.h) === wide ? 0 : 1) : 0.5) - (b.w && b.h ? ((b.w >= b.h) === wide ? 0 : 1) : 0.5));

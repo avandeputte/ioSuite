@@ -76,13 +76,21 @@ def photos_cached(version: str, key: str) -> bytes:
 
 
 @router.get("/api/random", dependencies=[access.public])
-def api_random(n: int = 12, fav: str = "", ualbum: int = 0):
+def api_random(n: int = 12, fav: str = "", ualbum: int = 0, search: int = 0):
     """Explore › Rediscover: photos picked at random from the whole library (stills): {id, w, h, ts} and the badges
     {video, geo, faces} as /api/photos gives them (by position). fav=1: from the asker's favorites only; ualbum: from
-    one of the app's albums (one the asker may see), as for the start page's wall display. Without the photos kept out
-    of memories and walls (surfaced.py), except from an album: one chosen for a wall shows all its photos."""
-    where, params, _rank = resolve([("type", "photo"), *([("fav", "1")] if fav == "1" else []),
-                                    *([("ualbum", str(ualbum))] if ualbum > 0 else [("surface", "1")])])
+    one of the app's albums (one the asker may see), search: from a smart album (its saved filter, stills only), as for
+    the start page's wall display and TRMNL screens. Without the photos kept out of memories and walls (surfaced.py),
+    except from an album or smart album: one chosen for a wall shows all its photos."""
+    chosen: list = []
+    if ualbum > 0:
+        chosen = [("ualbum", str(ualbum))]
+    elif search > 0:
+        query = appstate.search_query(search)
+        if query is None:
+            return {"id": [], "w": [], "h": [], "ts": [], "video": {}, "geo": [], "faces": [], "dp": {}}
+        chosen = [(k, v) for k, v in parse_qsl(query, keep_blank_values=True) if k not in ("type", "surface", "sort")]
+    where, params, _rank = resolve([("type", "photo"), *([("fav", "1")] if fav == "1" else []), *(chosen or [("surface", "1")])])
     con = db()
     try:
         rows = con.execute(f"SELECT id, w, h, ts, video, duration, lat IS NOT NULL, {HAS_PEOPLE}, dprec FROM photos WHERE {where} ORDER BY random() LIMIT ?",

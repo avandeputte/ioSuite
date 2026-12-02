@@ -247,6 +247,16 @@ def create_search(name: str, query: str) -> int:
     return write(lambda c: c.execute("INSERT INTO pix_saved_searches (name, query, created_at) VALUES (?,?,?)", (name, query, int(time.time()))).lastrowid)
 
 
+def search_query(search_id: int) -> str | None:
+    """A smart album's filter query string, or None when there is no such smart album."""
+    con = connect()
+    try:
+        r = con.execute("SELECT query FROM pix_saved_searches WHERE id = ?", (search_id,)).fetchone()
+    finally:
+        con.close()
+    return r[0] if r else None
+
+
 def rename_search(search_id: int, name: str):
     """Set a saved search's name."""
     write(lambda c: c.execute("UPDATE pix_saved_searches SET name = ? WHERE id = ?", (name, search_id)))

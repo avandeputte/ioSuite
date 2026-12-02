@@ -527,6 +527,9 @@ def test_photos_in_turn(client, paired, monkeypatch):
     trmnlserver.db.ex("UPDATE prt_trmnl_devices SET state = JSON_SET(state, '$.photo.at', 0) WHERE id = %s", (dev,))
     picture(out, out.get("/api/display", headers=device(key=key)).json()["image_url"])
     assert drawn[-1] in ("7", "8") and drawn[-1] != first  # the next turn: the other one of the panel's shape
+    assert client.put(f"/api/trmnl/devices/{dev}", json={"photos": "smart:3"}).json()["photos"] == "smart:3"  # an ioPix smart album
+    picture(client, f"/api/trmnl/devices/{dev}/preview.png")
+    assert asked[-1] == "smart:3"
     assert client.put(f"/api/trmnl/devices/{dev}", json={"photos": ""}).json()["photos"] == ""
     picture(client, f"/api/trmnl/devices/{dev}/preview.png")
     assert asked[-1] == "rediscover"  # as the wall display

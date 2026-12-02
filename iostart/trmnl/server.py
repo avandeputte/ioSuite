@@ -776,7 +776,7 @@ def _mine(user, dev_id: int) -> dict:
 
 def configure(user, dev_id: int, b: dict) -> dict:
     """Body: {name?, refresh? (seconds, one of REFRESH), bits? (1|2|4, or "color" on a colour panel), playlist? [{layout, screens}],
-    turn? ("right" or "left": it hangs upright, its top to that side; "": as it lies), photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, or "" as the person's wall display), photoLook? (a colour panel: how photos are matched to its inks, one of draw.LOOKS, or "compare": all of them side by side), pair? (true:
+    turn? ("right" or "left": it hangs upright, its top to that side; "": as it lies), photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, smart:<id> (an ioPix smart album), or "" as the person's wall display), photoLook? (a colour panel: how photos are matched to its inks, one of draw.LOOKS, or "compare": all of them side by side), pair? (true:
     open Pair again for ten minutes), quiet? ({from, to, show} as "HH:MM" of the person's day, or null: none),
     button? (one of BUTTON: what a double press does), hold? (the screen it shows stays), clean? (a full redraw every
     time), verbose? (the device's detailed log), reset? (true: at its next look the device forgets its Wi-Fi and its
@@ -816,7 +816,7 @@ def configure(user, dev_id: int, b: dict) -> dict:
     if "photos" in b:
         v = str(b["photos"] or "")
         if v and (v == "off" or not wall.PHOTO_KIND.fullmatch(v)):
-            raise Invalid("Photos: rediscover, onthisday, favorites, album:<id>, or nothing (as your wall display)")
+            raise Invalid("Photos: rediscover, onthisday, favorites, album:<id>, smart:<id>, or nothing (as your wall display)")
         if v:
             d["settings"]["photos"] = v
         else:

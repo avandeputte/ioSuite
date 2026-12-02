@@ -131,18 +131,20 @@ export async function setTrmnl(el) {
         const photos = x.playlist.some((o) => o.screens.includes('photos')) ? h('select', { class: 't', onchange: () => device(x, { photos: photos.value }) },
           h('option', { value: '' }, 'As your wall display'),
           [['rediscover', 'Rediscover'], ['onthisday', 'On this day'], ['favorites', 'My favorites']].map(([v, t]) => h('option', { value: v, selected: v === x.photos ? true : null }, t)),
-          x.photos.startsWith('album:') ? h('option', { value: x.photos, selected: true }, 'An album') : null) : null;
+          /^(album|smart):/.test(x.photos) ? h('option', { value: x.photos, selected: true, 'data-pick': true }, 'An album') : null) : null;
         const LOOK = { bright: 'Bright', deep: 'Deep', smooth: 'Deep and smooth', measured: 'Calibrated', compare: 'All four side by side (1 deep, 2 bright, 3 smooth, 4 calibrated)' };
         const look = photos && x.bits === 'color' ? h('select', { class: 't', onchange: () => device(x, { photoLook: look.value }) },
           ['bright', 'deep', 'smooth', 'measured', 'compare'].filter((v) => x.photoLooks.includes(v)).map((v) => h('option', { value: v, selected: v === x.photoLook ? true : null }, LOOK[v]))) : null;
         if (photos) {
           widget('iopix', { kind: 'albums' }).then((r) => {
-            const albums = (r && r.albums) || [];
-            if (!albums.length) return;
-            photos.querySelector('option[value^="album:"]')?.remove();
-            const g = h('optgroup', { label: 'Albums' }, albums.map((a) => h('option', { value: `album:${a.id}`, selected: `album:${a.id}` === x.photos ? true : null }, `${a.name} (${a.n})`)));
-            if (x.photos.startsWith('album:') && !albums.some((a) => `album:${a.id}` === x.photos)) g.append(h('option', { value: x.photos, selected: true }, 'An album no longer there'));
-            photos.append(g);
+            const albums = (r && r.albums) || [], smart = (r && r.smart) || [];
+            if (!albums.length && !smart.length) return;
+            photos.querySelector('option[data-pick]')?.remove();
+            const opt = (v, t) => h('option', { value: v, selected: v === x.photos ? true : null }, t);
+            const ga = albums.length ? h('optgroup', { label: 'Albums' }, albums.map((a) => opt(`album:${a.id}`, `${a.name} (${a.n})`))) : null;
+            const gs = smart.length ? h('optgroup', { label: 'Smart albums' }, smart.map((s) => opt(`smart:${s.id}`, s.name))) : null;
+            const gone = /^(album|smart):/.test(x.photos) && ![...albums.map((a) => `album:${a.id}`), ...smart.map((s) => `smart:${s.id}`)].includes(x.photos);
+            photos.append(...[ga, gs, gone ? h('option', { value: x.photos, selected: true }, 'An album no longer there') : null].filter(Boolean));
           }).catch(() => {});
         }
         // quiet hours: the device sleeps through them (TRMNL's sleep mode)
