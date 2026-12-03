@@ -207,3 +207,55 @@ def test_emptying_the_trash_drops_only_rows_that_are_in_the_trash():
     con.executemany("INSERT INTO Images VALUES (?, ?)", [(1, organize.VISIBLE), (2, organize.TRASHED), (3, organize.TRASHED), (4, 2)])
     assert organize._in_trash(con, [1, 2, 3, 4, 99, 2]) == [2, 3]
     assert organize._in_trash(con, []) == []
+
+
+def test_trash_takes_a_photo_whose_file_is_gone_out_of_the_library(client, lib, tmp_path):
+    """A row whose file is no longer on disk has nothing to move: it leaves the library as the file scanner would
+    have it leave (status Trashed, no album), reported in gone rather than as a failure."""
+    import shutil
+    pid = lib["ids"][41]
+    path = _path(pid)
+    album, name, _status = _row(lib["db"], pid)
+    away = tmp_path / "away"
+    shutil.move(path, away)
+    try:
+        r = client.post("/api/photos/trash", json={"ids": [pid]})
+        assert r.status_code == 200, r.text
+        assert r.json()["gone"] == [pid] and r.json()["failed"] == [] and r.json()["trashed"] == [], r.text
+        assert _row(lib["db"], pid) == (None, name, 3)
+        e = client.get(f"/api/history?photo={pid}&limit=1").json()["entries"][0]
+        assert e["action"] == "deleted" and "no longer on disk" in e["summary"]
+    finally:
+        shutil.move(away, path)
+        con = sqlite3.connect(lib["db"])
+        con.execute("UPDATE Images SET status = 1, album = ? WHERE id = ?", (album, pid)); con.commit(); con.close()
+        index.build()
+
+
+def test_trash_finds_a_file_whose_name_the_folder_spells_with_decomposed_accents(client, lib):
+    """digiKam's row says "café.jpg" (é as one character), the folder holds a Mac's "café.jpg" (e plus an accent):
+    on Linux those are two names; the file is found, moved to the trash, and comes back under its own spelling."""
+    import shutil, unicodedata
+    pid = lib["ids"][42]
+    path = Path(_path(pid))
+    album, name, _status = _row(lib["db"], pid)
+    nfc, nfd = unicodedata.normalize("NFC", "café-" + name), unicodedata.normalize("NFD", "café-" + name)
+    real = path.parent / nfd
+    shutil.move(path, real)
+    con = sqlite3.connect(lib["db"])
+    con.execute("UPDATE Images SET name = ? WHERE id = ?", (nfc, pid)); con.commit(); con.close()
+    try:
+        r = client.post("/api/photos/trash", json={"ids": [pid]})
+        assert r.status_code == 200 and r.json()["trashed"] == [pid] and r.json()["gone"] == [], r.text
+        assert not real.exists()
+        item = next(i for i in client.get("/api/trash").json()["items"] if i["id"] == pid)
+        assert item["path"] == str(real) and item["exists"]
+        r = client.post("/api/trash/restore", json={"infos": [item["info"]]})
+        assert r.json()["restored"] == [pid], r.text
+        assert real.exists() and _row(lib["db"], pid) == (album, nfd, 1), "the row now spells the name as the folder does"
+    finally:
+        if real.exists():
+            shutil.move(real, path)
+        con = sqlite3.connect(lib["db"])
+        con.execute("UPDATE Images SET name = ?, status = 1, album = ? WHERE id = ?", (name, album, pid)); con.commit(); con.close()
+        index.build()

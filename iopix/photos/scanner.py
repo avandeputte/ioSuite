@@ -571,7 +571,7 @@ _nfc = lambda s: unicodedata.normalize("NFC", s)  # noqa: E731  (APFS/HFS+ list 
 
 
 def _walk(root: Path):
-    """{relative folder ('/' or '/a/b'): (every file name there, NFC; the photo and video names)} under root (hidden
+    """{relative folder ('/' or '/a/b'): ({every file name there, NFC: as the folder spells it}; the photo and video names)} under root (hidden
     folders, NAS housekeeping folders and the trash left out; symlinked folders followed, as digiKam does). A folder
     that could not be listed is left out and named in `unreadable`: nothing in it may count as gone."""
     out, unreadable = {}, []
@@ -579,12 +579,12 @@ def _walk(root: Path):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in SKIP_DIRS)
         sub = os.path.relpath(dirpath, root)
         rel = "/" if sub in (".", "") else "/" + sub.replace(os.sep, "/")
-        files, names = [], set()
+        files, names = [], {}
         for n in filenames:
             if n.endswith((".viewer-tmp", "_exiftool_tmp")):  # left behind by a write that died: gone after an hour
                 _sweep_temp(os.path.join(dirpath, n))
                 continue
-            names.add(_nfc(n))  # a file of a kind the viewer does not read (.crw, .jxl, .flv…) is still there
+            names[_nfc(n)] = n  # a file of a kind the viewer does not read (.crw, .jxl, .flv…) is still there
             if n.startswith(".") or "." not in n or n.lower().endswith(".xmp"):
                 continue
             try:
@@ -622,12 +622,15 @@ def _snapshot():
 
 
 def _discover(roots: dict, known: dict):
-    """Walk every album root and compare it with the snapshot. Returns (new files, modified, vanished, incomplete):
-    new files as (root id, folder, name, path), modified as (id, path), vanished as (id, album, name, path), incomplete
-    as ids. A row with no stamp (modificationDate NULL) is one the viewer wrote: registered and never completed (no
+    """Walk every album root and compare it with the snapshot. Returns (new files, modified, vanished, incomplete,
+    respelled): new files as (root id, folder, name, path), modified as (id, path), vanished as (id, album, name, path),
+    incomplete as ids, respelled as (id, album, name in the row, name on disk).
+    A name is matched with its accents composed either way (NFC/NFD): a row whose file the folder spells the other
+    way gets the folder's spelling (respelled), so its path is the file's, and that file is not added a second time;
+    a row whose file another row already holds under the folder's spelling is a stale twin and counts as vanished. A row with no stamp (modificationDate NULL) is one the viewer wrote: registered and never completed (no
     hash either: incomplete), or a file it changed itself, a rotate, crop, repair or restore (its rows are read again,
     as a modified file's)."""
-    new_files, modified, vanished, incomplete = [], [], [], []
+    new_files, modified, vanished, incomplete, respelled = [], [], [], [], []
     for root_id, root_dir in roots.items():
         rd = Path(root_dir)
         mine = {k: v for k, v in known.items() if k[0] == root_id}
@@ -643,11 +646,26 @@ def _discover(roots: dict, known: dict):
             progress["skipped"].append(f"{root_dir}: {len(gone)} of {len(mine)} photos would be removed; left alone (a disk not fully mounted?)")
             continue
         # (id, album, name, path) as snapshotted: checked again before the row changes
-        vanished += [(mine[k][0], mine[k][3], k[2], str(rd / k[1].strip("/") / k[2]) if k[1] != "/" else str(rd / k[2])) for k in gone]
+        at = lambda rel, name: str(rd / rel.strip("/") / name) if rel != "/" else str(rd / name)  # noqa: E731
+        gone_set, claimed = set(gone), set()
+        for k in mine:
+            if k in gone_set or k[1] not in disk:
+                continue
+            real = disk[k[1]][0].get(_nfc(k[2]))
+            if real is None or real == k[2] or k[2] in disk[k[1]][0].values():
+                continue  # its own spelling is there (or nothing to say about it)
+            if (root_id, k[1], real) in mine or (root_id, k[1], real) in claimed:
+                gone.append(k)  # a stale twin: the file is another row's
+            else:
+                respelled.append((mine[k][0], mine[k][3], k[2], real))
+                claimed.add((root_id, k[1], real))
+        vanished += [(mine[k][0], mine[k][3], k[2], at(k[1], k[2])) for k in gone]
         for rel, (_names, files) in disk.items():
             for name in files:
-                path = str(rd / rel.strip("/") / name) if rel != "/" else str(rd / name)
+                path = at(rel, name)
                 k = (root_id, rel, name)
+                if k in claimed:
+                    continue  # a known photo, under the spelling its row is about to get
                 if k not in mine:
                     new_files.append((root_id, rel, name, path))
                     continue
@@ -661,7 +679,7 @@ def _discover(roots: dict, known: dict):
                 st = dkdb.file_stamp(path)
                 if st and (not _same_time(st[0], mdate) or st[1] != size):
                     modified.append((iid, path))
-    return new_files, modified, vanished, incomplete
+    return new_files, modified, vanished, incomplete, respelled
 
 
 def _add_folders(new_files: list, albums: dict, require_digikam_closed: bool) -> dict:
@@ -715,6 +733,23 @@ def _reread_modified(modified: list, version: int, require_digikam_closed: bool)
                         (unique_hash(path, version), st[1] if st else None, st[0] if st else None, iid))
 
 
+def _respell(respelled: list, require_digikam_closed: bool) -> int:
+    """Rows whose file the folder spells with its accents composed the other way get the folder's spelling, so the
+    path the viewer and digiKam build from the row is the file's (on Linux the two spellings are different files).
+    A row changed meanwhile (moved, renamed, trashed) is left alone."""
+    done = []
+    with dbsync.write_transaction(dkdb.sqlite_path(), require_digikam_closed) as con:
+        for iid, album, old, new in respelled:
+            if con.execute("SELECT 1 FROM Images WHERE album = ? AND name = ?", (album, new)).fetchone():
+                continue
+            cur = con.execute("UPDATE Images SET name = ? WHERE id = ? AND album = ? AND name = ? AND status = 1", (new, iid, album, old))
+            if cur.rowcount:
+                done.append((iid, old, new))
+    history.record([{"photo_id": i, "action": "renamed", "summary": "File name spelled as on disk (the accents were written another way)",
+                     "details": {"from": o, "to": n}} for i, o, n in done])
+    return len(done)
+
+
 def _remove_vanished(vanished: list, require_digikam_closed: bool) -> list:
     """Files no longer on disk (CoreDB::removeItems: status Trashed, no album; digiKam's own cleanup later marks
     them obsolete). The walk took a while: a photo moved, renamed or trashed meanwhile (its row changed) or whose
@@ -736,13 +771,15 @@ def scan(require_digikam_closed: bool = True) -> dict:
     Returns the summary (also kept in progress)."""
     if not _lock.acquire(blocking=False):
         raise SyncError("A scan is already running")
-    progress.start(added=0, modified=0, removed=0, folders=0, skipped=[])
+    progress.start(added=0, modified=0, removed=0, respelled=0, folders=0, skipped=[])
     try:
         if require_digikam_closed and dbsync.digikam_running():
             progress["skipped"].append("digiKam is running; it scans the collection itself")
             return progress
         roots, version, albums, known = _snapshot()
-        new_files, modified, vanished, incomplete = _discover(roots, known)
+        new_files, modified, vanished, incomplete, respelled = _discover(roots, known)
+        if respelled:
+            progress["respelled"] = _respell(respelled, require_digikam_closed)
         made = _add_folders(new_files, albums, require_digikam_closed)
         with dkdb.reader() as con:
             progress["folders"] = con.execute("SELECT count(*) FROM Albums").fetchone()[0] - (len(albums) - len(made))
@@ -755,14 +792,14 @@ def scan(require_digikam_closed: bool = True) -> dict:
             progress["removed"] = len(_remove_vanished(vanished, require_digikam_closed))
         if incomplete:  # registered by the viewer, and the completion then failed (a file that could not be read)
             progress["added"] += complete(incomplete, require_digikam_closed)["completed"]
-        if added_ids or modified or vanished or made:
-            log.info("scanner: %d added, %d modified, %d removed, %d folders", len(added_ids), len(modified), progress["removed"], progress["folders"])
+        if added_ids or modified or vanished or made or respelled:
+            log.info("scanner: %d added, %d modified, %d removed, %d respelled, %d folders", len(added_ids), len(modified), progress["removed"], progress["respelled"], progress["folders"])
     except Exception as e:
         progress.fail(f"{type(e).__name__}: {str(e)[:200]}")
         log.warning("scanner: the scan stopped: %s", e, exc_info=True)
     finally:
         progress.finish()
-        progress["last"] = {k: progress[k] for k in ("finished", "added", "modified", "removed", "folders", "skipped", "error")}
+        progress["last"] = {k: progress[k] for k in ("finished", "added", "modified", "removed", "respelled", "folders", "skipped", "error")}
         _lock.release()
     return dict(progress)
 
@@ -798,9 +835,9 @@ def start(after_change):
         except SyncError as e:  # a pass that could not start (one is running already) is tried again next time
             log.warning("scanner: pass skipped: %s", e)
             return ""
-        if s.get("added") or s.get("modified") or s.get("removed"):
+        if s.get("added") or s.get("modified") or s.get("removed") or s.get("respelled"):
             after_change()
-            return f"{s.get('added') or 0} added, {s.get('modified') or 0} changed, {s.get('removed') or 0} removed"
+            return f"{s.get('added') or 0} added, {s.get('modified') or 0} changed, {s.get('removed') or 0} removed" + (f", {s['respelled']} respelled" if s.get("respelled") else "")
         return ""
     _job["job"] = chores.start(look, every_s=60, first_s=30, name="file scanner", app=config.APP, heavy=True, quiet=True,
                                title="Look in the photo folders for what was added, changed or removed")
