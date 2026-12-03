@@ -44,9 +44,8 @@ The wall display: wall.photo_kind). A photo is dithered to what the panel has: i
 on the others (draw.photo). TRMNL's own plugins have no photo: their data goes by TRMNL's cloud, small and worded.
 
 The month board (BOARD, trmnl/board.py): another screen of this server alone, for a large screen hung upright: the
-month's calendar on top, the weather, Home Assistant, headlines and a photo as cards below, drawn straight in the
-panel's inks (the full layout alone; at least board.MIN_SIDE pixels the long way). Its photo comes from the same
-choice as the photo entry's, and stays an hour.
+month's calendar on top, a large weather card, the week ahead, today's tasks and the headlines, drawn straight in the
+panel's inks (the full layout alone; at least board.MIN_SIDE pixels the long way).
 
 Upright (a device's "turn"): a device hung on its side, its screen standing. The screens are drawn standing (the
 framework's screen--portrait, and the markup's portrait: classes and `portrait`), and the picture is sent lying, turned
@@ -678,26 +677,12 @@ def _photo(d: dict, who, tz: str = ""):
 
 
 def _board(d: dict, who, conf: dict):
-    """(PNG, digest) of the month board: its data read as the owner, its photo (kept an hour) from the device's photo choice."""
-    bits, st = grays(d), d["state"]
+    """(PNG, digest) of the month board, its data read as the owner."""
+    bits = grays(d)
     w, h = size(d)
-    data = trmnlboard.data(who, conf["tz"], conf["clock"] == 24, photos=photo_source(d), keep=st.get("boardPhoto"))
-    pic = None
-    if data.get("photo") and "photo" in trmnlboard.cards(data):
-        try:
-            from PIL import Image
-            body, _ = widgets.image(who, "iopix", "photo", data["photo"]["id"], "preview")
-            pic = Image.open(io.BytesIO(body))
-            st["boardPhoto"] = data["photo"]
-        except Exception as e:  # noqa: BLE001  ioPix away, or a file Pillow cannot read: the card goes to another
-            log.info("TRMNL board: no photo (%s)", e)
-            data["photo"] = None
-            st.pop("boardPhoto", None)
-    look = photo_look(d) if photo_look(d) in trmnldraw.LOOKS else "bright"
-    img = trmnlboard.draw(data, w, h, bits, pic, look)
-    digest = hashlib.sha256(json.dumps([BOARD, bits, w, h, look, {k: v for k, v in data.items() if k not in ("updated",)}],
-                                       sort_keys=True, default=str).encode()).hexdigest()
-    return picture(img, bits), digest
+    data = trmnlboard.data(who, conf["tz"], conf["clock"] == 24)
+    digest = hashlib.sha256(json.dumps([BOARD, bits, w, h, {k: v for k, v in data.items() if k != "updated"}], sort_keys=True, default=str).encode()).hexdigest()
+    return picture(trmnlboard.draw(data, w, h, bits), bits), digest
 
 
 def _picture(d: dict, base: str, waiting: bool = False, stay: bool = False, again: bool = False, quiet: bool = False, identify: bool = False) -> dict:

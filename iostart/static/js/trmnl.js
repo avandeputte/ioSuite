@@ -128,7 +128,7 @@ export async function setTrmnl(el) {
           shown[x.id] = x.playlist.length;
           set(x.playlist.concat([{ layout: 'full', screens: [mine.find((k) => !used.includes(k)) || mine[0]] }]));
         } }, icon('add', 's'), 'Add');
-        const photos = x.playlist.some((o) => o.screens.includes('photos') || o.screens.includes('board')) ? h('select', { class: 't', onchange: () => device(x, { photos: photos.value }) },
+        const photos = x.playlist.some((o) => o.screens.includes('photos')) ? h('select', { class: 't', onchange: () => device(x, { photos: photos.value }) },
           h('option', { value: '' }, 'As your wall display'),
           [['rediscover', 'Rediscover'], ['onthisday', 'On this day'], ['favorites', 'My favorites']].map(([v, t]) => h('option', { value: v, selected: v === x.photos ? true : null }, t)),
           /^(album|smart):/.test(x.photos) ? h('option', { value: x.photos, selected: true, 'data-pick': true }, 'An album') : null) : null;

@@ -232,11 +232,11 @@ def test_a_device_hung_upright(client, apps_answer):
     assert sent.size == (800, 480) and grays(sent) <= 4
 
 
-def test_the_month_board(client, apps_answer, monkeypatch):
+def test_the_month_board(client, apps_answer):
     """The month board: a screen of this server alone for a large screen, drawn in the panel's inks, the month's
-    events from ioCalendar in it and a photo of ioPix's in its card, kept while its hour lasts; refused on a small one."""
-    from iostart import widgets
+    events from ioCalendar in it; refused on a small screen and in a mashup."""
     from iostart.trmnl import board
+    from iostart.trmnl import push as trmnlpush
     out = client.__class__(client.app)
     e = device(Model="reterminal_e1004", Width="1200", Height="1600")
     s = out.get("/api/setup", headers=e).json()
@@ -245,30 +245,17 @@ def test_the_month_board(client, apps_answer, monkeypatch):
     st = client.get("/api/trmnl").json()
     assert any(x["key"] == "board" and x["full"] and x["large"] for x in st["deviceScreens"])
     assert client.put(f"/api/trmnl/devices/{d['id']}", json={"playlist": [{"layout": "1Lx1R", "screens": ["board", "today"]}]}).status_code == 400
-    shown = []
-    real = widgets.image
-    def image(who, app, kind, pid, p=""):  # noqa: E306
-        shown.append(pid)
-        buf = io.BytesIO()
-        Image.new("RGB", (400, 300), (200, 120, 40)).save(buf, "JPEG")
-        return buf.getvalue(), "image/jpeg"
-    real_get = widgets.get
-    monkeypatch.setattr(widgets, "get", lambda who, app, **kw: {"items": [{"id": 7, "w": 400, "h": 300, "year": 2019, "yearsAgo": 7}]} if app == "iopix" else real_get(who, app, **kw))
-    monkeypatch.setattr(widgets, "image", image)
     r = client.put(f"/api/trmnl/devices/{d['id']}", json={"playlist": [{"layout": "full", "screens": ["board"]}], "turn": "right"}).json()
     assert r["playlist"] == [{"layout": "full", "screens": ["board"]}]
     img = picture(out, out.get("/api/display", headers={**e, "Access-Token": s["api_key"]}).json()["image_url"])
     assert img.size == (1600, 1200) and img.mode == "P"  # as the panel lies
-    assert {rgb for _, rgb in img.convert("RGB").getcolors(16)} <= set(trmnldraw.PALETTE) and len(img.convert("RGB").getcolors(16)) == 6
-    assert shown == ["7"] and trmnlserver.get(d["id"])["state"]["boardPhoto"]["id"] == "7"
-    up = picture(client, f"/api/trmnl/devices/{d['id']}/preview.png")
-    assert up.size == (1200, 1600)
-    # what it read: this month from its first Monday, with the events of the apps' stand-ins
-    from iostart.trmnl import push as trmnlpush
+    assert {rgb for _, rgb in img.convert("RGB").getcolors(16)} <= set(trmnldraw.PALETTE)
+    assert picture(client, f"/api/trmnl/devices/{d['id']}/preview.png").size == (1200, 1600)
+    # what it read: this month from its first Monday, with the events of the apps' stand-ins, their times; today's tasks
     got = board.data(trmnlpush.asker(users.find("alex")["id"]), TZ)
-    assert got["days"] and any(e["title"] in ("Dinner", "Dentist") for evs in got["days"].values() for e in evs)
-    assert got["start"] <= got["today"] and board.cards(got)[:1] in (["weather"], ["tasks"])
-    widgets.image = real
+    evs = [e for x in got["days"].values() for e in x]
+    assert any(e["title"] in ("Dinner", "Dentist") and e["time"] for e in evs)
+    assert got["start"] <= got["today"] and got["tasks"]["items"] and got["tasks"]["birthdays"]
     small = device(mac="AA:BB:CC:00:11:33")
     s = out.get("/api/setup", headers=small).json()
     d = client.post("/api/trmnl/devices", json={"code": s["friendly_id"]}).json()

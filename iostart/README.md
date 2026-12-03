@@ -108,10 +108,11 @@ this day, last night's sleep…).
   them with their "TRMNL" app password, one playlist entry at each wake: a screen filling the display, or one of
   TRMNL's mashup layouts (two, three or four screens sharing it). On a large screen (the TRMNL X, the reTerminal E1003
   or E1004, the Inky Impression 13.3) one entry may be the month board (iostart/trmnl/board.py): the month's calendar
-  on top, with each day's events in their calendar's ink and today in a red square, and four cards below it (the
-  weather, Home Assistant's thermostats as dials or its wall items, the feeds' headlines on a black card, a photo of
-  ioPix's that stays an hour; today's tasks and the week's birthdays fill in for any of them that is not there),
-  drawn straight in the panel's six inks; best hung upright. Per device: its name, how often it looks (5 minutes
+  on top, with each day's events in their calendar's ink and today in a red square, a large weather card (now, wind,
+  humidity, UV, sunrise and sunset, air, warnings, the next twelve hours as a curve with the chance of rain, five
+  days with their ranges), the week ahead with each event's time and whole title, today's tasks and the week's
+  birthdays, and the feeds' headlines on a black card, drawn edge to edge straight in the panel's six inks (no
+  dithered tints); best hung upright. Per device: its name, how often it looks (5 minutes
   to once a day), its shades (black and white or 4 grays on a TRMNL, up to 16 grays on a TRMNL X, in color or black
   and white on a reTerminal E1002 or E1004, which run TRMNL's firmware; the E1004's panel stands, and gets its picture
   lying down as the firmware turns it), a picture of each
