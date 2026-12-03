@@ -169,6 +169,7 @@ export async function trashPhotos(ids, after) {
     S.quietUntil = 0; S.keepView = true; S.viewKey = null; pollSoon(600);
   }, 9000);
   result.then((r) => {
+    if (r.gone?.length && !r.failed?.length) toast(`${r.gone.length === 1 ? 'The file of 1 photo was' : `The files of ${plural(r.gone.length, 'photo')} were`} no longer on disk, so ${r.gone.length === 1 ? 'it was' : 'they were'} taken out of the library.`, null, null, 10000);
     if (!r.failed?.length) return;
     toast(`${plural(r.failed.length, 'photo')} could not be moved to the trash: ${r.failed[0].error}`, null, null, 10000);
     comeBack();
