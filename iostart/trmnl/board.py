@@ -52,19 +52,28 @@ GRAYS_OF = {1: (255, 0, 0, 0, 0, 255), 2: (255, 0, 85, 85, 85, 170), 4: (255, 0,
 # ------------------------------------------------------------------ the data
 
 def _days(who, tz: str, first: dt.date, count: int, h24: bool = False) -> dict | None:
-    """{YYYY-MM-DD: [{title, ink, allDay, time, place}]}, the calendar's events from `first` on (wall.days: the
-    calendars the wall display shows), or None when ioCalendar does not answer."""
+    """{YYYY-MM-DD: [{title, ink, allDay, time, place, who: [{initial, ink}]}]}, the family's events from `first` on:
+    those of the shared calendars (as the wall display shows them, less the calendars it leaves out), never those of
+    the person's own calendars (a doctor's appointment, a medicine), however the board's owner may see them. None
+    when ioCalendar does not answer."""
+    from iostart import layout, widgets
     try:
-        got = wall.days(who, tz, first.isoformat(), count)
+        zone = trmnl.zone(tz)
+        got = widgets.fetch(who, "iocalendar", "/api/suite/tile", {"tz": str(zone), "kind": f"days:{first.isoformat()}:{min(45, count)}"})
     except Exception:  # noqa: BLE001  widgets.Unavailable, or the app not there: the board shows the month without events
         return None
+    lay = layout.get(who.state.user["id"]) or {}
     out = {}
     for d in got.get("days") or []:
-        items = sorted(d.get("items") or [], key=lambda o: (0 if o.get("allDay") or o.get("s") is None else 1, o.get("s") or 0))
-        z = trmnl.zone(tz)
+        items = [wall._event(o, zone) for o in wall._shown([o for o in d.get("items") or [] if not o.get("own")], lay)]
+        if not items:
+            continue
+        items.sort(key=lambda o: (0 if o.get("allDay") or o.get("s") is None else 1, o.get("s") or 0))
         out[str(d.get("date"))[:10]] = [{"title": str(o.get("title") or "(no title)")[:80], "ink": trmnl.ink(o.get("color")),
                                          "allDay": bool(o.get("allDay")), "place": str(o.get("place") or "")[:50],
-                                         "time": "" if o.get("allDay") or o.get("s") is None else trmnl.clock(dt.datetime.fromtimestamp(o["s"], z), h24)}
+                                         "time": "" if o.get("allDay") or o.get("s") is None else trmnl.clock(dt.datetime.fromtimestamp(o["s"], zone), h24),
+                                         "who": [{"initial": (w["name"].strip()[:1] or "?").upper(), "ink": trmnl.ink(w.get("color")) or "black"}
+                                                 for w in o.get("who") or []][:4]}
                                         for o in items]
     return out
 
@@ -528,12 +537,10 @@ def _hours(c: Canvas, hours: list, x0, y0, x1, y1, imp) -> None:
 
 
 def _days_row(c: Canvas, days: list, x0, y0, x1, y1, imp) -> None:
-    """The coming days, each a column: its name, its glyph, its high over its low, and a bar of its range against
-    the week's (the high's warmth its ink), and its chance of rain."""
+    """The coming days, each a column: its name and its chance of rain, its glyph, its high over its low, and what
+    it will be like in words (blue when rain is likely)."""
     n = len(days)
     cw = (x1 - x0) / n
-    lo_all, hi_all = min(x["lo"] for x in days), max(x["hi"] for x in days)
-    span = max(1, hi_all - lo_all)
     for i, x in enumerate(days):
         cx = x0 + i * cw
         c.text(cx + 4, y0, x["day"].upper(), 17, 780, RED if x["day"] == "Today" else BLACK, spacing=1.4)
@@ -542,14 +549,10 @@ def _days_row(c: Canvas, days: list, x0, y0, x1, y1, imp) -> None:
         c.glyph(x["icon"], cx, y0 + 24, 46)
         c.text(cx + 54, y0 + 25, _deg(x["hi"]), 23, 750, BLACK)
         c.text(cx + 54, y0 + 51, _deg(x["lo"]), 20, 450, BLACK)
-        by = y0 + 82
-        bw = cw - 26
-        if by + 10 <= y1:
-            c.box((cx + 4, by + 3, cx + 4 + bw, by + 5), BLACK)  # the week's range, thin
-            a = cx + 4 + bw * (x["lo"] - lo_all) / span
-            b = cx + 4 + bw * (x["hi"] - lo_all) / span
-            ink = _warm(x["hi"], imp)
-            c.box((a, by - 1, max(b, a + 10), by + 9), YELLOW if ink == BLACK else ink, r=5)
+        if x.get("text") and y0 + 84 <= y1:  # what the day will be like, in words
+            f = _font(17 * c.k, 600)
+            for n, ln in enumerate(wrap(x["text"], f, (cw - 14) * c.k, 1 if y0 + 108 > y1 else 2)):
+                c.text(cx + 4, y0 + 78 + n * 21, ln, 17, 600, BLUE if x.get("rain", 0) >= 50 else BLACK)
 
 
 # ---- the foot
@@ -639,8 +642,16 @@ def _week_card(c: Canvas, d: dict, box) -> None:
             c.box((ix0, y + 4, ix0 + 5, y + line - 5), ink)
             c.text(ix0 + 14, y + line / 2, e.get("time") or "All day", 19, 750, BLUE, anchor="lm", w=tf - 18)
             pw = 0
+            for wi, wh in enumerate(reversed(e.get("who") or [])):  # whose it is: each person's badge, their initial on their colour
+                bx = ix1 - pw - 13
+                ink = INK.get(wh["ink"], BLACK)
+                c.soft((bx - 13, y + line / 2 - 13, bx + 13, y + line / 2 + 13), lambda dr, sc, at: dr.ellipse((0, 0, 26 * sc, 26 * sc), fill=255), ink)
+                c.text(bx, y + line / 2 + 0.5, wh["initial"], 15, 800, BLACK if ink == YELLOW else WHITE, anchor="mm")
+                pw += 30
+            if pw:
+                pw += 4
             if e.get("place"):
-                pw = c.text(ix1, y + line / 2, e["place"], 17, 450, BLACK, anchor="rm", w=(ix1 - ix0 - tf) * 0.34) + 12
+                pw += c.text(ix1 - pw, y + line / 2, e["place"], 17, 450, BLACK, anchor="rm", w=(ix1 - ix0 - tf) * 0.3) + 12
             c.text(ix0 + tf, y + line / 2, e["title"], 21, 620, BLACK, anchor="lm", w=ix1 - ix0 - tf - pw)
             y += line
         y += 6

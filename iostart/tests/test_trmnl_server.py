@@ -251,10 +251,18 @@ def test_the_month_board(client, apps_answer):
     assert img.size == (1600, 1200) and img.mode == "P"  # as the panel lies
     assert {rgb for _, rgb in img.convert("RGB").getcolors(16)} <= set(trmnldraw.PALETTE)
     assert picture(client, f"/api/trmnl/devices/{d['id']}/preview.png").size == (1200, 1600)
-    # what it read: this month from its first Monday, with the events of the apps' stand-ins, their times; today's tasks
+    # what it read: this month from its first Monday, with the family's events of the apps' stand-ins, their times
+    # (not those of alex's own calendar), today's tasks
+    from iostart import wall
+    table = apps_answer[0]
+    table[("iocalendar", "/api/calendars")] = {"items": [{"id": 1, "color": "#963522"}, {"id": 2, "color": "#2266aa", "mine": True}]}
+    family = table[("iocalendar", "/api/occurrences")]
+    table[("iocalendar", "/api/occurrences")] = lambda p: {"items": family(p)["items"] + [
+        {"calendarId": 2, "title": "Mounjaro", "start": p["start"], "end": p["start"], "allDay": False, "location": ""}]}
+    wall.forget()
     got = board.data(trmnlpush.asker(users.find("alex")["id"]), TZ)
     evs = [e for x in got["days"].values() for e in x]
-    assert any(e["title"] in ("Dinner", "Dentist") and e["time"] for e in evs)
+    assert any(e["title"] in ("Dinner", "Dentist") and e["time"] for e in evs) and not any(e["title"] == "Mounjaro" for e in evs)
     assert got["start"] <= got["today"] and got["tasks"]["items"] and got["tasks"]["birthdays"]
     small = device(mac="AA:BB:CC:00:11:33")
     s = out.get("/api/setup", headers=small).json()

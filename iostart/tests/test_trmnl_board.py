@@ -7,15 +7,16 @@ from iostart.trmnl import board, draw as trmnldraw
 def data(**more):
     start = dt.date(2026, 11, 30)
     days = {(start + dt.timedelta(days=i)).isoformat(): [{"title": f"Event {i}", "ink": ("red", "blue", "", "green")[i % 4], "allDay": i % 5 == 0,
-                                                          "time": "" if i % 5 == 0 else "9:30 AM", "place": "Somewhere" if i % 3 else ""}]
+                                                          "time": "" if i % 5 == 0 else "9:30 AM", "place": "Somewhere" if i % 3 else "",
+                                                          "who": [{"initial": "A", "ink": "red"}, {"initial": "E", "ink": "yellow"}][:i % 3]}]
             for i in range(35)}
-    days["2026-12-03"] += [{"title": f"More {n}", "ink": "", "allDay": False, "time": f"{n + 1}:00 PM", "place": ""} for n in range(9)]
+    days["2026-12-03"] += [{"title": f"More {n}", "ink": "", "allDay": False, "time": f"{n + 1}:00 PM", "place": "", "who": []} for n in range(9)]
     hours = [{"time": f"{h} AM", "temp": 30 + h, "icon": h % 11, "rain": 10 * h} for h in range(1, 13)]
     d = {"month": "December", "year": 2026, "month_n": 12, "today": "2026-12-03", "start": start.isoformat(), "weeks": 5, "updated": "6:10 AM", "days": days,
          "weather": {"place": "Brooklyn", "temp": 31, "text": "Mostly sunny", "icon": 0, "warmth": "blue", "hi": 43, "lo": 29, "feels": 24, "wind": "12 mph",
                      "humidity": "58%", "uv": 7, "sunrise": "7:02 AM", "sunset": "4:28 PM", "air": "Unhealthy", "air_level": 4, "pollen": "Grass high",
                      "note": "Snow from 4 PM", "warning": "Winter Weather Advisory", "headline": "Snow arriving this evening, 1 to 3 inches by Friday",
-                     "hours": hours, "days": [{"day": x, "icon": i, "hi": 40 + i, "lo": 25 + i, "rain": 20 * i} for i, x in enumerate(("Today", "Fri", "Sat", "Sun", "Mon"))],
+                     "hours": hours, "days": [{"day": x, "icon": i, "hi": 40 + i, "lo": 25 + i, "rain": 20 * i, "text": "Snow showers, then clearing late"} for i, x in enumerate(("Today", "Fri", "Sat", "Sun", "Mon"))],
                      "imperial": True},
          "headlines": [{"title": "A headline long enough to need two lines in its card, and then some more words", "feed": "A feed"}] * 5,
          "tasks": {"items": [{"title": "Pay the water bill", "when": "Late", "late": True, "ink": ""}] * 6, "overdue": 1, "more": 0,
