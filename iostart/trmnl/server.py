@@ -43,6 +43,10 @@ one album, the person's favorites, Rediscover, On this day), else the person's w
 The wall display: wall.photo_kind). A photo is dithered to what the panel has: its inks on a colour panel, its grays
 on the others (draw.photo). TRMNL's own plugins have no photo: their data goes by TRMNL's cloud, small and worded.
 
+The month board (BOARD, trmnl/board.py): another screen of this server alone, for a large screen hung upright: the
+month's calendar on top, a large weather card, the week ahead, today's tasks and the headlines, drawn straight in the
+panel's inks (the full layout alone; at least board.MIN_SIDE pixels the long way).
+
 Upright (a device's "turn"): a device hung on its side, its screen standing. The screens are drawn standing (the
 framework's screen--portrait, and the markup's portrait: classes and `portrait`), and the picture is sent lying, turned
 the other way, in the panel's own size: no firmware needs to know, and a device turned to the right or the left (its
@@ -68,7 +72,7 @@ from iosuite_shared import credentials, push, suite
 from iosuite_shared.errors import Invalid
 
 from iostart import apps, config, db, layout, trmnl, wall, widgets
-from iostart.trmnl import draw as trmnldraw, push as trmnlpush
+from iostart.trmnl import board as trmnlboard, draw as trmnldraw, push as trmnlpush
 
 log = logging.getLogger("iostart.trmnl")
 APP = config.APP
@@ -113,6 +117,7 @@ class NotFound(Exception):
 _lock = threading.Lock()
 _images = {}  # device id -> (key, PNG bytes): the picture its last answer named
 PHOTOS = "photos"   # the playlist's photo of ioPix's (a screen of this server alone: it fills the display)
+BOARD = trmnlboard.KEY  # the month board (trmnl/board.py), a screen of this server alone: it fills the display
 PHOTO_TURN = 120    # seconds a photo stays the one its entry shows (a picture asked for again, a preview)
 PHOTO_COMPARE = "compare"  # a photoLook: the looks side by side (draw.photo_test)
 PHOTO_SEEN = 30     # photos shown lately, not picked again while others are there
@@ -373,7 +378,7 @@ def _function(d: dict, fn: str, base: str) -> dict:
         return _answer(d, _picture(d, base, stay=True), refresh(d), action=wire)
     if fn == "send":
         at = st.get("at", 0) % len(playlist(d))
-        names = ", ".join(trmnl.SCREENS[k]["name"] if k in trmnl.SCREENS else "Photos" for k in playlist(d)[at]["screens"])
+        names = ", ".join(trmnl.SCREENS[k]["name"] if k in trmnl.SCREENS else trmnlboard.NAME if k == BOARD else "Photos" for k in playlist(d)[at]["screens"])
         try:
             push.notify(d["owner"], "trmnl", f"{_name(d)}: {names}", "Open to see what the screen shows",
                         url=push.link(APP, f"api/trmnl/devices/{d['id']}/preview.png?at={at}"), tag=f"trmnl-send-{d['id']}")
@@ -509,7 +514,7 @@ def playlist(d: dict, user=None) -> list:
         layout = it.get("layout") if isinstance(it, dict) else None
         if layout not in trmnldraw.LAYOUTS:
             continue
-        want = [s for s in (it.get("screens") or []) if s in trmnl.SCREENS or (s == PHOTOS and layout == "full")]
+        want = [s for s in (it.get("screens") or []) if s in trmnl.SCREENS or (s in (PHOTOS, BOARD) and layout == "full")]
         if len(want) == len(trmnldraw.LAYOUTS[layout]):
             out.append({"layout": layout, "screens": want})
     return out or [{"layout": "full", "screens": ["today"]}]
@@ -616,6 +621,8 @@ def _upright(d: dict, at: int, kind: str = "playlist"):
                        "Open the start page, Settings › TRMNL, and save this screen again"), "revoked"
     if item["screens"] == [PHOTOS]:
         return _photo(d, who, conf["tz"])
+    if item["screens"] == [BOARD]:
+        return _board(d, who, conf)
     datas = [(k, trmnl.build(who, k, conf["tz"], conf["clock"] == 24)) for k in item["screens"]]
     digest = hashlib.sha256(json.dumps([item["layout"], bits, *size(d),
                                         [[k, {a: v for a, v in x.items() if a != "updated"}] for k, x in datas]], sort_keys=True).encode()).hexdigest()
@@ -667,6 +674,15 @@ def _photo(d: dict, who, tz: str = ""):
         st.pop("photo", None)
         return _notice(d, "This photo cannot be shown", "The next look shows another"), "photos-bad"
     return trmnldraw.png(img, 1 if bits == COLOR else bits), f"photo-{pid}-{bits}-{w}x{h}-{look}"
+
+
+def _board(d: dict, who, conf: dict):
+    """(PNG, digest) of the month board, its data read as the owner."""
+    bits = grays(d)
+    w, h = size(d)
+    data = trmnlboard.data(who, conf["tz"], conf["clock"] == 24)
+    digest = hashlib.sha256(json.dumps([BOARD, bits, w, h, {k: v for k, v in data.items() if k != "updated"}], sort_keys=True, default=str).encode()).hexdigest()
+    return picture(trmnlboard.draw(data, w, h, bits), bits), digest
 
 
 def _picture(d: dict, base: str, waiting: bool = False, stay: bool = False, again: bool = False, quiet: bool = False, identify: bool = False) -> dict:
@@ -738,6 +754,9 @@ def screens(user) -> list:
     reg = apps.registered().get("iopix")
     if reg and reg.get("url") and apps.may_see(user, reg):
         out = out + [{"key": PHOTOS, "name": "Photos", "about": "ioPix: a photo, a new one each time, from the album you pick", "full": True}]
+    cal = apps.registered().get("iocalendar")
+    if cal and cal.get("url") and apps.may_see(user, cal):  # the month board: for a large screen (board.MIN_SIDE)
+        out = out + [{"key": BOARD, "name": trmnlboard.NAME, "about": trmnlboard.ABOUT, "full": True, "large": True}]
     return out
 
 
@@ -809,6 +828,10 @@ def configure(user, dev_id: int, b: dict) -> dict:
                 raise Invalid(f"Layout {lay} takes {len(trmnldraw.LAYOUTS[lay])} of your screens")
             if PHOTOS in want and lay != "full":
                 raise Invalid("A photo fills the screen: it takes the layout of one screen")
+            if BOARD in want and lay != "full":
+                raise Invalid("The month board fills the screen: it takes the layout of one screen")
+            if BOARD in want and max(d["width"], d["height"]) < trmnlboard.MIN_SIDE:
+                raise Invalid("The month board is made for a large screen (the TRMNL X, the reTerminal E1003 or E1004, the Inky Impression 13.3): this one is too small for its days to hold words")
             out.append({"layout": lay, "screens": want})
         d["settings"]["playlist"] = out
         d["state"].pop("shown", None)
@@ -893,12 +916,14 @@ def preview(user, dev_id: int, at: int = 0, layout: str = "", screens_: list = N
         return _upright(d, max(0, int(at)))[0]
     may = {s["key"] for s in screens(user)}
     want = screens_ or []
-    if layout not in trmnldraw.LAYOUTS or len(want) != len(trmnldraw.LAYOUTS[layout]) or any(k not in may for k in want) or (PHOTOS in want and layout != "full"):
+    if layout not in trmnldraw.LAYOUTS or len(want) != len(trmnldraw.LAYOUTS[layout]) or any(k not in may for k in want) or ({PHOTOS, BOARD} & set(want) and layout != "full"):
         raise NotFound("No such layout, or not that many of your screens")
     conf = trmnlpush.settings(user["id"])
     who = trmnlpush.asker(user["id"])
     if want == [PHOTOS]:
         return _photo(d, who, conf["tz"])[0]
+    if want == [BOARD]:
+        return _board(d, who, conf)[0]
     datas = [(k, trmnl.build(who, k, conf["tz"], conf["clock"] == 24)) for k in want]
     bits = grays(d)
     return picture(render(datas, layout, bits, scale(d), *size(d)), bits)

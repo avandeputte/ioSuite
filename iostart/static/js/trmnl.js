@@ -112,7 +112,7 @@ export async function setTrmnl(el) {
             const sel = h('select', { class: 't', 'aria-label': `Screen ${j + 1}`, onchange: () => {
               shown[x.id] = i;
               set(x.playlist.map((o, k) => (k === i ? { ...o, screens: o.screens.map((v, m) => (m === j ? sel.value : v)) } : o)));
-            } }, (it.layout === 'full' ? whole : mine).map((k) => h('option', { value: k, selected: k === it.screens[j] ? true : null }, name(k))));
+            } }, (it.layout === 'full' ? whole.filter((k) => !(all.find((o) => o.key === k) || {}).large || Math.max(x.width, x.height) >= 1000) : mine).map((k) => h('option', { value: k, selected: k === it.screens[j] ? true : null }, name(k))));
             return sel;
           });
           const move = (to) => { const l = x.playlist.slice(); l.splice(to, 0, l.splice(i, 1)[0]); shown[x.id] = to; set(l); };
