@@ -46,7 +46,7 @@ except ImportError:  # Python 3.10
 
 from PIL import Image, ImageDraw, ImageFont
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 log = logging.getLogger("trmnl-inky")
 
 CONFIG = "/etc/trmnl-inky.toml"
@@ -239,7 +239,7 @@ class Buttons:
     had (no gpiod, the pins in use): then it only sleeps."""
 
     def __init__(self, enabled: bool = True):
-        self.req, self.by_line = None, {}
+        self.req, self.by_line, self.last = None, {}, 0  # last: when the press acted on was made (ns, the kernel's clock)
         if not enabled:
             return
         try:
@@ -255,10 +255,16 @@ class Buttons:
             log.warning("Buttons not in use: %s", e)
             self.req = None
 
-    def drain(self) -> None:
-        """Forgets presses made while the panel was drawing."""
+    def take(self):
+        """A press made while it was busy (asking the server, drawing: 40 s on the 13.3"), to act on now: the last of
+        them, or None. What a button does as it is let go (contacts bounce) within a second of the press acted on is
+        no press."""
+        got = None
         while self.req is not None and self.req.wait_edge_events(0):
-            self.req.read_edge_events()
+            for ev in self.req.read_edge_events():
+                if ev.timestamp_ns - self.last > 1_000_000_000 and ev.line_offset in self.by_line:
+                    got, self.last = self.by_line[ev.line_offset], ev.timestamp_ns
+        return got
 
     def wait(self, seconds: float):
         """The button pressed (A..D), or None when the time ran out."""
@@ -271,9 +277,10 @@ class Buttons:
                 time.sleep(min(left, 60))
                 continue
             if self.req.wait_edge_events(min(left, 60)):
-                events = self.req.read_edge_events()
-                if events:
-                    return self.by_line.get(events[0].line_offset)
+                for ev in self.req.read_edge_events():
+                    if ev.line_offset in self.by_line and ev.timestamp_ns - self.last > 300_000_000:
+                        self.last = ev.timestamp_ns
+                        return self.by_line[ev.line_offset]
 
 
 # ---- the device -------------------------------------------------------------------------------------------------------
@@ -340,15 +347,14 @@ class Device:
         img.load()
         return img
 
-    def show(self, url: str, filename: str = None) -> None:
+    def show(self, url: str, filename: str = None, pressed: bool = False) -> None:
         """Draws the picture, unless the screen has it already (the same filename)."""
         if filename and filename == self.state.get("filename"):
-            log.info("Unchanged: %s", filename)
+            log.info("Unchanged: %s%s", filename, " (a press got the screen it shows: a playlist of one, or held)" if pressed else "")
             return
         img = self.picture(url)
         self.panel.show(fit(img, self.panel.size, self.conf["rotate"]))
         self.state.set(filename=filename or None, notice=None)
-        self.buttons.drain()
 
     def tell(self, title: str, lines: list) -> None:
         """A notice on the panel, once for the same words (each refresh is 40 s of a panel that wears)."""
@@ -357,7 +363,6 @@ class Device:
             return
         self.panel.show(fit(notice(self.panel.size, title, lines), self.panel.size, self.conf["rotate"]))
         self.state.set(notice=key, filename=None)
-        self.buttons.drain()
 
     def setup(self) -> None:
         log.info("Asking %s for a key as %s (%s)", self.conf["server"], self.mac, self.model)
@@ -384,7 +389,7 @@ class Device:
             self.state.set(api_key=None, friendly_id=None, filename=None)
             return 5
         if out.get("image_url"):
-            self.show(out["image_url"], out.get("filename"))
+            self.show(out["image_url"], out.get("filename"), source == "button")
         self.send_logs()
         return max(30, rate)
 
@@ -427,7 +432,9 @@ class Device:
                 wait = self.failed(e)
             if once:
                 return
-            pressed = self.buttons.wait(wait)
+            pressed = self.buttons.take()  # pressed while it was busy: at once
+            if pressed is None:
+                pressed = self.buttons.wait(wait)
             source, function = ("timer", None) if pressed is None else self.pressed(pressed)
 
     def pressed(self, button: str):
