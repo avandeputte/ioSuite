@@ -64,7 +64,7 @@ The device's key, its code and the name of the picture on its screen are in `/va
 - Every pixel goes to the nearest of the panel's six inks, as the firmware does. The server's pictures have only those
   colours already (its photos come dithered to them), so nothing is dithered again.
 - A press of a button wakes it at once. `next` asks with `Update-Source: button` (the next screen, even in quiet hours,
-  as a TRMNL's button); the others send TRMNL's `Special-Function`.
+  as a TRMNL's button); the others send TRMNL's `Special-Function`. A press made while it is busy (asking the server, or the 40 seconds the panel takes to draw) is not lost: the last one counts as soon as the panel is done.
 - When the server cannot be reached three times in a row, the Inky says so (once, not at every try) and the program
   tries again, first after a minute, then up to every 15 minutes. What went wrong is sent to the server's log of the
   device (Settings › TRMNL) once it answers again.
