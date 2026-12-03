@@ -328,7 +328,7 @@ def draw(d: dict, width: int, height: int, bits=1) -> Image.Image:
     if upright:
         y = H - m
         if week or side:  # the foot: the week ahead on the left, today's tasks over the headlines on the right
-            fh = 400
+            fh = 388
             if week and side:
                 ww = (W - 2 * m - gap) * 0.54
                 boxes.append(("week", (m, y - fh, m + ww, y)))
@@ -403,7 +403,6 @@ def _calendar(c: Canvas, d: dict, box) -> None:
     start = dt.date.fromisoformat(d["start"])
     today = dt.date.fromisoformat(d["today"])
     days = d.get("days") or {}
-    line = 26.5
     for wk in range(1, weeks):  # a thin rule between the weeks
         ry = top + wk * (rh + gap) - gap / 2
         c.box((x0, ry - 0.75, x1, ry + 0.75), BLACK)
@@ -414,27 +413,58 @@ def _calendar(c: Canvas, d: dict, box) -> None:
         weekend = i % 7 >= 5
         if day == today:
             c.box((cx, cy + 2, cx + cw, cy + rh - 2), RED, r=10, line=True, width=3.5)
-            c.box((cx + 6, cy + 6, cx + 50, cy + 42), RED, r=8)
-            c.text(cx + 28, cy + 24, str(day.day), 26, 800, WHITE, anchor="mm")
+            c.box((cx + 6, cy + 5, cx + 50, cy + 39), RED, r=8)
+            c.text(cx + 28, cy + 22, str(day.day), 26, 800, WHITE, anchor="mm")
         elif inside:
-            c.text(cx + 10, cy + 24, str(day.day), 26, 780, RED if weekend else BLACK, anchor="lm")
+            c.text(cx + 10, cy + 22, str(day.day), 26, 780, RED if weekend else BLACK, anchor="lm")
         else:  # the next month's or the last one's: lighter and smaller, no gray
-            c.text(cx + 10, cy + 24, str(day.day), 21, 300, BLACK, anchor="lm")
+            c.text(cx + 10, cy + 22, str(day.day), 21, 300, BLACK, anchor="lm")
         evs = days.get(day.isoformat()) or []
-        room = max(0, int((rh - 50) // line))
-        shown = evs[:room]
-        if len(evs) > room:  # how many more there are, beside the date (the week ahead has them whole)
-            c.text(cx + cw - 9, cy + 24, f"+{len(evs) - room}", 18, 750, BLUE, anchor="rm")
-        ey = cy + 50
-        for e in shown:
-            ink = INK.get(e["ink"], BLACK)
-            if e["allDay"]:  # an all-day event: a bar of its ink, the words on it
-                c.box((cx + 6, ey - 1, cx + cw - 6, ey + line - 4), ink, r=5)
-                c.text(cx + 13, ey + line / 2 - 2.5, e["title"], 19.5, 650, BLACK if ink == YELLOW else WHITE, anchor="lm", w=cw - 22)
-            else:  # a bar of its calendar's ink to the left
-                c.box((cx + 8, ey, cx + 12, ey + line - 6), ink)
-                c.text(cx + 19, ey + line / 2 - 2.5, e["title"], 19.5, 560 if inside else 380, BLACK, anchor="lm", w=cw - 24)
-            ey += line
+        _cell_events(c, evs, cx, cy + 42, cw, cy + rh - 2, inside)
+        if len(evs) > _fits(evs, rh - 44):  # how many more there are, beside the date (the week ahead has them whole)
+            c.text(cx + cw - 9, cy + 22, f"+{len(evs) - _fits(evs, rh - 44)}", 18, 750, BLUE, anchor="rm")
+
+
+CELL_FIRST, CELL_MORE = 24, 20.5  # an event's first line in a day's cell, and each line its title wraps onto
+CELL_SIZE = 18
+
+
+def _fits(evs: list, room: float) -> int:
+    """How many of a day's events have a line of their own in `room`."""
+    return min(len(evs), max(0, int(room // CELL_FIRST)))
+
+
+def _cell_events(c: Canvas, evs: list, cx, top, cw, bottom, inside: bool) -> None:
+    """A day's events in its cell: as many as have a line, and with room left over, the titles cut short wrap onto a
+    second line (a third when there is still room), the earliest first."""
+    n = _fits(evs, bottom - top)
+    shown = evs[:n]
+    tw = cw - 21
+    lines = []
+    for e in shown:
+        f = _font(CELL_SIZE * c.k, 650 if e["allDay"] else 560 if inside else 380)
+        lines.append((f, wrap(e["title"], f, (tw - (4 if e["allDay"] else 0)) * c.k, 3)))
+    used = [1] * len(shown)
+    spare = (bottom - top) - n * CELL_FIRST
+    for want in (2, 3):
+        for i, (f, ln) in enumerate(lines):
+            if len(ln) >= want and used[i] == want - 1 and spare >= CELL_MORE:
+                used[i] += 1
+                spare -= CELL_MORE
+    ey = top
+    for e, (f, ln), k in zip(shown, lines, used):
+        ink = INK.get(e["ink"], BLACK)
+        text = ln[:k] if k == len(ln) else ln[:k - 1] + [fit(" ".join(ln[k - 1:]), f, (tw - (4 if e["allDay"] else 0)) * c.k)]
+        h = CELL_FIRST + (k - 1) * CELL_MORE
+        if e["allDay"]:  # an all-day event: a bar of its ink, the words on it
+            c.box((cx + 5, ey, cx + cw - 5, ey + h - 3), ink, r=5)
+        else:  # a bar of its calendar's ink to the left
+            c.box((cx + 6, ey + 1, cx + 10, ey + h - 5), ink)
+        tx = cx + (12 if e["allDay"] else 16)
+        for m, t in enumerate(text):
+            c.text(tx, ey + 10.5 + m * CELL_MORE, t, CELL_SIZE, 650 if e["allDay"] else 560 if inside else 380,
+                   (BLACK if ink == YELLOW else WHITE) if e["allDay"] else BLACK, anchor="lm")
+        ey += h
 
 
 # ---- the weather
