@@ -4,6 +4,7 @@ import datetime as dt
 import io
 
 import pytest
+from zoneinfo import ZoneInfo
 
 from iosuite_shared import apppasswords, users
 
@@ -177,14 +178,15 @@ def test_feed_event_details(client, apps_answer):
 def test_days_for_a_month(client, apps_answer):
     """A month's grid asks for its six weeks at once: the events by day, each as the feed has them."""
     table, asked, _ = apps_answer
-    table[("iocalendar", "/api/calendars")] = {"items": [{"id": 2, "color": "#2266aa", "name": "Personal", "mine": True}]}
+    table[("iocalendar", "/api/calendars")] = {"items": [{"id": 2, "color": "#2266aa", "name": "Family", "mine": False}]}
+    table[("iocalendar", "/api/members")] = {"items": [{"id": 7, "name": "ava", "displayName": "Ava", "color": "#2266aa"}]}
     table[("iocalendar", "/api/occurrences")] = lambda p: {"items": [
-        {"calendarId": 2, "title": "Trip", "start": "2027-01-04", "end": "2027-01-07", "allDay": True, "location": ""},
+        {"calendarId": 2, "title": "Trip", "start": "2027-01-04", "end": "2027-01-07", "allDay": True, "location": "", "members": [7]},
         {"calendarId": 2, "title": "Dentist", "start": "2027-01-12T09:30:00-05:00", "end": "2027-01-12T10:00:00-05:00", "allDay": False, "location": "12 Main St, Town"}]}
     d = client.get("/api/wall/days?tz=America/New_York&start=2026-12-27&days=42").json()
     assert [x["date"] for x in d["days"]] == ["2027-01-04", "2027-01-12"] and d["more"] == 0
     trip, dentist = d["days"][0]["items"][0], d["days"][1]["items"][0]
-    assert trip["allDay"] and trip["day"] == "2027-01-04" and trip["endDay"] == "2027-01-07" and trip["who"][0]["name"].lower() == "alex"
+    assert trip["allDay"] and trip["day"] == "2027-01-04" and trip["endDay"] == "2027-01-07" and trip["who"][0]["name"] == "Ava"
     assert dentist["place"] == "12 Main St" and dentist["s"] and not dentist["allDay"]
     start = next(p["start"] for _, path, p, _ in asked if path == "/api/occurrences")
     assert start.startswith("2026-12-27T00:00:00")
@@ -192,19 +194,19 @@ def test_days_for_a_month(client, apps_answer):
 
 
 def test_calendars_left_off_the_wall(client, apps_answer):
-    """A wall hangs where everyone reads it: the calendars the person left out in Customize are in neither the feed
-    nor the month, and a day with nothing else on is not there at all."""
+    """A wall hangs where everyone reads it: the family's calendars the person left out in Customize are in neither
+    the feed nor the month, and a day with nothing else on is not there at all."""
     table, _, _ = apps_answer
     soon = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=30)
     table[("iocalendar", "/api/calendars")] = {"items": [{"id": 1, "color": "#963522", "name": "Family", "mine": False},
-                                                         {"id": 2, "color": "#2266aa", "name": "Private", "mine": True}]}
+                                                         {"id": 2, "color": "#2266aa", "name": "School", "mine": False}]}
     table[("iocalendar", "/api/occurrences")] = lambda p: {"items": [
         {"calendarId": 1, "title": "Dinner", "start": soon.isoformat(), "end": (soon + dt.timedelta(hours=1)).isoformat(), "allDay": False, "location": ""},
         {"calendarId": 2, "title": "Appointment", "start": soon.isoformat(), "end": (soon + dt.timedelta(hours=1)).isoformat(), "allDay": False, "location": ""}]}
     titles = lambda d: [o["title"] for o in d["today"]]  # noqa: E731
     assert titles(client.get("/api/wall/feed").json()) == ["Dinner", "Appointment"]
     cals = client.get("/api/widgets/iocalendar?kind=calendars").json()["calendars"]
-    assert cals == [{"id": 1, "name": "Family", "color": "#963522", "mine": False}, {"id": 2, "name": "Private", "color": "#2266aa", "mine": True}]
+    assert cals == [{"id": 1, "name": "Family", "color": "#963522", "mine": False}, {"id": 2, "name": "School", "color": "#2266aa", "mine": False}]
     assert client.put("/api/me/layout", json={"wallCalendarsOff": [2]}).json()["wallCalendarsOff"] == [2]
     assert titles(client.get("/api/wall/feed").json()) == ["Dinner"]
     table[("iocalendar", "/api/occurrences")] = lambda p: {"items": [
@@ -212,27 +214,43 @@ def test_calendars_left_off_the_wall(client, apps_answer):
         {"calendarId": 2, "title": "Appointment", "start": "2027-01-12T09:30:00-05:00", "end": "2027-01-12T10:00:00-05:00", "allDay": False, "location": ""}]}
     d = client.get("/api/wall/days?tz=America/New_York&start=2026-12-27&days=42").json()
     assert [(x["date"], [o["title"] for o in x["items"]]) for x in d["days"]] == [("2027-01-04", ["Trip"])]
-    for bad in (["Private"], [0], [True], 2, [2.5]):
+    for bad in (["School"], [0], [True], 2, [2.5]):
         assert client.put("/api/me/layout", json={"wallCalendarsOff": bad}).status_code == 400, bad
 
 
-def test_feed_says_whose_an_event_on_a_calendar_of_ones_own_is(client, apps_answer):
-    """The wall is read by the whole family: an event on a calendar of the person signed in, tagged with no one, is
-    theirs; one on a shared calendar is nobody's in particular, and a tag is what it says."""
+def test_a_wall_has_the_familys_calendars_only(client, apps_answer):
+    """The wall is read by everyone who walks by: an event on a calendar of the person it is signed in as is on
+    neither the feed nor the month, whoever it is tagged with; one on a shared calendar is, with the tag it has. And
+    what is left out takes no room: the week still carries its events, and what comes next is the family's."""
     table, _, _ = apps_answer
-    soon = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=30)
+    zone = ZoneInfo("America/New_York")
+    now = dt.datetime.now(zone)
+    soon = now + dt.timedelta(minutes=30)
     table[("iocalendar", "/api/calendars")] = {"items": [{"id": 1, "color": "#963522", "name": "Family", "mine": False},
                                                          {"id": 2, "color": "#2266aa", "name": "Personal", "mine": True}]}
     table[("iocalendar", "/api/members")] = {"items": [{"id": 7, "name": "ava", "displayName": "Ava", "color": "#2266aa"}]}
-    ev = lambda cal, title, **more: {"calendarId": cal, "title": title, "start": soon.isoformat(), "end": (soon + dt.timedelta(hours=1)).isoformat(),  # noqa: E731
-                                     "allDay": False, "location": "", **more}
-    table[("iocalendar", "/api/occurrences")] = lambda p: {"items": [ev(2, "PTO"), ev(1, "Dinner"), ev(2, "Recital", members=[7])]}
+    ev = lambda cal, title, at=soon, **more: {"calendarId": cal, "title": title, "start": at.isoformat(), "end": (at + dt.timedelta(hours=1)).isoformat(),  # noqa: E731
+                                              "allDay": False, "location": "", **more}
+    table[("iocalendar", "/api/occurrences")] = lambda p: {"items": [ev(2, "PTO"), ev(1, "Dinner"), ev(2, "Review", members=[7]), ev(1, "Recital", members=[7])]}
     d = client.get("/api/wall/feed?tz=America/New_York").json()
     by = {e["title"]: e for e in d["today"]}
-    assert [w["name"].lower() for w in by["PTO"]["who"]] == ["alex"] and by["PTO"]["who"][0]["color"]
-    assert "who" not in by["Dinner"]
-    assert by["Recital"]["who"] == [{"name": "Ava", "color": "#2266aa"}]
+    assert sorted(by) == ["Dinner", "Recital"]
+    assert "who" not in by["Dinner"] and by["Recital"]["who"] == [{"name": "Ava", "color": "#2266aa"}]
     assert all("own" not in e for e in d["today"])
+    m = client.get(f"/api/wall/days?tz=America/New_York&start={now.date().isoformat()}&days=7").json()
+    assert sorted(o["title"] for x in m["days"] for o in x["items"]) == ["Dinner", "Recital"]
+
+    # a week full of one's own: the family's event after them is still there, and it is what comes next
+    day = lambda n: (now + dt.timedelta(days=n)).replace(hour=12, minute=0, second=0, microsecond=0)  # noqa: E731
+    week = [ev(2, f"Meeting {i}", day(1 + i % 3)) for i in range(20)] + [ev(1, "Game", day(4))]
+
+    def occurrences(p):
+        a, b = dt.datetime.fromisoformat(p["start"]), dt.datetime.fromisoformat(p["end"])
+        return {"items": [o for o in [ev(2, "Standup")] + week if a <= dt.datetime.fromisoformat(o["start"]) < b]}
+    table[("iocalendar", "/api/occurrences")] = occurrences
+    d = client.get("/api/wall/feed?tz=America/New_York").json()
+    assert d["today"] == [] and [(x["date"], [o["title"] for o in x["items"]]) for x in d["days"]] == [(day(4).date().isoformat(), ["Game"])]
+    assert d["next"]["title"] == "Game"
 
 
 def test_page_ticks_a_task(client, apps_answer):

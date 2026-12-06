@@ -181,8 +181,9 @@ function wallEvent(o) {
 }
 /** Today (what is left of it) and the coming days, a line per event, with today's and tomorrow's birthdays on top. */
 async function wallAgenda(el, has, off) {
-  // a wall is read by everyone who walks by: the calendars left out in Customize are not on it
-  const shown = (items) => (items || []).filter((o) => !off.includes(o.calendarId));
+  // a wall is read by everyone who walks by: it has the family's calendars only (own: a calendar of the viewer's own),
+  // and not those left out in Customize
+  const shown = (items) => (items || []).filter((o) => !o.own && !off.includes(o.calendarId));
   const [today, week, bdays] = await Promise.all([has('iocalendar') ? widget('iocalendar', { n: 6 }) : null, has('iocalendar') ? widget('iocalendar', { kind: 'week' }) : null,
     has('iocontact') ? widget('iocontact') : null]);
   if (!el.isConnected) return;
