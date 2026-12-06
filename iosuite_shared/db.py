@@ -96,6 +96,7 @@ SCHEMA = [
         created_at BIGINT NOT NULL,
         last_used_at BIGINT NULL,
         scope VARCHAR(32) NOT NULL DEFAULT '',
+        device TINYINT NOT NULL DEFAULT 0,
         INDEX idx_ios_app_passwords_prefix (prefix),
         INDEX idx_ios_app_passwords_user (user_id),
         FOREIGN KEY (user_id) REFERENCES ios_users(id) ON DELETE CASCADE

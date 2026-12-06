@@ -148,15 +148,19 @@ def tile(local, tz, n, kind):
     earlier years, one from each year first (the most recent years first), then the rest of those years; count is
     how many there are in all. On a day without any, n photos picked at random from the library (with w and h: the
     wall display prefers landscape ones). kind asks for one of the two (onthisday still falls back to rediscover).
-    For the wall display, kind "favorites" (the viewer's) or "album:<id>" (one of the app's albums the viewer may
-    see) picks n of those at random ({kind, items}; none: the library's, as rediscover), and "albums" lists the albums
-    to choose from: {kind: albums, albums: [{id, name, n}]}."""
+    For the wall display, kind "favorites" (the viewer's), "album:<id>" (one of the app's albums the viewer may see)
+    or "smart:<id>" (a smart album, its saved search run live) picks n of those at random ({kind, items}; none: the
+    library's, as rediscover), and "albums" lists the albums and smart albums to choose from: {kind: albums, albums:
+    [{id, name, n}], smart: [{id, name}]}. On this day, rediscover and favorites leave out the photos kept out of
+    memories and walls (iopix/data/surfaced.py); an album or smart album chosen for the wall shows all its photos."""
     n = n or 4
     if kind == "albums":
         state = local.get("/api/state")
         return {"kind": "albums", "albums": [{"id": a.get("id"), "name": a.get("name"), "n": a.get("n") or 0}
-                                             for a in state.get("albums") or [] if a.get("id") and a.get("name")]}
-    pick = {"fav": "1"} if kind == "favorites" else {"ualbum": kind[6:]} if kind.startswith("album:") and kind[6:].isdigit() else None
+                                             for a in state.get("albums") or [] if a.get("id") and a.get("name")],
+                "smart": [{"id": s.get("id"), "name": s.get("name")} for s in state.get("searches") or [] if s.get("id") and s.get("name")]}
+    pick = ({"fav": "1"} if kind == "favorites" else {"ualbum": kind[6:]} if kind.startswith("album:") and kind[6:].isdigit()
+            else {"search": kind[6:]} if kind.startswith("smart:") and kind[6:].isdigit() else None)
     if pick:
         items = _random(local, n, pick)
         if items:
@@ -165,7 +169,7 @@ def tile(local, tz, n, kind):
     today = dt.datetime.now(_zone(tz)).date()
     by_year: dict[int, list] = {}
     if kind != "rediscover":
-        got = local.get("/api/photos", {"md": today.strftime("%m-%d"), "type": "photo"})
+        got = local.get("/api/photos", {"md": today.strftime("%m-%d"), "type": "photo", "surface": "1"})
         for pid, ts in zip(got.get("id") or [], got.get("ts") or []):
             if ts is None:
                 continue

@@ -2,6 +2,7 @@
 the sidecar and of the file. A leaf module: edits, scanner, metaedit, versions, importer and the rest import it
 without pulling the whole editing machinery (and its imports) in."""
 import os
+import unicodedata
 from pathlib import Path
 
 from iopix import config
@@ -17,6 +18,25 @@ def rel(path: str) -> Path:
         return Path(path).resolve().relative_to(config.PHOTOS_ROOT)
     except ValueError:
         return Path(*Path(path).resolve().parts[1:])
+
+
+def on_disk(path: str):
+    """Where this file really is: the path itself, or the same name spelled in the folder with its accents composed
+    the other way (NFC/NFD: a Mac writes "é" as e plus an accent, digiKam and most programs as one character; Linux
+    keeps the two apart, macOS does not); None when neither is there."""
+    if os.path.exists(path):
+        return path
+    folder, name = os.path.split(path)
+    want = unicodedata.normalize("NFC", name)
+    if want == name and unicodedata.normalize("NFD", name) == name:
+        return None  # nothing to spell another way
+    try:
+        for n in os.listdir(folder or "."):
+            if unicodedata.normalize("NFC", n) == want:
+                return os.path.join(folder, n)
+    except OSError:
+        pass
+    return None
 
 
 def backup_path(photo_path: str) -> Path:

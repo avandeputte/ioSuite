@@ -15,7 +15,7 @@
       {%- if behind.size > 0 %}<span class="label label--small label--gray lg:label--base" data-clamp="2">Not up to date: {{ behind | join: ", " }}</span>{% endif %}
   {%- endunless %}
 </div>
-<div class="title_bar">
+<div class="title_bar io-bar-green">
   <img class="image" src="{{ iosuite_icon }}">
   <span class="title">Bills this week</span>
   <span class="instance">{{ updated }}</span>

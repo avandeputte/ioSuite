@@ -146,15 +146,23 @@ def _ask(request, key: str, **kw):
         return None
 
 
-def _weather(w: dict | None, today: dt.date) -> dict | None:
-    """{temp, text, icon, hi, lo, rain, days: [{day, hi, lo, text}]} from the wall feed's weather (already in the suite's
-    units), or None."""
+def warmth(v, imperial: bool) -> str:
+    """The ink a temperature is printed in on a colour screen: blue below 50°F (10°C), red from 77°F (25°C), else ""."""
+    if v is None:
+        return ""
+    c = (v - 32) * 5 / 9 if imperial else v
+    return "blue" if c < 10 else "red" if c >= 25 else ""
+
+
+def _weather(w: dict | None, today: dt.date, imperial: bool = False) -> dict | None:
+    """{temp, ink, text, icon, hi, lo, rain, days: [{day, hi, lo, text}]} from the wall feed's weather (already in the suite's
+    units, imperial or not), or None."""
     if not w:
         return None
     deg = (lambda v: "" if v is None else f"{v}°")
     days = w.get("days") or []
     first = next((d for d in days if d.get("date") == today.isoformat()), None)
-    return {"temp": deg(w.get("temp")), "text": w.get("text") or "", "icon": _glyph(w.get("icon")),
+    return {"temp": deg(w.get("temp")), "ink": warmth(w.get("temp"), imperial), "text": w.get("text") or "", "icon": _glyph(w.get("icon")),
             "hi": deg(first.get("max")) if first else "", "lo": deg(first.get("min")) if first else "",
             "rain": f"{first['rain']}%" if first and first.get("rain") else "",
             "days": [{"day": dt.date.fromisoformat(d["date"]).strftime("%a"), "hi": deg(d.get("max")), "lo": deg(d.get("min")),
@@ -228,7 +236,7 @@ def _today(request, z, now, h24):
     for b in dates:
         born = b.get("label", "birthday") == "birthday"
         put(today + dt.timedelta(days=b["in"]), -0.5, b.get("name"), "Birthday" if born else str(b.get("label") or "").capitalize(),
-            (f"\u00b7 turns {b['turns']}" if born else f"\u00b7 {b['turns']} years") if b.get("turns") else "")
+            (f"\u00b7 turns {b['turns']}" if born else f"\u00b7 {b['turns']} years") if b.get("turns") else "", color="#ff0000")  # red on a colour screen
 
     def events(day, items):
         for o in items or []:
@@ -274,7 +282,7 @@ def _today(request, z, now, h24):
         out.append({"label": f"{day_name(d, today)} \u00b7 {month_day(d)}", "rows": rows(d)[:left], "more": 0})
         left -= len(out[-1]["rows"])
     cal, tasks = f.get("today") is not None, f.get("tasks") is not None
-    return {"weather": _weather(f.get("weather"), today), "list": out,
+    return {"weather": _weather(f.get("weather"), today, f.get("units") == "imperial"), "list": out,
             "none": "Nothing planned or due today" if cal and tasks else "Nothing planned today" if cal else "Nothing due today" if tasks else "No birthdays today"}
 
 
@@ -315,7 +323,9 @@ def _docs(request, z, now, h24):
         when = ("Expired " + in_days(days) if days is not None and days < 0 else "Expires " + in_days(days)) if days is not None else ""
         items.append({"title": (x.get("title") or "(no title)")[:60], "kind": x.get("kind") or "", "who": ", ".join(x.get("people") or [])[:40]
                       if isinstance(x.get("people"), list) else str(x.get("people") or "")[:40],
-                      "when": when.replace("Expired today", "Expires today"), "date": date, "expired": x.get("state") == "expired"})
+                      "when": when.replace("Expired today", "Expires today"), "date": date, "expired": x.get("state") == "expired",
+                      # on a colour screen: red when it ran out, yellow within a month, green after
+                      "ink": "red" if x.get("state") == "expired" or (days is not None and days < 0) else "yellow" if days is not None and days <= 31 else "green"})
     return {"items": items, "more": d.get("more") or 0, "expired": d.get("expired") or 0}
 
 
@@ -327,11 +337,11 @@ def _health(request, z, now, h24):
     top = max([w.get("steps") or 0 for w in week] + [1])
     done = [w["steps"] for w in week if w.get("steps") is not None]
     rings = []
-    for k, unit, name in (("move", "kcal", "Move"), ("exercise", "min", "Exercise"), ("stand", "h", "Stand")):
+    for k, unit, name, ring in (("move", "kcal", "Move", "red"), ("exercise", "min", "Exercise", "green"), ("stand", "h", "Stand", "blue")):
         r = h.get("rings") or {}
         if r.get(k) is not None:
             goal = r.get(f"{k}Goal")
-            rings.append({"name": name, "value": f"{round(r[k])}", "goal": f"{round(goal)}" if goal else "", "unit": unit,
+            rings.append({"name": name, "ink": ring, "value": f"{round(r[k])}", "goal": f"{round(goal)}" if goal else "", "unit": unit,
                           "pct": min(100, round(100 * r[k] / goal)) if goal else 0})
     s = h.get("sleep") or {}
     return {"steps": thousands(h.get("steps")) or "0", "rings": rings, "sleep": minutes(s.get("asleep")), "in_bed": minutes(s.get("inBed")),
@@ -428,11 +438,11 @@ def _forecast(request, z, now, h24):
         note = f"{r.get('what') or 'Rain'} from {clock(dt.datetime.fromtimestamp(r['from'], z), h24)}"
     elif r and "until" in r:
         note = f"{r.get('what') or 'Rain'} until {clock(dt.datetime.fromtimestamp(r['until'], z), h24)}" if r.get("until") else f"{r.get('what') or 'Rain'} for the next hours"
-    return {"place": short_place(w.get("place")), "temp": deg(w.get("temp")), "text": w.get("text") or "", "icon": _glyph(w.get("icon")),
+    return {"place": short_place(w.get("place")), "temp": deg(w.get("temp")), "ink": warmth(w.get("temp"), imperial), "text": w.get("text") or "", "icon": _glyph(w.get("icon")),
             "feels": deg(round(feels)) if feels is not None else "", "hi": deg(first.get("max")), "lo": deg(first.get("min")), "rain": pct(first.get("rain")),
             "note": note, "wind": f"{round(wind)} {'mph' if imperial else 'km/h'}" if wind is not None else "",
             "humidity": f"{round(c['humidity'])}%" if c.get("humidity") is not None else "", "uv": str(round(c["uv"])) if c.get("uv") is not None else "",
-            "hours": [{"time": clock(dt.datetime.fromtimestamp(h["t"], z), h24), "icon": _glyph(h.get("icon")), "temp": deg(h.get("temp")), "rain": pct(h.get("rain")),
+            "hours": [{"time": clock(dt.datetime.fromtimestamp(h["t"], z), h24), "icon": _glyph(h.get("icon")), "temp": deg(h.get("temp")), "ink": warmth(h.get("temp"), imperial), "rain": pct(h.get("rain")),
                        "y": round(100 * (warm - h["temp"]) / (warm - cool)) if h.get("temp") is not None and warm > cool else 50} for h in hours],
             "days": days[:5]}
 

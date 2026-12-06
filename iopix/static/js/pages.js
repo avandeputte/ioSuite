@@ -91,7 +91,7 @@ export async function showExplore() {
       pill('Videos', S.META.videos, { type: 'video' }), pill('★★★★★', count(S.META.ratings, 5), { rating: 5 }),
       pill('★★★ and up', S.META.ratings.filter((r) => r[0] >= 3).reduce((a, r) => a + r[1], 0), { rating: 3 }),
       S.USER?.person && S.tagById.get(S.USER.person) ? pill('Photos of me', S.tagById.get(S.USER.person).nAll, { tag: S.USER.person }) : null,
-      pill('Untagged', null, { untagged: 1 }),
+      pill('Untagged', null, { untagged: 1 }), pill('Date unknown', null, { dated: 0 }),
       pill('No location', S.META.total - S.META.geotagged, { geo: 0 }), pill('Favorites', ST.fav.size, { fav: 1 }),
       h('a', { class: 'pill', href: '#/duplicates' }, 'Duplicate files'),
       h('a', { class: 'pill', href: '#/events' }, 'Events & trips'), pill('Contains text', null, { hastext: 1 }), pill('Blurry', null, { blurry: 1 }),
@@ -122,7 +122,7 @@ export async function showExplore() {
     detected.hidden = false;
   }).catch(() => {});
   try {
-    const d = await api(`api/photos?md=${md}`);
+    const d = await api(`api/photos?md=${md}&surface=1`);  // without the photos kept out of memories (Settings › Display); See all has them
     if (S.route.view !== 'explore' || !d.count) return;
     for (let i = 0; i < Math.min(d.count, 8); i++) {  // one row or so; "See all" has the rest
       strip.append(h('div', { class: 'tile', style: `--ar:${Math.max(0.5, Math.min(2.2, d.w[i] / (d.h[i] || 1))).toFixed(3)}`, title: dfDay.format(date(d.ts[i])),

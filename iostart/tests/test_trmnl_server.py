@@ -200,6 +200,77 @@ def test_a_screen_in_color(client, apps_answer):
     assert r.status_code == 400 and "color" in r.text
 
 
+def test_a_device_hung_upright(client, apps_answer):
+    """A device hung on its side: its screens drawn standing (the markup's portrait layout), sent as the panel lies,
+    turned against the way the device was turned; the preview shows it standing."""
+    out = client.__class__(client.app)
+    e = device(Model="reterminal_e1004", Width="1200", Height="1600")
+    s = out.get("/api/setup", headers=e).json()
+    d = client.post("/api/trmnl/devices", json={"code": s["friendly_id"]}).json()
+    assert d["turn"] == ""
+    client.put(f"/api/trmnl/devices/{d['id']}", json={"playlist": [{"layout": "full", "screens": ["health"]}]})
+    lying = out.get("/api/display", headers={**e, "Access-Token": s["api_key"]}).json()
+    assert client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": "right"}).json()["turn"] == "right"
+    upright = picture(client, f"/api/trmnl/devices/{d['id']}/preview.png")
+    assert upright.size == (1200, 1600) and upright.mode == "P"
+    a = out.get("/api/display", headers={**e, "Access-Token": s["api_key"]}).json()
+    assert a["filename"] != lying["filename"]  # a new picture: the device draws it
+    sent = picture(out, a["image_url"])
+    assert sent.size == (1600, 1200) and sent.mode == "P"
+    assert trmnldraw.same(sent.transpose(Image.Transpose.ROTATE_270), upright) < 0.01  # top to the right (its time may be a minute on)
+    client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": "left"})
+    sent = picture(out, out.get("/api/display", headers={**e, "Access-Token": s["api_key"]}).json()["image_url"])
+    assert trmnldraw.same(sent.transpose(Image.Transpose.ROTATE_90), upright) < 0.01
+    assert client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": "down"}).status_code == 400
+    assert client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": ""}).json()["turn"] == ""
+    assert picture(client, f"/api/trmnl/devices/{d['id']}/preview.png").size == (1600, 1200)
+    small = device(mac="AA:BB:CC:00:11:44")  # a black-and-white TRMNL upright: its grays survive the turn
+    s = out.get("/api/setup", headers=small).json()
+    d = client.post("/api/trmnl/devices", json={"code": s["friendly_id"]}).json()
+    client.put(f"/api/trmnl/devices/{d['id']}", json={"turn": "right", "bits": 2})
+    sent = picture(out, out.get("/api/display", headers={**small, "Access-Token": s["api_key"]}).json()["image_url"])
+    assert sent.size == (800, 480) and grays(sent) <= 4
+
+
+def test_the_month_board(client, apps_answer):
+    """The month board: a screen of this server alone for a large screen, drawn in the panel's inks, the month's
+    events from ioCalendar in it; refused on a small screen and in a mashup."""
+    from iostart.trmnl import board
+    from iostart.trmnl import push as trmnlpush
+    out = client.__class__(client.app)
+    e = device(Model="reterminal_e1004", Width="1200", Height="1600")
+    s = out.get("/api/setup", headers=e).json()
+    d = client.post("/api/trmnl/devices", json={"code": s["friendly_id"]}).json()
+    client.put("/api/trmnl", json={"tz": TZ})
+    st = client.get("/api/trmnl").json()
+    assert any(x["key"] == "board" and x["full"] and x["large"] for x in st["deviceScreens"])
+    assert client.put(f"/api/trmnl/devices/{d['id']}", json={"playlist": [{"layout": "1Lx1R", "screens": ["board", "today"]}]}).status_code == 400
+    r = client.put(f"/api/trmnl/devices/{d['id']}", json={"playlist": [{"layout": "full", "screens": ["board"]}], "turn": "right"}).json()
+    assert r["playlist"] == [{"layout": "full", "screens": ["board"]}]
+    img = picture(out, out.get("/api/display", headers={**e, "Access-Token": s["api_key"]}).json()["image_url"])
+    assert img.size == (1600, 1200) and img.mode == "P"  # as the panel lies
+    assert {rgb for _, rgb in img.convert("RGB").getcolors(16)} <= set(trmnldraw.PALETTE)
+    assert picture(client, f"/api/trmnl/devices/{d['id']}/preview.png").size == (1200, 1600)
+    # what it read: this month from its first Monday, with the family's events of the apps' stand-ins, their times
+    # (not those of alex's own calendar), today's tasks
+    from iostart import wall
+    table = apps_answer[0]
+    table[("iocalendar", "/api/calendars")] = {"items": [{"id": 1, "color": "#963522"}, {"id": 2, "color": "#2266aa", "mine": True}]}
+    family = table[("iocalendar", "/api/occurrences")]
+    table[("iocalendar", "/api/occurrences")] = lambda p: {"items": family(p)["items"] + [
+        {"calendarId": 2, "title": "Mounjaro", "start": p["start"], "end": p["start"], "allDay": False, "location": ""}]}
+    wall.forget()
+    got = board.data(trmnlpush.asker(users.find("alex")["id"]), TZ)
+    evs = [e for x in got["days"].values() for e in x]
+    assert any(e["title"] in ("Dinner", "Dentist") and e["time"] for e in evs) and not any(e["title"] == "Mounjaro" for e in evs)
+    assert got["start"] <= got["today"] and got["tasks"]["items"] and got["tasks"]["birthdays"]
+    small = device(mac="AA:BB:CC:00:11:33")
+    s = out.get("/api/setup", headers=small).json()
+    d = client.post("/api/trmnl/devices", json={"code": s["friendly_id"]}).json()
+    r = client.put(f"/api/trmnl/devices/{d['id']}", json={"playlist": [{"layout": "full", "screens": ["board"]}]})
+    assert r.status_code == 400 and "large screen" in r.text
+
+
 def test_only_its_owner(client, paired):
     from iosuite_shared import testing
     out, key, dev = paired
@@ -289,7 +360,12 @@ def test_deleting_a_person_takes_their_devices(client, paired):
 
 def test_the_address_for_a_device(monkeypatch):
     from iosuite_shared import suite
+    from iostart import config
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://start.example.com/")
     monkeypatch.setattr(suite, "local_url", lambda app=None, door="web", **k: "http://192.168.1.20:8630")
+    assert trmnlserver.address() == "https://start.example.com"  # the name people know, not an IP address that can change
+    assert trmnlserver.local_address() == "http://192.168.1.20:8630"
+    monkeypatch.setattr(config, "PUBLIC_URL", "")
     assert trmnlserver.address() == "http://192.168.1.20:8630"
     monkeypatch.setattr(suite, "local_url", lambda app=None, door="web", **k: "http://127.0.0.1:8630")
     assert trmnlserver.address() is None  # on this machine only: a device cannot reach it
@@ -460,3 +536,69 @@ def test_pictures_to_look_at(client, apps_answer):
     apppasswords.forget()
     a = out.get("/api/display", headers=device(key=s["api_key"])).json()
     open(f"{where}/revoked.png", "wb").write(out.get(a["image_url"]).content)
+
+
+def test_photos_in_turn(client, paired, monkeypatch):
+    """A playlist entry may be a photo of ioPix's, filling the display: from the device's own album, else the wall
+    display's choice; a new one at each turn, the ones shown lately not again while others are there."""
+    from iostart import widgets
+    out, key, dev = paired
+    asked, drawn = [], []
+    def tile(who, app, tz="", kind="", n=0, q=""):  # noqa: E306
+        asked.append(kind)
+        return {"items": [{"id": 7, "w": 400, "h": 300}, {"id": 8, "w": 400, "h": 300}, {"id": 9, "w": 300, "h": 400}]}
+    def image(who, app, kind, pid, p=""):  # noqa: E306
+        drawn.append(pid)
+        buf = io.BytesIO()
+        Image.new("RGB", (400, 300), (200, 120, 40)).save(buf, "JPEG")
+        return buf.getvalue(), "image/jpeg"
+    monkeypatch.setattr(widgets, "get", tile)
+    monkeypatch.setattr(widgets, "image", image)
+    st = client.get("/api/trmnl").json()
+    assert any(s["key"] == "photos" and s["full"] for s in st["deviceScreens"])
+    for bad in ({"playlist": [{"layout": "1Lx1R", "screens": ["photos", "today"]}]}, {"photos": "off"}, {"photos": "album:x y"}):
+        assert client.put(f"/api/trmnl/devices/{dev}", json=bad).status_code == 400, bad
+    d = client.put(f"/api/trmnl/devices/{dev}", json={"playlist": [{"layout": "full", "screens": ["photos"]}], "photos": "album:12"}).json()
+    assert d["playlist"] == [{"layout": "full", "screens": ["photos"]}] and d["photos"] == "album:12"
+    img = picture(out, out.get("/api/display", headers=device(key=key)).json()["image_url"])
+    assert img.size == (800, 480) and grays(img) == 2 and asked == ["album:12"] and drawn[-1] in ("7", "8")  # lying down, as the panel
+    first = drawn[-1]
+    trmnlserver.db.ex("UPDATE prt_trmnl_devices SET state = JSON_SET(state, '$.photo.at', 0) WHERE id = %s", (dev,))
+    picture(out, out.get("/api/display", headers=device(key=key)).json()["image_url"])
+    assert drawn[-1] in ("7", "8") and drawn[-1] != first  # the next turn: the other one of the panel's shape
+    assert client.put(f"/api/trmnl/devices/{dev}", json={"photos": "smart:3"}).json()["photos"] == "smart:3"  # an ioPix smart album
+    picture(client, f"/api/trmnl/devices/{dev}/preview.png")
+    assert asked[-1] == "smart:3"
+    assert client.put(f"/api/trmnl/devices/{dev}", json={"photos": ""}).json()["photos"] == ""
+    picture(client, f"/api/trmnl/devices/{dev}/preview.png")
+    assert asked[-1] == "rediscover"  # as the wall display
+    monkeypatch.setattr(widgets, "get", lambda *a, **k: {"items": []})
+    trmnlserver.db.ex("UPDATE prt_trmnl_devices SET state = JSON_REMOVE(state, '$.photo') WHERE id = %s", (dev,))
+    assert picture(client, f"/api/trmnl/devices/{dev}/preview.png").size == (800, 480)  # a notice: none to show
+
+
+def test_a_photo_each_way(client, apps_answer, monkeypatch):
+    """How a photo is matched to a colour panel's inks is the device's choice: one of the looks, or all of them side by side."""
+    from iostart import widgets
+    out = client.__class__(client.app)
+    e = device(Model="reterminal_e1002")
+    s = out.get("/api/setup", headers=e).json()
+    d = client.post("/api/trmnl/devices", json={"code": s["friendly_id"]}).json()
+    buf = io.BytesIO()
+    Image.linear_gradient("L").resize((400, 300)).convert("RGB").save(buf, "JPEG")
+    monkeypatch.setattr(widgets, "get", lambda *a, **k: {"items": [{"id": 7, "w": 400, "h": 300}]})
+    monkeypatch.setattr(widgets, "image", lambda *a, **k: (buf.getvalue(), "image/jpeg"))
+    r = client.put(f"/api/trmnl/devices/{d['id']}", json={"playlist": [{"layout": "full", "screens": ["photos"]}], "photoLook": "compare"}).json()
+    assert r["photoLook"] == "compare" and r["bits"] == "color"
+    img = picture(client, f"/api/trmnl/devices/{d['id']}/preview.png")
+    assert img.size == (800, 480) and img.mode == "P"
+    rgb = img.convert("RGB")
+    looks = len(trmnldraw.LOOKS)
+    parts = [rgb.crop((n * (800 // looks) + 40, 60, (n + 1) * (800 // looks) - 6, 480)).tobytes() for n in range(looks)]
+    assert looks == 4 and len(set(parts)) == looks  # each look of the same cut
+    seen = {img.tobytes()}
+    for look in trmnldraw.LOOKS:  # each of them alone, the device's choice
+        assert client.put(f"/api/trmnl/devices/{d['id']}", json={"photoLook": look}).json()["photoLook"] == look
+        seen.add(picture(client, f"/api/trmnl/devices/{d['id']}/preview.png").tobytes())
+    assert len(seen) == 1 + looks
+    assert client.put(f"/api/trmnl/devices/{d['id']}", json={"photoLook": "sepia"}).status_code == 400

@@ -3,13 +3,13 @@
   {%- unless missing %}
   <div class="flex flex--row flex--center gap lg:gap--large">
     <img class="image w--12 h--12 lg:w--20 lg:h--20 {{ grays_only }}" src="data:image/svg+xml;base64,{{ wx_open | append: wx[icon] | append: '</svg>' | base64_encode }}"><img class="image w--12 h--12 lg:w--20 lg:h--20 {{ inks_only }}" src="data:image/svg+xml;base64,{{ wx_open | append: wx_ink[icon] | append: '</svg>' | base64_encode }}">
-    <span class="value value--xlarge lg:value--xxlarge">{{ temp }}</span>
+    <span class="value value--xlarge lg:value--xxlarge{% if ink != blank %} io-{{ ink }}{% endif %}">{{ temp }}</span>
   </div>
-  <span class="label lg:label--large">{{ text }}{% if hi != "" %} &middot; {{ hi }} / {{ lo }}{% endif %}</span>
+  <span class="label lg:label--large"><span>{{ text }}{% if hi != "" %} &middot; <span class="io-red">{{ hi }}</span> / <span class="io-blue">{{ lo }}</span>{% endif %}</span></span>
   {%- if note != "" %}<span class="label label--small label--primary {{ on_grays }} lg:label--base">{{ note }}</span>{% endif %}
   {%- endunless %}
 </div>
-<div class="title_bar">
+<div class="title_bar io-bar-blue">
   <img class="image" src="{{ iosuite_icon }}">
   <span class="title">Weather</span>
   <span class="instance">{{ place }}</span>

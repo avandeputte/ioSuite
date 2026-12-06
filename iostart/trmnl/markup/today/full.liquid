@@ -1,26 +1,26 @@
 <div class="layout layout--col layout--top layout--stretch-x gap lg:gap--large">
-  <div class="flex flex--row flex--between w--full">
+  <div class="flex flex--row flex--between w--full portrait:flex--col portrait:flex--left lg:portrait:gap--large">
     <div class="flex flex--col flex--left">
       <span class="value value--large lg:value--xxlarge">{{ weekday }}</span>
       <span class="title lg:title--xlarge">{{ date }}</span>
     </div>
     {%- if weather %}
     <div class="item">
-      <div class="meta"></div>
+      <div class="meta"><div class="bg--blue w--full h--full {{ inks_only }}"></div></div>
       <div class="content">
         <div class="flex flex--row flex--left gap lg:gap--large">
           <img class="image w--16 h--16 lg:w--24 lg:h--24 {{ grays_only }}" src="data:image/svg+xml;base64,{{ wx_open | append: wx[weather.icon] | append: '</svg>' | base64_encode }}"><img class="image w--16 h--16 lg:w--24 lg:h--24 {{ inks_only }}" src="data:image/svg+xml;base64,{{ wx_open | append: wx_ink[weather.icon] | append: '</svg>' | base64_encode }}">
-          <span class="value value--xlarge lg:value--xxlarge">{{ weather.temp }}</span>
+          <span class="value value--xlarge lg:value--xxlarge{% if weather.ink != blank %} io-{{ weather.ink }}{% endif %}">{{ weather.temp }}</span>
         </div>
-        <span class="label lg:label--large">{{ weather.text }}{% if weather.hi != "" %} &middot; High {{ weather.hi }} &middot; Low {{ weather.lo }}{% endif %}{% if weather.rain != "" %} &middot; Rain {{ weather.rain }}{% endif %}</span>
+        <span class="label lg:label--large"><span>{{ weather.text }}{% if weather.hi != "" %} &middot; High <span class="io-red">{{ weather.hi }}</span> &middot; Low <span class="io-blue">{{ weather.lo }}</span>{% endif %}{% if weather.rain != "" %} &middot; Rain <span class="io-blue">{{ weather.rain }}</span>{% endif %}</span></span>
       </div>
     </div>
     {%- endif %}
   </div>
-  <div class="columns gap--[9px]" data-overflow="true" data-overflow-max-cols="3" data-overflow-counter="true">
+  <div class="columns gap--[9px]" data-overflow="true" data-overflow-max-cols="{% if portrait %}2{% else %}3{% endif %}" data-overflow-counter="true">
     <div class="column">
       {%- for g in list %}
-      <span class="label label--underline group-header" data-group-header="true">{{ g.label }}</span>
+      <span class="label label--underline io-blue group-header" data-group-header="true">{{ g.label }}</span>
       {%- for r in g.rows %}
       <div class="item">
         <div class="meta">{% if r.ink != blank %}<div class="bg--{{ r.ink }} w--full h--full {{ inks_only }}"></div>{% endif %}</div>
@@ -36,7 +36,7 @@
     </div>
   </div>
 </div>
-<div class="title_bar">
+<div class="title_bar io-bar-blue">
   <img class="image" src="{{ iosuite_icon }}">
   <span class="title">Today</span>
   <span class="instance">{{ date_short }} &middot; updated {{ updated }}</span>

@@ -14,7 +14,7 @@ from iopix import access, config, events, jobs as bgjobs, users
 from iopix.digikam import dbsync, dkdb, merge
 from iopix.faces import ages, facedetect, facevecs
 from iopix.photos import edits, paths, scanner
-from iopix.data import index, state as appstate
+from iopix.data import index, state as appstate, surfaced
 from iopix.geo import maps
 from iopix.ai.semantic import ready as semantic_ready, enabled as semantic_enabled, ENGINES, semantic
 from iopix.guards import face_detect_allowed
@@ -94,6 +94,7 @@ def api_tools(request: Request):
         "templates": json.loads(config.live("EDIT_TEMPLATES", "[]")), "templateFields": list(edits.TEMPLATE_FIELDS),
         "recentTags": json.loads(appstate.get_state("recent_tags", "[]")),
         "scanner": _scanner_state(),
+        "notSurfaced": surfaced.rules(),
     }
     if not users.is_admin(request.state.user):
         for k in ("paths", "database"):

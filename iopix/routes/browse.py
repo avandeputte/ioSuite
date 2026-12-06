@@ -19,10 +19,10 @@ from fastapi.responses import Response
 from iopix.ai import analysis, concepts, moments
 from iopix import access, config, iocontact, users
 from iopix.photos import edits
-from iopix.data import index, state as appstate
+from iopix.data import index, state as appstate, surfaced
 from iopix.digikam.dkdb import in_chunks
 from iopix.ai.semantic import enabled as semantic_enabled, semantic
-from iopix.data.query import SORTS
+from iopix.data.query import SORTS, timeline
 from iosuite_shared.http import jresp
 from iopix.runtime import CACHES, app_name, db, public_version, resolve, state, tag_covers
 
@@ -47,7 +47,7 @@ HAS_PEOPLE = ("(EXISTS (SELECT 1 FROM faces f WHERE f.photo_id = photos.id AND f
 @lru_cache(maxsize=64)
 def photos_cached(version: str, key: str) -> bytes:
     items = parse_qsl(key.split("|", 1)[1], keep_blank_values=True)
-    where, params, rank = resolve(items)
+    where, params, rank = resolve(timeline(items))
     d = dict(items)
     sort = SORTS.get(d.get("sort", "new"), SORTS["new"])
     con = db()
@@ -76,11 +76,21 @@ def photos_cached(version: str, key: str) -> bytes:
 
 
 @router.get("/api/random", dependencies=[access.public])
-def api_random(n: int = 12, fav: str = "", ualbum: int = 0):
+def api_random(n: int = 12, fav: str = "", ualbum: int = 0, search: int = 0):
     """Explore › Rediscover: photos picked at random from the whole library (stills): {id, w, h, ts} and the badges
     {video, geo, faces} as /api/photos gives them (by position). fav=1: from the asker's favorites only; ualbum: from
-    one of the app's albums (one the asker may see), as for the start page's wall display."""
-    where, params, _rank = resolve([("type", "photo"), *([("fav", "1")] if fav == "1" else []), *([("ualbum", str(ualbum))] if ualbum > 0 else [])])
+    one of the app's albums (one the asker may see), search: from a smart album (its saved filter, stills only), as for
+    the start page's wall display and TRMNL screens. Without the photos kept out of memories and walls (surfaced.py),
+    except from an album or smart album: one chosen for a wall shows all its photos."""
+    chosen: list = []
+    if ualbum > 0:
+        chosen = [("ualbum", str(ualbum))]
+    elif search > 0:
+        query = appstate.search_query(search)
+        if query is None:
+            return {"id": [], "w": [], "h": [], "ts": [], "video": {}, "geo": [], "faces": [], "dp": {}}
+        chosen = [(k, v) for k, v in parse_qsl(query, keep_blank_values=True) if k not in ("type", "surface", "sort")]
+    where, params, _rank = resolve([("type", "photo"), *([("fav", "1")] if fav == "1" else []), *(chosen or [("surface", "1")])])
     con = db()
     try:
         rows = con.execute(f"SELECT id, w, h, ts, video, duration, lat IS NOT NULL, {HAS_PEOPLE}, dprec FROM photos WHERE {where} ORDER BY random() LIMIT ?",
@@ -153,7 +163,8 @@ def api_photos(request: Request):
         mine = _by_viewer(request)
         who = f".u{(request.state.user or {}).get('id')}" if mine else ""
         rev = appstate.rev if mine else 0  # only those depend on the viewer's tables
-        key = f"{rev}.{semantic.key}.{index.DROPS}{who}|{request.url.query}"  # DROPS: a photo moved to the trash leaves the
+        kept_out = f".s{surfaced.key()}" if request.query_params.get("surface") == "1" else ""  # new rules, a new answer
+        key = f"{rev}.{semantic.key}.{index.DROPS}{who}{kept_out}|{request.url.query}"  # DROPS: a photo moved to the trash leaves the
         # live index without a new version, and a browser that kept the old answer must not be told it is still good
         # the answer is fixed by the index version and the cache key: their hash is its ETag (304 while unchanged)
         etag = 'W/"' + hashlib.blake2b(f"{state['version']}|{key}".encode(), digest_size=12).hexdigest() + '"'
@@ -240,7 +251,9 @@ def api_facets(request: Request):
 
 @lru_cache(maxsize=32)
 def _facets_cached(version: str, key: str) -> dict:  # `version` is only part of the cache key: a new index gets fresh facets
-    where, params, _ = resolve(parse_qsl(key.split("|", 1)[1], keep_blank_values=True))
+    items = parse_qsl(key.split("|", 1)[1], keep_blank_values=True)
+    asked = timeline(items)
+    where, params, _ = resolve(asked)
     con = db()
     try:
         # keyed, so the twenty "id IN (SELECT id FROM sel)" probes below use the b-tree
@@ -259,7 +272,7 @@ def _facets_cached(version: str, key: str) -> dict:  # `version` is only part of
         # the quick filters' counts ride along in the same pass (a photo not analysed yet matches none: NULL is not 1)
         extras = (("blurry", "sharpn < 0.1"), ("sharpest", "sharpn >= 0.8"), ("hastext", "length(ocr) >= 3"), ("bursts", "burst IS NOT NULL"),
                   ("dark", "(bright < 0.2 OR clip_lo > 0.5)"), ("bright", "(bright > 0.8 OR clip_hi > 0.3)"),
-                  ("rejects", "reject IS NOT NULL"), ("looks", "aesthn >= 0.9"), ("eyes", "eyes_closed > 0"),
+                  ("rejects", "reject IS NOT NULL"), ("undated", "dprec = 3"), ("looks", "aesthn >= 0.9"), ("eyes", "eyes_closed > 0"),
                   *((f"reject_{k}", f"(',' || reject || ',') LIKE '%,{k},%'") for k in ("blur", "eyes", "burst", "exposure")))
         rng = q("SELECT count(*), min(ts), max(ts), sum(size), sum(video), sum(lat IS NOT NULL), "
                 "min(iso), max(iso), min(aperture), max(aperture), "
@@ -275,7 +288,9 @@ def _facets_cached(version: str, key: str) -> dict:  # `version` is only part of
             "ratings": counts("rating"), "picks": counts("pick"), "colors": counts("color"),
             "albums": counts("album_id", 400), "creators": counts("creator"),
             "objects": _object_counts(q), "npeople": [c for c in counts("npeople") if c[0] is not None],
-            "extras": {k: rng[12 + i] for i, (k, _c) in enumerate(extras)},
+            "extras": {**{k: rng[12 + i] for i, (k, _c) in enumerate(extras)},
+                       # the timeline leaves them out, so the filter that finds them counts them in the whole library
+                       **({"undated": q("SELECT count(*) FROM photos WHERE dprec = 3").fetchone()[0]} if len(asked) > len(items) else {})},
             "places": [[r[0], r[1], r[2], r[3]] for r in q(
                 "SELECT place, region, country, count(*) FROM photos WHERE place IS NOT NULL AND id IN (SELECT id FROM sel) "
                 "GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 200")],
@@ -311,10 +326,11 @@ def api_events(request: Request):
 def api_explore(request: Request, md: str = "", n: int = 36, pairs: int = 3):
     """Everything the Explore page fetches, in one request (the apps): {random, thenAndNow, events, onThisDay,
     peopleGroups}, each as its own endpoint gives it (/api/random, /api/thenandnow, /api/events, /api/photos?md=,
-    /api/people/groups). md: the viewer's own today as MM-DD; without it, onThisDay is null."""
+    /api/people/groups). md: the viewer's own today as MM-DD; without it, onThisDay is null. Neither onThisDay nor random
+    has the photos kept out of memories and walls (surfaced.py)."""
     on_this_day = None
     if re.fullmatch(r"\d\d-\d\d", md or ""):
-        on_this_day = orjson.loads(gzip.decompress(photos_cached(state["version"], f"{appstate.rev}.{semantic.key}|md={md}")))
+        on_this_day = orjson.loads(gzip.decompress(photos_cached(state["version"], f"{appstate.rev}.{semantic.key}.s{surfaced.key()}|md={md}&surface=1")))
     return jresp(request, {"random": api_random(n), "thenAndNow": api_then_and_now(pairs),
                            "events": _events(state["version"]), "onThisDay": on_this_day, "peopleGroups": api_people_groups(request)})
 

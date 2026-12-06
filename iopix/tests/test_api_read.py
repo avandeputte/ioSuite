@@ -178,6 +178,7 @@ def _quick_counts(client):
         want = {k: client.get(f"/api/photos?{base}&{q}").json()["count"] for k, q in (
             ("blurry", "blurry=1"), ("sharpest", "sharpest=1"), ("hastext", "hastext=1"), ("bursts", "bursts=1"),
             ("dark", "exposure=dark"), ("bright", "exposure=bright"), ("rejects", "rejects=1"), ("looks", "looks=top"), ("eyes", "eyes=closed"),
+            ("undated", "dated=0"),  # off the timeline, so counted over the whole library when nothing is filtered
             *((f"reject_{w}", f"reject={w}") for w in ("blur", "eyes", "burst", "exposure")))}
         assert f["extras"] == want, (base, f["extras"], want)
         if not base:

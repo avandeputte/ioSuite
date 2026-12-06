@@ -10,7 +10,9 @@ needed.
 
 To render the references again: each page with the framework's plugins.css and plugins.js in Chromium, the screen's
 class screen--<bits>bit; for the TRMNL X also screen--v2 screen--lg screen--density-2x, in a window of 1872 x 1404
-at a device scale of 1 (the framework magnifies the screen itself)."""
+at a device scale of 1 (the framework magnifies the screen itself). A screen that stands (*-full-e1004p, a reTerminal
+E1004 hung upright): screen--seeed_e1004 screen--lg screen--density-2x screen--color-6a screen--portrait in a window of
+1200 x 1600, the markup given `portrait`, Chromium's picture taken to the nearest ink."""
 import io
 import json
 import os
@@ -111,7 +113,64 @@ def test_the_reterminal_e1004_in_color(screen, size):
         na, nb = a.histogram()[255], b.histogram()[255]
         assert abs(na - nb) <= 0.08 * max(nb, 100), (rgb, na, nb)  # a bar of colour may be a pixel longer
         lost = ImageChops.subtract(a, b.filter(ImageFilter.MaxFilter(5))).histogram()[255] + ImageChops.subtract(b, a.filter(ImageFilter.MaxFilter(5))).histogram()[255]
-        assert lost <= 0.01 * max(na + nb, 100), (rgb, lost)
+        assert lost <= (0.01 if size == "full" else 0.045) * max(na + nb, 100), (rgb, lost)  # (ORPHAN: the header left alone is blue)
+
+
+# a reTerminal E1004 set upright (the screen stands, 1200 x 1600: the framework's screen--portrait, the markup's
+# portrait: classes and its `portrait`): every full screen, as Chromium draws it, each ink where the framework has it
+@pytest.mark.parametrize("screen", list(trmnl.SCREENS))
+def test_a_screen_that_stands(screen):
+    m = trmnl.markup(screen)
+    view = ENV.parse(m["shared"] + "\n" + m["full"]).render({**DATA[screen], "portrait": True})
+    img = trmnldraw.Drawer(1.5385, 1, inks=True).screen([view], "full", 1200, 1600)
+    ref = Image.open(os.path.join(REF, f"{screen}-full-e1004p.png"))
+    assert img.size == (1200, 1600)
+    assert trmnldraw.same(img, ref) <= 0.025
+    assert apart(img, ref, 2) <= 0.005
+    for rgb in trmnldraw.PALETTE[2:]:
+        a, b = in_ink(img, rgb), in_ink(ref, rgb)
+        na, nb = a.histogram()[255], b.histogram()[255]
+        assert abs(na - nb) <= 0.08 * max(nb, 100), (rgb, na, nb)
+
+
+def test_portrait_classes_count_on_a_screen_that_stands_alone():
+    cls = {"flex", "flex--row", "portrait:flex--col", "col--span-5", "portrait:col--span-12", "lg:gap--large", "lg:portrait:gap--small"}
+    assert trmnldraw.classes(cls, True, portrait=True) == {"flex", "flex--col", "col--span-12", "gap--small"}
+    assert trmnldraw.classes(cls, True) == {"flex", "flex--row", "col--span-5", "gap--large"}
+    assert trmnldraw.classes(cls, False, portrait=True) == {"flex", "flex--col", "col--span-12"}
+
+
+# the reTerminal E1002 in its colours (a Spectra 6 panel of 800 x 480; the framework's screen--color-6a, Chromium's
+# picture taken to the nearest ink): every screen in every size, where common.liquid's style gives a screen of inks its
+# colours (grays in blue, the title bars in ink, temperatures in red and blue)
+E1002 = [(s, z) for s in trmnl.SCREENS for z in trmnl.SIZES]
+
+
+@pytest.mark.parametrize("screen,size", E1002)
+def test_the_reterminal_e1002_in_color(screen, size):
+    img, ref = drawn(screen, size, 1, inks=True), Image.open(os.path.join(REF, f"{screen}-{size}-e1002.png"))
+    assert img.size == (800, 480) and img.mode == "P"
+    assert trmnldraw.same(img, ref) <= 0.012
+    assert apart(img, ref) <= (0.04 if (screen, size, 1) in ORPHAN else 0.015)
+    for rgb in trmnldraw.PALETTE[2:]:  # each ink where the framework has it, to the pixel or two
+        a, b = in_ink(img, rgb), in_ink(ref, rgb)
+        na, nb = a.histogram()[255], b.histogram()[255]
+        assert abs(na - nb) <= 0.08 * max(nb, 100) + 400, (rgb, na, nb)  # a label set between two pixels there is one taller
+        lost = ImageChops.subtract(a, b.filter(ImageFilter.MaxFilter(5))).histogram()[255] + ImageChops.subtract(b, a.filter(ImageFilter.MaxFilter(5))).histogram()[255]
+        assert lost <= (0.01 if size == "full" else 0.045) * max(na + nb, 100), (rgb, lost)  # (ORPHAN: the header left alone is blue)
+
+
+def test_a_screen_of_inks_has_no_gray_pattern():
+    """On a panel of inks a gray is a pattern of black dots, hard to read there: the gray texts are blue, the title bar
+    and an item's plain mark solid. A black pixel with no black around it is such a dot; a screen of grays has
+    thousands (its bars and marks), one of inks next to none."""
+    def dots(img):
+        black = img.convert("RGB").convert("L").point(lambda v: 255 if v == 0 else 0)
+        around = black.filter(ImageFilter.Kernel((3, 3), [1, 1, 1, 1, 0, 1, 1, 1, 1], scale=8))
+        return ImageChops.multiply(black, around.point(lambda v: 255 if v == 0 else 0)).histogram()[255]
+    for screen in trmnl.SCREENS:
+        assert dots(drawn(screen, "full", 1)) > 1000
+        assert dots(drawn(screen, "full", 1, inks=True)) < 30, screen
 
 
 def test_colors_stay_on_a_screen_of_inks():
@@ -258,13 +317,14 @@ def test_what_the_markup_uses_is_known():
     """Every class in the suite's markup is one the drawing knows (and was held against TRMNL's framework above): a
     new one has to be added to iostart/trmnl/draw.py and to the references, or it is drawn as a plain box."""
     known = {"block", "column", "columns", "content", "description", "description--xlarge", "description--xxlarge", "flex", "flex--between", "flex--center",
-             "flex--col", "flex--left", "flex--right", "flex--row", "flex--top", "gap", "gap--base", "gap--large", "gap--medium", "gap--none", "gap--small",
+             "flex--bottom", "flex--col", "flex--left", "flex--right", "flex--row", "flex--top", "gap", "gap--base", "gap--large", "gap--medium", "gap--none", "gap--small",
              "gap--xlarge", "gap--xsmall", "grid", "grid--cols-12", "group-header", "hidden", "image", "image--fill", "instance", "item", "label", "label--base",
              "label--gray", "label--inverted", "label--large", "label--outline", "label--small", "label--underline", "label--xlarge", "layout", "layout--center",
              "layout--col", "layout--row", "layout--stretch-x", "layout--top", "meta", "text--bold", "text--xlarge", "text--xxlarge", "title", "title--base",
              "title--large", "title--small", "title--xlarge", "title_bar", "value", "value--base", "value--large", "value--small", "value--tnums", "value--xlarge",
              "value--xxlarge", "value--xxxlarge", "w--full"}
     known |= {"h--full", "inline", "label--error", "label--primary"} | {f"bg--{t}" for t in trmnldraw.INKS}  # the colours of a screen of inks
+    known |= {f"io-{t}" for t in ("red", "green", "blue")} | {f"io-bar-{t}" for t in ("red", "green", "blue")}  # common.liquid's style for one
     large = {"block", "flex"}  # what may follow lg: (the classes for the TRMNL X): these two, a size of text, a gap, a width, a height
     grays = {"hidden", "inline", "label--inverted"}  # what may follow 1bit: 2bit: 4bit: (a screen of grays given back its look)
     used = set()
@@ -275,12 +335,16 @@ def test_what_the_markup_uses_is_known():
             for cls in re.findall(r'class="([^"]*)"', part):
                 cls = re.sub(r"\{\{ (\w+) \}\}", lambda k: said.get(k.group(1), k.group(0)), cls)
                 cls = re.sub(r"bg--\{\{ \w+\.ink \}\}", " ".join(f"bg--{t}" for t in trmnldraw.INKS), cls)  # iostart/trmnl/__init__.py's ink()
-                used |= {c for c in re.sub(r"\{[%{].*?[%}]\}", " ", cls).split() if not c.startswith("col--span-") and not re.fullmatch(r"(lg:)?[wh]--\d+|gap--\[\d+px\]", c)}
+                cls = re.sub(r"io-\{\{ [\w.]+ \}\}", "io-red io-green io-blue", cls)  # warmth(), a ring's ink
+                used |= {c for c in re.sub(r"\{[%{].*?[%}]\}", " ", cls).split() if not c.startswith("col--span-") and not re.fullmatch(r"(lg:)?(portrait:)?[wh]--\d+|gap--\[\d+px\]", c) and c != "portrait:col--span-12"}
     plain = {c for c in used if ":" not in c}
-    sized = {c[3:] for c in used if c.startswith("lg:")}
+    sized = {c.split(":")[-1] for c in used if c.startswith(("lg:", "portrait:"))}  # for the TRMNL X, a screen that stands, or both
     bits = {c[5:] for c in used if re.match(r"[124]bit:", c)}
-    assert all(c.startswith(("lg:", "1bit:", "2bit:", "4bit:")) for c in used - plain), sorted(used - plain)  # no sm: or md:, which the drawing does not read
+    assert all(c.startswith(("lg:", "portrait:", "1bit:", "2bit:", "4bit:")) for c in used - plain), sorted(used - plain)  # no sm: or md:, which the drawing does not read
     assert plain | sized | bits <= known, sorted((plain | sized | bits) - known)
     assert bits <= grays, sorted(bits - grays)
     assert {f"{b}bit:{c}" for b in (1, 2, 4) for c in bits} <= used  # a screen of grays of each depth is given its look back
-    assert all(c in large or trmnldraw._family(c) or c == "text--bold" for c in sized), sorted(sized)
+    only_large = {c[3:] for c in used if c.startswith("lg:") and ":" not in c[3:]}
+    assert all(c in large or trmnldraw._family(c) or c == "text--bold" for c in only_large), sorted(only_large)
+    # a screen that stands (portrait:, lg:portrait:): what the drawing reads there too, a flex's direction among it
+    assert {c.split(":")[-1] for c in used if "portrait:" in c} <= known | {"col--span-12"}

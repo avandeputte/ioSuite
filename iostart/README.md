@@ -106,7 +106,13 @@ this day, last night's sleep…).
   Wi-Fi setup, give the start page's address inside the network as its server; it then shows a six-letter code, which
   a signed-in person types in Settings › TRMNL to make it theirs. From then on it shows that person's screens, read as
   them with their "TRMNL" app password, one playlist entry at each wake: a screen filling the display, or one of
-  TRMNL's mashup layouts (two, three or four screens sharing it). Per device: its name, how often it looks (5 minutes
+  TRMNL's mashup layouts (two, three or four screens sharing it). On a large screen (the TRMNL X, the reTerminal E1003
+  or E1004, the Inky Impression 13.3) one entry may be the month board (iostart/trmnl/board.py): the month's calendar
+  on top, with the family calendars' events (not anyone's own calendars) in their calendar's ink and today in a red square, a large weather card (now, wind,
+  humidity, UV, sunrise and sunset, air, warnings, the next twelve hours as a curve with the chance of rain, five
+  days in words), the week ahead with each event's time, whole title and whose it is, today's tasks and the week's
+  birthdays, and the feeds' headlines on a black card, drawn edge to edge straight in the panel's six inks (no
+  dithered tints); best hung upright. Per device: its name, how often it looks (5 minutes
   to once a day), its shades (black and white or 4 grays on a TRMNL, up to 16 grays on a TRMNL X, in color or black
   and white on a reTerminal E1002 or E1004, which run TRMNL's firmware; the E1004's panel stands, and gets its picture
   lying down as the firmware turns it), a picture of each

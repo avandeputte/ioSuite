@@ -2,6 +2,7 @@
 import { confirmDialog, fail, fld, icon, toast } from '../../api/auth/frame.js';
 import { h } from '../../api/auth/ui.js';
 import { api, pad2, S } from './core.js';
+import { widget } from './tiles.js';
 
 // ------------------------------------------------------------------ settings › TRMNL (the suite on an e-ink display)
 /** Settings › TRMNL: the suite on a TRMNL e-ink display. Each screen is a TRMNL private plugin, downloaded as the zip
@@ -79,8 +80,10 @@ export async function setTrmnl(el) {
     } catch (e) { fail(e); }
   }
   function drawDevices() {
-    const mine = d.screens.map((s) => s.key);
-    const name = (k) => (d.screens.find((s) => s.key === k) || { name: k }).name;
+    const all = d.deviceScreens || d.screens;  // a device may also show ioPix's photos (full only)
+    const mine = all.filter((s) => !s.full).map((s) => s.key);
+    const whole = all.map((s) => s.key);
+    const name = (k) => (all.find((s) => s.key === k) || { name: k }).name;
     if (d.devices.length === 1 && open[`d-${d.devices[0].id}`] == null) open[`d-${d.devices[0].id}`] = true;
     devs.replaceChildren(...d.devices.map((x) => {
       const st = x.resetting ? h('span', { class: 'trmnl-state bad' }, 'Resets at its next look')
@@ -92,13 +95,16 @@ export async function setTrmnl(el) {
         const set = (l) => device(x, { playlist: l });
         const title = h('input', { class: 't', value: x.name, maxlength: 60, 'aria-label': 'Name', onchange: () => device(x, { name: title.value }) });
         const facts = [x.model, `${x.width} × ${x.height}`, signal(x.rssi), x.firmware ? `firmware ${x.firmware}` : null].filter(Boolean).join(' · ');
+        const hangs = h('select', { class: 't', onchange: () => device(x, { turn: hangs.value }) },
+          [['', 'As it lies, wider than tall'], ['right', 'Upright, its top to the right'], ['left', 'Upright, its top to the left']].map(([v, t]) => h('option', { value: v, selected: v === (x.turn || '') ? true : null }, t)));
         const every = h('select', { class: 't', onchange: () => device(x, { refresh: +every.value }) }, d.refreshes.map((v) => h('option', { value: v, selected: v === x.refresh ? true : null }, EVERY(v))));
         const bits = x.canBits.length > 1 ? h('select', { class: 't', onchange: () => device(x, { bits: bits.value === 'color' ? 'color' : +bits.value }) }, x.canBits.map((v) => h('option', { value: v, selected: v === x.bits ? true : null }, GRAYS[v] || `${v} bits`))) : null;
         const rows = x.playlist.map((it, i) => {
           const places = (d.layouts.find((l) => l.key === it.layout) || { places: [] }).places;
           const lay = h('select', { class: 't', 'aria-label': 'Layout', onchange: () => {
             const n = d.layouts.find((l) => l.key === lay.value).places.length;
-            const fill = it.screens.concat(mine.filter((k) => !it.screens.includes(k)), mine).slice(0, n);  // the ones not shown yet first
+            const kept = it.screens.filter((k) => n === 1 || mine.includes(k));
+            const fill = kept.concat(mine.filter((k) => !kept.includes(k)), mine).slice(0, n);  // the ones not shown yet first
             shown[x.id] = i;
             set(x.playlist.map((o, j) => (j === i ? { layout: lay.value, screens: fill } : o)));
           } }, d.layouts.map((l) => h('option', { value: l.key, selected: l.key === it.layout ? true : null }, LAYOUT[l.key] || l.key)));
@@ -106,7 +112,7 @@ export async function setTrmnl(el) {
             const sel = h('select', { class: 't', 'aria-label': `Screen ${j + 1}`, onchange: () => {
               shown[x.id] = i;
               set(x.playlist.map((o, k) => (k === i ? { ...o, screens: o.screens.map((v, m) => (m === j ? sel.value : v)) } : o)));
-            } }, mine.map((k) => h('option', { value: k, selected: k === it.screens[j] ? true : null }, name(k))));
+            } }, (it.layout === 'full' ? whole.filter((k) => !(all.find((o) => o.key === k) || {}).large || Math.max(x.width, x.height) >= 1000) : mine).map((k) => h('option', { value: k, selected: k === it.screens[j] ? true : null }, name(k))));
             return sel;
           });
           const move = (to) => { const l = x.playlist.slice(); l.splice(to, 0, l.splice(i, 1)[0]); shown[x.id] = to; set(l); };
@@ -122,6 +128,25 @@ export async function setTrmnl(el) {
           shown[x.id] = x.playlist.length;
           set(x.playlist.concat([{ layout: 'full', screens: [mine.find((k) => !used.includes(k)) || mine[0]] }]));
         } }, icon('add', 's'), 'Add');
+        const photos = x.playlist.some((o) => o.screens.includes('photos')) ? h('select', { class: 't', onchange: () => device(x, { photos: photos.value }) },
+          h('option', { value: '' }, 'As your wall display'),
+          [['rediscover', 'Rediscover'], ['onthisday', 'On this day'], ['favorites', 'My favorites']].map(([v, t]) => h('option', { value: v, selected: v === x.photos ? true : null }, t)),
+          /^(album|smart):/.test(x.photos) ? h('option', { value: x.photos, selected: true, 'data-pick': true }, 'An album') : null) : null;
+        const LOOK = { bright: 'Bright', deep: 'Deep', smooth: 'Deep and smooth', measured: 'Calibrated', compare: 'All four side by side (1 deep, 2 bright, 3 smooth, 4 calibrated)' };
+        const look = photos && x.bits === 'color' ? h('select', { class: 't', onchange: () => device(x, { photoLook: look.value }) },
+          ['bright', 'deep', 'smooth', 'measured', 'compare'].filter((v) => x.photoLooks.includes(v)).map((v) => h('option', { value: v, selected: v === x.photoLook ? true : null }, LOOK[v]))) : null;
+        if (photos) {
+          widget('iopix', { kind: 'albums' }).then((r) => {
+            const albums = (r && r.albums) || [], smart = (r && r.smart) || [];
+            if (!albums.length && !smart.length) return;
+            photos.querySelector('option[data-pick]')?.remove();
+            const opt = (v, t) => h('option', { value: v, selected: v === x.photos ? true : null }, t);
+            const ga = albums.length ? h('optgroup', { label: 'Albums' }, albums.map((a) => opt(`album:${a.id}`, `${a.name} (${a.n})`))) : null;
+            const gs = smart.length ? h('optgroup', { label: 'Smart albums' }, smart.map((s) => opt(`smart:${s.id}`, s.name))) : null;
+            const gone = /^(album|smart):/.test(x.photos) && ![...albums.map((a) => `album:${a.id}`), ...smart.map((s) => `smart:${s.id}`)].includes(x.photos);
+            photos.append(...[ga, gs, gone ? h('option', { value: x.photos, selected: true }, 'An album no longer there') : null].filter(Boolean));
+          }).catch(() => {});
+        }
         // quiet hours: the device sleeps through them (TRMNL's sleep mode)
         const q = x.quiet || { from: '22:00', to: '07:00', show: 'sleep' };
         const quiet = (b) => device(x, { quiet: { ...q, ...b } });
@@ -136,9 +161,11 @@ export async function setTrmnl(el) {
             h('div', null,
               h('h3', null, 'Shows in turn'),
               h('div', { class: 'trmnl-rows' }, rows),
-              h('div', { class: 'btns left' }, add, check('Stay on what it shows now', x.hold, (v) => device(x, { hold: v })))),
-            h('img', { class: 'trmnl-pic', alt: `What ${x.name} shows`, style: `aspect-ratio: ${x.width} / ${x.height}`, src: `api/trmnl/devices/${x.id}/preview.png?at=${at}&v=${Date.now()}` })),
-          h('div', { class: 'grid' }, fld('Name', title), fld('Looks again every', every), bits ? fld('Shades', bits) : null, fld('Two presses of its button', button)),
+              h('div', { class: 'btns left' }, add, check('Stay on what it shows now', x.hold, (v) => device(x, { hold: v }))),
+              photos ? fld('Photos from', photos) : null,
+              look ? fld('Photo colors', look) : null),
+            h('img', { class: 'trmnl-pic', alt: `What ${x.name} shows`, style: x.turn ? `aspect-ratio: ${x.height} / ${x.width}` : `aspect-ratio: ${x.width} / ${x.height}`, src: `api/trmnl/devices/${x.id}/preview.png?at=${at}&v=${Date.now()}` })),
+          h('div', { class: 'grid' }, fld('Name', title), fld('Hangs', hangs), fld('Looks again every', every), bits ? fld('Shades', bits) : null, fld('Two presses of its button', button)),
           check('Quiet hours', x.quiet, (v) => device(x, { quiet: v ? q : null }), 'It sleeps through them: no flashing at night, and the battery lasts longer. A press of its button still wakes it.'),
           x.quiet ? h('div', { class: 'grid trmnl-quiet' }, fld('From', from), fld('Until', to), fld('Meanwhile it shows', show)) : null,
           h('details', { class: 'trmnl-more', open: open[`m-${x.id}`] ? true : null, ontoggle: (e) => { open[`m-${x.id}`] = e.target.open; } }, h('summary', null, 'The device itself'),
@@ -175,9 +202,10 @@ export async function setTrmnl(el) {
   const where = d.deviceServer
     ? [h('li', null, 'In the TRMNL’s Wi-Fi setup, where it asks for the server, enter this address instead of TRMNL’s own:',
       h('div', { class: 'trmnl-addr' }, h('code', null, d.deviceServer), copy(d.deviceServer)),
-      h('span', { class: 'muted small' }, 'The device cannot sign in, so it has to reach the start page inside your network, not through Cloudflare Access.'))]
+      h('span', { class: 'muted small' }, 'The device cannot sign in, so this address has to reach the start page without Cloudflare Access in between, as it does from inside your network.',
+        d.deviceLocal && d.deviceLocal !== d.deviceServer ? [' If it does not, enter ', h('code', null, d.deviceLocal), ' instead.'] : null))]
     : [h('li', null, 'In the TRMNL’s Wi-Fi setup, where it asks for the server, enter the start page’s address inside your network instead of TRMNL’s own. ',
-      h('span', { class: 'muted small' }, 'This start page does not say it has one: it listens on this machine only (HOST in its config.env) or runs in a container without INTERNAL_URL. Through a reverse proxy, let ',
+      h('span', { class: 'muted small' }, 'This start page does not say it has one: it has no address of its own set (PUBLIC_URL), and it listens on this machine only (HOST in its config.env) or runs in a container without INTERNAL_URL. Through a reverse proxy, let ',
         d.devicePaths.map((x, i) => [i ? (i === d.devicePaths.length - 1 ? ' and ' : ', ') : '', h('code', null, x)]), ' pass without a sign-in.'))];
   // the two ways, one at a time: the page opens on the one in use
   let way = d.devices.length || !d.screens.some((x) => x.push) ? 'own' : 'cloud';

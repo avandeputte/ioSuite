@@ -1,7 +1,7 @@
 """Turns filter parameters (the same ones the web UI puts in its URLs) into SQL
 against the app's index. Shared by the web API and the MCP server."""
 import re
-from iopix.data import state
+from iopix.data import state, surfaced
 
 SORTS = {
     "new": "ts DESC, id DESC", "old": "ts ASC, id ASC", "added": "mts DESC, id DESC",
@@ -94,6 +94,13 @@ def _viewer_albums(w):
     ualbums = _ints(w.all("ualbum"))
     if ualbums:
         w.ids(state.album_item_ids(ualbums))
+
+
+def _surface(w):
+    """surface=1: a pick ioPix makes by itself (On this day, Rediscover, the walls), without the photos kept out of those."""
+    if w.one("surface") == "1":
+        for sql in surfaced.clauses():
+            w.add(sql)
 
 
 def _flag(key, clauses: dict):
@@ -200,7 +207,7 @@ def _range(key, col):
 
 # every filter the query string can carry, in the order their clauses appear in the SQL
 FILTERS = [
-    _text, _selection, _favorites, _viewer_albums,
+    _text, _selection, _favorites, _viewer_albums, _surface,
     _flag("blurry", {"1": "sharpn < 0.1"}),  # the least sharp tenth of the library
     _flag("sharpest", {"1": "sharpn >= 0.8"}),
     _flag("exposure", {"dark": "(bright < 0.2 OR clip_lo > 0.5)", "bright": "(bright > 0.8 OR clip_hi > 0.3)"}),
@@ -229,9 +236,24 @@ FILTERS = [
     _flag("type", {"video": "video = 1", "photo": "video = 0"}),
     _flag("geo", {"1": "lat IS NOT NULL", "0": "lat IS NULL"}),
     _flag("untagged", {"1": "ntags = 0"}),
+    _flag("dated", {"1": "(dprec IS NULL OR dprec < 3)", "0": "dprec = 3"}),  # 0: the photos marked "Date unknown"
     _bbox,
     _range("iso", "iso"), _range("ap", "aperture"), _range("fl", "coalesce(focal35, focal)"), _range("exp", "exposure"),
 ]
+
+
+# what only orders or pages a list: a query with nothing else asks for the whole library, the timeline
+NOT_FILTERS = {"sort", "p"}
+
+
+def timeline(items) -> list:
+    """The query of a photo list: the whole library (no filter at all) is the timeline, which leaves out the photos
+    marked "Date unknown", since they have no place in time. Any filter (a folder, an album, a tag, a search,
+    dated=0 for exactly those photos) lists them as before."""
+    items = list(items)
+    if not any(k not in NOT_FILTERS and v != "" for k, v in items):
+        items.append(("dated", "1"))
+    return items
 
 
 def build_where(items) -> tuple[str, list]:

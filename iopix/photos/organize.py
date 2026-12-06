@@ -27,7 +27,7 @@ from pathlib import Path
 from iopix.digikam import dbsync, dkdb
 from iopix.digikam.dbsync import SyncError
 from iopix.photos import deletion, edits, export, folders, history, scanner
-from iopix.photos.paths import sidecar_beside, sidecars
+from iopix.photos.paths import on_disk, sidecar_beside, sidecars
 from iopix.digikam.dkdb import in_chunks
 from iopix.photos.folders import album_of, clean_name
 from iopix.data import index
@@ -44,6 +44,9 @@ def _rows(con, ids: list) -> list:
         if root not in roots:
             continue
         d = Path(roots[root]) / rel.strip("/")
+        real = on_disk(str(d / name))  # the name as the folder spells it (a Mac's decomposed accents): that file is the one moved
+        if real and os.path.basename(real) != name:
+            name = os.path.basename(real)
         out.append({"id": iid, "album": album, "name": name, "root": root, "rel": rel, "dir": d, "path": str(d / name), "root_path": str(roots[root]).rstrip("/")})
     return out
 
@@ -83,18 +86,21 @@ def _trash_base(info_dir: Path, name: str) -> str:
 
 
 def trash(ids: list, require_digikam_closed: bool = True) -> dict:
-    """Move these photos to their album root's trash, as digiKam does. Returns {trashed, failed}."""
+    """Move these photos to their album root's trash, as digiKam does. Returns {trashed, infos, gone, failed}.
+    A photo whose file is no longer on disk has nothing to move: its row is taken out of the library the way the
+    file scanner does it for a vanished file (status Trashed, no album, no trash record), and it is listed in gone."""
     db_path = dkdb.sqlite_path()
     dbsync.preflight(db_path, require_digikam_closed, "the photos")
     with dkdb.reader() as con:
         rows = _rows(con, ids)
-    moved, failed = [], []
+    moved, gone, failed = [], [], []
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
     for r in rows:
+        if not os.path.exists(r["path"]):
+            gone.append(r)
+            continue
         done_moves, rec = [], None  # what to put back if a later step of this photo fails, and its trash record
         try:
-            if not os.path.exists(r["path"]):
-                raise SyncError("the file is not on disk")
             files_dir, info_dir = _trash_dirs(r["root_path"])
             base = _trash_base(info_dir, r["name"])
             suffix = r["name"].rsplit(".", 1)[1] if "." in r["name"] else ""  # the extension only: "my.photo.jpg" keeps one stem
@@ -120,18 +126,20 @@ def trash(ids: list, require_digikam_closed: bool = True) -> dict:
             if done_moves:  # half moved: the file and its sidecars go back, the record (if it got written) goes
                 _move_back(done_moves, str(rec) if rec else None)
             failed.append({"id": r["id"], "error": str(e)})
-    if moved:
+    if moved or gone:
         try:
             with dbsync.write_transaction(db_path, require_digikam_closed) as con:
-                for r in moved:
+                for r in moved + gone:
                     con.execute("UPDATE Images SET status = ?, album = NULL WHERE id = ?", (TRASHED, r["id"]))
         except BaseException:  # the database refused: the files go back where they were
             for r in moved:
                 _move_back([(r["trash"], r["path"]), *zip(r["sides"], r["sides_from"])], r["info"])
             raise
         history.record([{"photo_id": r["id"], "action": "trashed", "summary": "Moved to the trash", "path": r["path"],
-                         "details": {"trash": r["trash"], "info": r["info"], "album": r["album"], "name": r["name"]}} for r in moved])
-    return {"trashed": [r["id"] for r in moved], "infos": [r["info"] for r in moved], "failed": failed}
+                         "details": {"trash": r["trash"], "info": r["info"], "album": r["album"], "name": r["name"]}} for r in moved]
+                       + [{"photo_id": r["id"], "action": "deleted", "summary": "Taken out of the library: its file was no longer on disk",
+                           "path": r["path"], "details": {"path": r["path"]}} for r in gone])
+    return {"trashed": [r["id"] for r in moved], "infos": [r["info"] for r in moved], "gone": [r["id"] for r in gone], "failed": failed}
 
 
 def listing() -> list:

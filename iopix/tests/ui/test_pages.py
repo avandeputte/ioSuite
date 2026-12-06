@@ -1268,3 +1268,24 @@ def test_wrongly_rotated_its_fine_leaves_the_photo_out(page, server, lib):
     page.wait_for_selector(".sugg-item .tile img", timeout=10000)
     assert _cards(page).count() == 1 and _cards(page).locator(f".tile[data-id='{b}']").count() == 1
     assert "1 marked as fine is left out" in page.inner_text(".intro") or "1 marked as fine are left out" in page.inner_text(".intro")
+
+
+def test_memories_and_walls_leave_out_a_tag_a_person_and_days(page, server):
+    """Settings › Display › Memories and walls: a person and a range of days are left out and shown again, each saved at once."""
+    page.goto(server + "/#/settings/display")
+    page.wait_for_selector("h2:has-text('Memories and walls')", timeout=10000)
+    try:
+        page.locator(".srow:has-text('Dates') input[type=date]").nth(0).fill("2019-07-01")
+        page.locator(".srow:has-text('Dates') input[type=date]").nth(1).fill("2019-06-20")  # backwards: put in order
+        page.locator(".srow:has-text('Dates') button:has-text('Leave out')").click()
+        _eventually(lambda: _get(server, "/api/settings")["not_surfaced"]["ranges"] == [["2019-06-20", "2019-07-01"]])
+        page.wait_for_selector(".srow:has-text('Dates') .ichip", timeout=5000)
+        page.locator(".srow:has-text('People') button:has-text('Leave out a person')").click()
+        page.wait_for_selector(".modal .frow", timeout=5000)
+        page.locator(".modal .frow").first.click()
+        _eventually(lambda: len(_get(server, "/api/settings")["not_surfaced"]["people"]) == 1)
+        page.wait_for_selector(".srow:has-text('People') .ichip img", timeout=5000)
+        page.locator(".srow:has-text('Dates') .ichip button.tx").click()
+        _eventually(lambda: _get(server, "/api/settings")["not_surfaced"]["ranges"] == [])
+    finally:
+        _post(server, "/api/settings", {"not_surfaced": {}})

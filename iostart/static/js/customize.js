@@ -166,10 +166,12 @@ export async function customize(tab = 'page', o = {}) {
   // which photos: as the strip, or the person's favorites or one album in ioPix (the list comes from ioPix as they look)
   const wallPhotos = pick([['', 'As the photo strip'], ['rediscover', 'Rediscover: photos at random'], ['onthisday', 'On this day'], ['favorites', 'My favorites']], L.wallPhotos);
   if (pix) widget('iopix', { kind: 'albums' }).then((d) => {
-    const list = (d && d.albums) || [];
-    const kept = L.wallPhotos && L.wallPhotos.startsWith('album:') && !list.some((a) => `album:${a.id}` === L.wallPhotos);
-    if (list.length || kept) wallPhotos.append(h('optgroup', { label: 'An album' }, list.map((a) => h('option', { value: `album:${a.id}`, selected: `album:${a.id}` === L.wallPhotos ? true : null }, `${a.name} (${a.n})`)),
+    const list = (d && d.albums) || [], smart = (d && d.smart) || [];
+    const opt = (v, t) => h('option', { value: v, selected: v === L.wallPhotos ? true : null }, t);
+    const kept = /^(album|smart):/.test(L.wallPhotos || '') && ![...list.map((a) => `album:${a.id}`), ...smart.map((s) => `smart:${s.id}`)].includes(L.wallPhotos);
+    if (list.length || kept) wallPhotos.append(h('optgroup', { label: 'An album' }, list.map((a) => opt(`album:${a.id}`, `${a.name} (${a.n})`)),
       kept ? h('option', { value: L.wallPhotos, selected: true }, 'An album no longer there') : null));
+    if (smart.length) wallPhotos.append(h('optgroup', { label: 'A smart album' }, smart.map((s) => opt(`smart:${s.id}`, s.name))));
   });
   // which calendars a wall shows: a wall hangs where every guest reads it, so some are better left out (the list comes
   // from ioCalendar as they look; one left out that ioCalendar does not list stays left out)

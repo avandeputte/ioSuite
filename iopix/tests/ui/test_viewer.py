@@ -654,7 +654,8 @@ def test_closing_the_viewer_after_an_edit_keeps_the_grid_where_it_was(browser, s
 
 def test_an_approximate_date_shows_only_what_is_known(page, server, lib):
     """Year only / unknown (dateprecision.py): the info panel and the grid's section heading say "1992" or
-    "Date unknown", never the placeholder day, as soon as the edit is made; the date editor offers the choice."""
+    "Date unknown", never the placeholder day, as soon as the edit is made; the date editor offers the choice. A photo
+    whose date is unknown leaves the timeline and is listed by the Date unknown filter."""
     pid = _get(server, "/api/photos")["id"][-1]
     try:
         _open_photo(page, server, pid)
@@ -668,6 +669,8 @@ def test_an_approximate_date_shows_only_what_is_known(page, server, lib):
         page.evaluate(f"import('/static/js/editing.js').then((m) => m.editPhotos([{pid}], {{ date_precision: 'unknown' }}))")
         page.wait_for_function("document.querySelector('#lightbox .lb-info')?.textContent.includes('Date unknown')", timeout=10000)
         page.keyboard.press("Escape")
+        assert _eventually(lambda: pid not in _get(server, "/api/photos")["id"], 15), "the timeline leaves out a photo whose date is unknown"
+        page.goto(f"{server}/#/photos?dated=0")  # Filters › Date › Date unknown lists it
         page.wait_for_selector(".ghead", timeout=10000)
         assert _eventually(lambda: page.evaluate("[...document.querySelectorAll('.ghead')].some((h) => h.textContent.includes('Date unknown'))"), 15), \
             "the grid heads the photo's section with what is known"
