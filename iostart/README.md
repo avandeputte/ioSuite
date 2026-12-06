@@ -79,14 +79,14 @@ this day, last night's sleep…).
   after another (drifting slowly, a new one every minute by default) behind a big clock, the date, the weather and its
   next hours, and today's and the coming days' events with the birthdays, each with its place ("6:00 PM Dinner @ Nan
   Xiang Dumpling", the part before the first comma). Behind the photos, and instead of them without ioPix, a sky in
-  the colours of the hour and the weather. Customize picks the background (photos, the sky or black), which photos
+  the colours of the hour and the weather. Customize › Wall picks the background (photos, the sky or black), which photos
   (as the photo strip, Rediscover, On this day, your ioPix favorites or one ioPix album), how often the photo changes
   and which calendars are on it (a wall is read by everyone who walks by: the family's calendars have a tick to
   begin with, one's own do not, and a calendar without its tick is left off the page's wall, off a display of its
-  own and off every e-ink screen of that person's. Under the list, one device can have calendars of its own
-  instead: each wall display of its own, once it has shown the wall, and each e-ink screen attached to this server,
-  with "As above" or the same list ticked for that device alone; a wall page in a browser has the setup of that
-  browser, "This device only"); the picture button on the wall goes to the next background. It keeps the screen on where the
+  own and off every e-ink screen of that person's. Under the list, one wall display of its own can have calendars
+  of its own instead, once it has shown the wall: "As above", or the same list ticked for that display alone. An
+  e-ink screen attached to this server has the same choice in its section of Settings › TRMNL ("Calendars"), and a
+  wall page in a browser has the setup of that browser, "This device only"); the picture button on the wall goes to the next background. It keeps the screen on where the
   browser allows it; Escape or the ✕ (shown on a touch) goes back.
 - **TRMNL e-ink screens** (Settings › TRMNL): Today (the date, the weather, and the list of the start page's Today card:
   today's events, tasks and birthdays by the hour, then the coming six days, as many lines as the screen holds), Calendar (seven days), Tasks, Documents to renew, Health, Money and Weather
@@ -112,7 +112,7 @@ this day, last night's sleep…).
   them with their "TRMNL" app password, one playlist entry at each wake: a screen filling the display, or one of
   TRMNL's mashup layouts (two, three or four screens sharing it). On a large screen (the TRMNL X, the reTerminal E1003
   or E1004, the Inky Impression 13.3) one entry may be the month board (iostart/trmnl/board.py): the month's calendar
-  on top, with the events of the calendars ticked for walls and e-ink screens in Customize (the family's to begin with, not anyone's own) in their calendar's ink and today in a red square, a large weather card (now, wind,
+  on top, with the events of the calendars ticked for walls and e-ink screens in Customize › Wall (the family's to begin with, not anyone's own) in their calendar's ink and today in a red square, a large weather card (now, wind,
   humidity, UV, sunrise and sunset, air, warnings, the next twelve hours as a curve with the chance of rain, five
   days in words), the week ahead with each event's time, whole title and whose it is, today's tasks and the week's
   birthdays, and the feeds' headlines on a black card, drawn edge to edge straight in the panel's six inks (no

@@ -15,7 +15,8 @@ import { whenDialog, whenText } from './when.js';
 // ------------------------------------------------------------------ customize the page (per account, or per device)
 /* The person's setup (iostart/layout.py), in a dialog of a few tabs: the page (which devices it is for, its pages, the
    layout, the top row), the apps (which, in what order, at what size), the cards (which, in what order, what the Today
-   card holds, how the bookmarks look), the look (colour, type), the photos (the strip and the wall display), copying
+   card holds, how the bookmarks look), the look (colour, type), the photos (the strip, with ioPix), the wall (a wall
+   display's background and photos, the calendars on wall displays and e-ink screens), copying
    (a ready-made page, someone's setup, the setup as text) and, for an admin, the family (everyone's starting point, a
    setup given to one person). With several pages, the apps, the cards and the layout are those of the page shown; the
    rest is the same on every page. Arranging on the page itself: arrangeStart. */
@@ -118,7 +119,7 @@ export async function customize(tab = 'page', o = {}) {
     h('label', { class: 'check' }, forAll, 'Every device I sign in on'), h('label', { class: 'check' }, forThis, 'This device only'), devRow, scopeNote,
     others.length ? [h('h3', null, here ? 'Other devices with a setup of their own' : 'Devices with a setup of their own'), otherRows] : null,
     h('h3', null, 'Pages'), pagesEl,
-    h('p', { class: 'muted small' }, 'Each page is laid out by itself and has a tab under the top row (a swipe on a phone). What is set below, and under Apps and Cards, is for the page you came from; the look and the photos are the same on all of them.'),
+    h('p', { class: 'muted small' }, 'Each page is laid out by itself and has a tab under the top row (a swipe on a phone). What is set below, and under Apps and Cards, is for the page you came from; the look, the photos and the wall are the same on all of them.'),
     h('h3', null, full.pages.length ? `The page ${pageName}` : 'The page'),
     h('div', { class: 'grid' }, fld('Layout', style), h('div')), gridRow,
     h('h3', null, 'The top row'),
@@ -156,7 +157,7 @@ export async function customize(tab = 'page', o = {}) {
   const lookPanel = [h('h3', null, 'Colour'), swatches, h('div', { class: 'grid' }, fld('Text size', text), h('div')),
     h('p', { class: 'muted small' }, 'The colour and the size count on the start page and its settings. Light or dark is the gear menu’s Appearance, and goes with your account to every app.')];
 
-  // ---- the photos: the strip on the page, and the wall display
+  // ---- the photos (the strip on the page) and the wall (the wall display, the calendars on walls and e-ink screens)
   const adminStrip = { rediscover: 'Rediscover', onthisday: 'On this day', off: 'Off' }[S.photoStrip] || 'Rediscover';
   const strip = pick([['', `Default (${adminStrip})`], ['rediscover', 'Rediscover: photos at random'], ['onthisday', 'On this day'], ['off', 'Off']], L.strip);
   const moves = pick(Object.entries(STRIP_MOVES), L.stripMove || STRIP_DEFAULT.move);
@@ -178,9 +179,9 @@ export async function customize(tab = 'page', o = {}) {
   // list comes from ioCalendar as they look; a choice about a calendar ioCalendar does not list stays as it was
   const wallCals = [], wallCalsEl = h('div');
   const calName = (c) => (c.mine ? `${c.name} (your own)` : c.name);
-  // one device can have calendars of its own instead (api/wall/devices: a wall display of its own, an e-ink screen
-  // of this server's): the same list once more, starting from the ticks above. That choice is the device's, not
-  // part of the setup, so Save sends it beside the setup (saveWallDevs)
+  // one wall display of its own can have calendars of its own instead (api/wall/devices): the same list once more,
+  // starting from the ticks above. That choice is the device's, not part of the setup, so Save sends it beside the
+  // setup (saveWallDevs). An e-ink screen's own is in its section of Settings › TRMNL (trmnl.js)
   const wallDevs = [];
   const sorted = (c) => c && { off: [...c.off].sort((a, b) => a - b), on: [...c.on].sort((a, b) => a - b) };
   const devChoice = (v) => (v.own ? sorted({ off: [...v.cals.filter((c) => !c.mine && !c.on).map((c) => c.id), ...v.rest.off],
@@ -196,8 +197,7 @@ export async function customize(tab = 'page', o = {}) {
       draw();
     };
     draw();
-    const kind = v.kind === 'trmnl' ? 'e-ink screen' : 'wall display';
-    return h('div', null, h('div', { class: 'grid' }, fld(v.name.toLowerCase().includes(kind) ? v.name : `${v.name} (${kind})`, how), h('div')), ticks);
+    return h('div', null, h('div', { class: 'grid' }, fld(v.name, how), h('div')), ticks);
   };
   if (has('iocalendar')) Promise.all([widget('iocalendar', { kind: 'calendars' }), api('api/wall/devices').catch(() => null)]).then(([d, w]) => {
     wallCals.push(...((d && d.calendars) || []).map((c) => ({ id: c.id, mine: !!c.mine, name: c.name,
@@ -205,15 +205,15 @@ export async function customize(tab = 'page', o = {}) {
     if (!wallCals.length) return;
     wallDevs.push(...((w && w.devices) || []).map((v) => {
       const own = v.calendars && { off: v.calendars.off || [], on: v.calendars.on || [] };
-      return { id: v.id, kind: v.kind, name: v.name || 'A device', calendars: sorted(own), own: !!own,
+      return { id: v.id, name: v.name || 'A wall display', calendars: sorted(own), own: !!own,
         cals: wallCals.map((c) => ({ ...c, on: own ? (c.mine ? own.on.includes(c.id) : !own.off.includes(c.id)) : c.on })),
         // a choice about a calendar ioCalendar does not list stays as it was
         rest: { off: own ? own.off.filter((id) => !wallCals.some((c) => c.id === id)) : [], on: own ? own.on.filter((id) => !wallCals.some((c) => c.id === id)) : [] } };
     }));
     wallCalsEl.replaceChildren(h('h3', null, 'The calendars on wall displays and e-ink screens'),
       ...wallCals.map((c) => tick(c, calName(c))),
-      h('p', { class: 'muted small' }, 'A wall display or an e-ink screen is read by everyone who walks by. It shows the events of the calendars with a tick: a wall page on a tablet, a display of its own and every e-ink screen of yours alike. The family’s calendars have theirs to begin with, your own do not.'),
-      ...(wallDevs.length ? [h('p', { class: 'small' }, 'One device can show calendars of its own instead:'), ...wallDevs.map(wallDevRow)] : []));
+      h('p', { class: 'muted small' }, 'A wall display or an e-ink screen is read by everyone who walks by. It shows the events of the calendars with a tick: a wall page on a tablet, a display of its own and every e-ink screen of yours alike. The family’s calendars have theirs to begin with, your own do not. An e-ink screen can have calendars of its own in Settings › TRMNL.'),
+      ...(wallDevs.length ? [h('p', { class: 'small' }, 'One wall display can show calendars of its own instead:'), ...wallDevs.map(wallDevRow)] : []));
   });
   const saveWallDevs = async () => {
     for (const v of wallDevs) {
@@ -225,8 +225,10 @@ export async function customize(tab = 'page', o = {}) {
   const wallCalsOff = () => [...wallCals.filter((c) => !c.mine && !c.on).map((c) => c.id), ...unlisted(L.wallCalendarsOff)];
   const wallCalsOn = () => [...wallCals.filter((c) => c.mine && c.on).map((c) => c.id), ...unlisted(L.wallCalendarsOn)];
   const wallEvery = pick(WALL_EVERY.map((x) => [x, `Every ${everyText(x)}`]), L.wallEvery || WALL_DEFAULT_EVERY);
-  const photosPanel = [
-    pix ? [h('h3', null, 'The photo strip'), h('div', { class: 'grid' }, fld('Photo strip', strip), fld('It changes to', moves)), h('div', { class: 'grid' }, fld('How often', everies), h('div'))] : null,
+  // the photos of the page (its strip, where ioPix is there), and the wall: what a wall display shows behind the
+  // clock, and which calendars are on wall displays and e-ink screens
+  const photosPanel = [h('h3', null, 'The photo strip'), h('div', { class: 'grid' }, fld('Photo strip', strip), fld('It changes to', moves)), h('div', { class: 'grid' }, fld('How often', everies), h('div'))];
+  const wallPanel = [
     h('h3', null, 'The wall display'),
     h('div', { class: 'grid' }, fld('Background', wallBg), pix ? fld('Its photo changes', wallEvery) : h('div')),
     pix ? h('div', { class: 'grid' }, fld('Photos', wallPhotos), h('div')) : null,
@@ -293,7 +295,8 @@ export async function customize(tab = 'page', o = {}) {
       L.grid && L.style === 'grid' ? h('p', { class: 'muted small' }, 'In your own grid, an app unticked here is off the page; where each one stands is set with Arrange the page.') : '', sortable(tiles)]],
     cards: ['Cards', cardsPanel],
     look: ['Look', lookPanel],
-    photos: ['Photos', photosPanel],
+    ...(pix ? { photos: ['Photos', photosPanel] } : {}),
+    wall: ['Wall', wallPanel],
     copy: ['Copy', copyPanel],
     ...(S.user.role === 'admin' ? { family: ['Family', [familyPanel(collect)]] } : {}),
   };

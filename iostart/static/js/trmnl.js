@@ -132,6 +132,22 @@ export async function setTrmnl(el) {
           h('option', { value: '' }, 'As your wall display'),
           [['rediscover', 'Rediscover'], ['onthisday', 'On this day'], ['favorites', 'My favorites']].map(([v, t]) => h('option', { value: v, selected: v === x.photos ? true : null }, t)),
           /^(album|smart):/.test(x.photos) ? h('option', { value: x.photos, selected: true, 'data-pick': true }, 'An album') : null) : null;
+        // which calendars its screens show: as the person's walls and e-ink screens (Customize › Wall), or its own
+        // ({off: family calendars left out, on: calendars of the person's own shown}), starting from the person's
+        const events = x.playlist.some((o) => o.screens.some((k) => ['today', 'calendar', 'board'].includes(k)));
+        const setup = S.full || {};
+        const cals = events ? h('select', { class: 't', onchange: () => device(x, { calendars: cals.value ? { off: setup.wallCalendarsOff || [], on: setup.wallCalendarsOn || [] } : null }) },
+          [['', 'As set in Customize › Wall'], ['own', 'Its own']].map(([v, t]) => h('option', { value: v, selected: v === (x.calendars ? 'own' : '') ? true : null }, t))) : null;
+        const calTicks = h('div', { class: 'trmnl-cals' });
+        if (cals && x.calendars) {
+          widget('iocalendar', { kind: 'calendars' }).then((r) => {
+            const off = x.calendars.off || [], on = x.calendars.on || [];
+            const flip = (l, id, put) => (put ? [...l.filter((i) => i !== id), id] : l.filter((i) => i !== id));
+            calTicks.replaceChildren(...((r && r.calendars) || []).map((c) => (c.mine
+              ? check(`${c.name} (your own)`, on.includes(c.id), (v) => device(x, { calendars: { off, on: flip(on, c.id, v) } }))
+              : check(c.name, !off.includes(c.id), (v) => device(x, { calendars: { off: flip(off, c.id, !v), on } })))));
+          }).catch(() => {});
+        }
         const LOOK = { bright: 'Bright', deep: 'Deep', smooth: 'Deep and smooth', measured: 'Calibrated', compare: 'All four side by side (1 deep, 2 bright, 3 smooth, 4 calibrated)' };
         const look = photos && x.bits === 'color' ? h('select', { class: 't', onchange: () => device(x, { photoLook: look.value }) },
           ['bright', 'deep', 'smooth', 'measured', 'compare'].filter((v) => x.photoLooks.includes(v)).map((v) => h('option', { value: v, selected: v === x.photoLook ? true : null }, LOOK[v]))) : null;
@@ -162,6 +178,7 @@ export async function setTrmnl(el) {
               h('h3', null, 'Shows in turn'),
               h('div', { class: 'trmnl-rows' }, rows),
               h('div', { class: 'btns left' }, add, check('Stay on what it shows now', x.hold, (v) => device(x, { hold: v }))),
+              cals ? fld('Calendars', cals) : null, cals && x.calendars ? calTicks : null,
               photos ? fld('Photos from', photos) : null,
               look ? fld('Photo colors', look) : null),
             h('img', { class: 'trmnl-pic', alt: `What ${x.name} shows`, style: x.turn ? `aspect-ratio: ${x.height} / ${x.width}` : `aspect-ratio: ${x.width} / ${x.height}`, src: `api/trmnl/devices/${x.id}/preview.png?at=${at}&v=${Date.now()}` })),
