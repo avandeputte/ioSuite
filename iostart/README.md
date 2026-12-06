@@ -83,7 +83,10 @@ this day, last night's sleep…).
   (as the photo strip, Rediscover, On this day, your ioPix favorites or one ioPix album), how often the photo changes
   and which calendars are on it (a wall is read by everyone who walks by: the family's calendars have a tick to
   begin with, one's own do not, and a calendar without its tick is left off the page's wall, off a display of its
-  own and off every e-ink screen of that person's); the picture button on the wall goes to the next background. It keeps the screen on where the
+  own and off every e-ink screen of that person's. Under the list, one device can have calendars of its own
+  instead: each wall display of its own, once it has shown the wall, and each e-ink screen attached to this server,
+  with "As above" or the same list ticked for that device alone; a wall page in a browser has the setup of that
+  browser, "This device only"); the picture button on the wall goes to the next background. It keeps the screen on where the
   browser allows it; Escape or the ✕ (shown on a touch) goes back.
 - **TRMNL e-ink screens** (Settings › TRMNL): Today (the date, the weather, and the list of the start page's Today card:
   today's events, tasks and birthdays by the hour, then the coming six days, as many lines as the screen holds), Calendar (seven days), Tasks, Documents to renew, Health, Money and Weather
