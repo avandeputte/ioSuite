@@ -264,6 +264,11 @@ def test_the_month_board(client, apps_answer):
     evs = [e for x in got["days"].values() for e in x]
     assert any(e["title"] in ("Dinner", "Dentist") and e["time"] for e in evs) and not any(e["title"] == "Mounjaro" for e in evs)
     assert got["start"] <= got["today"] and got["tasks"]["items"] and got["tasks"]["birthdays"]
+    # until alex puts that calendar on walls and e-ink screens (Customize): then it is on the board, as alex's
+    assert client.put("/api/me/layout", json={"wallCalendarsOn": [2]}).status_code == 200
+    evs = [e for x in board.data(trmnlpush.asker(users.find("alex")["id"]), TZ)["days"].values() for e in x]
+    assert any(e["title"] == "Mounjaro" and e["who"] for e in evs)
+    assert client.put("/api/me/layout", json={"wallCalendarsOn": []}).status_code == 200
     small = device(mac="AA:BB:CC:00:11:33")
     s = out.get("/api/setup", headers=small).json()
     d = client.post("/api/trmnl/devices", json={"code": s["friendly_id"]}).json()

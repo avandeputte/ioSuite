@@ -52,10 +52,9 @@ GRAYS_OF = {1: (255, 0, 0, 0, 0, 255), 2: (255, 0, 85, 85, 85, 170), 4: (255, 0,
 # ------------------------------------------------------------------ the data
 
 def _days(who, tz: str, first: dt.date, count: int, h24: bool = False) -> dict | None:
-    """{YYYY-MM-DD: [{title, ink, allDay, time, place, who: [{initial, ink}]}]}, the family's events from `first` on:
-    those of the shared calendars (as the wall display shows them, less the calendars it leaves out), never those of
-    the person's own calendars (a doctor's appointment, a medicine), however the board's owner may see them. None
-    when ioCalendar does not answer."""
+    """{YYYY-MM-DD: [{title, ink, allDay, time, place, who: [{initial, ink}]}]}, the events from `first` on, of the
+    calendars the board's owner has on walls and e-ink screens (wall._shown: the family's, less those left out, and
+    of their own only those put there, each such event theirs). None when ioCalendar does not answer."""
     from iostart import layout, widgets
     try:
         zone = trmnl.zone(tz)
@@ -63,9 +62,10 @@ def _days(who, tz: str, first: dt.date, count: int, h24: bool = False) -> dict |
     except Exception:  # noqa: BLE001  widgets.Unavailable, or the app not there: the board shows the month without events
         return None
     lay = layout.get(who.state.user["id"]) or {}
+    me = wall._me(who.state.user)
     out = {}
     for d in got.get("days") or []:
-        items = [wall._event(o, zone) for o in wall._shown([o for o in d.get("items") or [] if not o.get("own")], lay)]
+        items = [wall._event(o, zone, me) for o in wall._shown(d.get("items"), lay)]
         if not items:
             continue
         items.sort(key=lambda o: (0 if o.get("allDay") or o.get("s") is None else 1, o.get("s") or 0))

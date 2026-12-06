@@ -173,16 +173,20 @@ export async function customize(tab = 'page', o = {}) {
       kept ? h('option', { value: L.wallPhotos, selected: true }, 'An album no longer there') : null));
     if (smart.length) wallPhotos.append(h('optgroup', { label: 'A smart album' }, smart.map((s) => opt(`smart:${s.id}`, s.name))));
   });
-  // which calendars a wall shows: a wall hangs where every guest reads it, so it has the family's calendars only (a
-  // calendar of one's own is never on it and not in this list), and of those some may be left out (the list comes
-  // from ioCalendar as they look; one left out that ioCalendar does not list stays left out)
+  // which calendars a wall display or an e-ink screen shows: either hangs where every guest reads it, so the family's
+  // calendars are on it unless left out (wallCalendarsOff), and one's own only when put there (wallCalendarsOn). The
+  // list comes from ioCalendar as they look; a choice about a calendar ioCalendar does not list stays as it was
   const wallCals = [], wallCalsEl = h('div');
   if (has('iocalendar')) widget('iocalendar', { kind: 'calendars' }).then((d) => {
-    wallCals.push(...((d && d.calendars) || []).filter((c) => !c.mine).map((c) => ({ id: c.id, on: !(L.wallCalendarsOff || []).includes(c.id), name: c.name })));
-    if (wallCals.length) wallCalsEl.replaceChildren(h('h3', null, 'The calendars on the wall display'), ...wallCals.map((c) => tick(c, c.name)),
-      h('p', { class: 'muted small' }, 'A wall display is read by everyone who walks by, so it shows the family’s calendars only: your own calendars are never on it. Events of a calendar without a tick are not shown on it either, on a tablet’s page or a display of its own alike.'));
+    wallCals.push(...((d && d.calendars) || []).map((c) => ({ id: c.id, mine: !!c.mine, name: c.name,
+      on: c.mine ? (L.wallCalendarsOn || []).includes(c.id) : !(L.wallCalendarsOff || []).includes(c.id) })));
+    if (wallCals.length) wallCalsEl.replaceChildren(h('h3', null, 'The calendars on wall displays and e-ink screens'),
+      ...wallCals.map((c) => tick(c, c.mine ? `${c.name} (your own)` : c.name)),
+      h('p', { class: 'muted small' }, 'A wall display or an e-ink screen is read by everyone who walks by. It shows the events of the calendars with a tick: a wall page on a tablet, a display of its own and every e-ink screen of yours alike. The family’s calendars have theirs to begin with, your own do not.'));
   });
-  const wallCalsOff = () => [...wallCals.filter((c) => !c.on).map((c) => c.id), ...(L.wallCalendarsOff || []).filter((id) => !wallCals.some((c) => c.id === id))];
+  const unlisted = (ids) => (ids || []).filter((id) => !wallCals.some((c) => c.id === id));
+  const wallCalsOff = () => [...wallCals.filter((c) => !c.mine && !c.on).map((c) => c.id), ...unlisted(L.wallCalendarsOff)];
+  const wallCalsOn = () => [...wallCals.filter((c) => c.mine && c.on).map((c) => c.id), ...unlisted(L.wallCalendarsOn)];
   const wallEvery = pick(WALL_EVERY.map((x) => [x, `Every ${everyText(x)}`]), L.wallEvery || WALL_DEFAULT_EVERY);
   const photosPanel = [
     pix ? [h('h3', null, 'The photo strip'), h('div', { class: 'grid' }, fld('Photo strip', strip), fld('It changes to', moves)), h('div', { class: 'grid' }, fld('How often', everies), h('div'))] : null,
@@ -198,7 +202,7 @@ export async function customize(tab = 'page', o = {}) {
     const out = { ...copy(full), strip: strip.value || null, search: engines.value || null,
       stripMove: moves.value === STRIP_DEFAULT.move ? null : moves.value, stripEvery: +everies.value === STRIP_DEFAULT.every ? null : +everies.value,
       wallBg: wallBg.value === (pix ? 'photos' : 'sky') ? null : wallBg.value, wallEvery: +wallEvery.value === WALL_DEFAULT_EVERY ? null : +wallEvery.value,
-      wallPhotos: wallPhotos.value || null, wallCalendarsOff: wallCalsOff(), weatherOff: wxParts.filter((t) => !t.on).map((t) => t.key), units: units.value || null, accent: accent || null, text: text.value || null };
+      wallPhotos: wallPhotos.value || null, wallCalendarsOff: wallCalsOff(), wallCalendarsOn: wallCalsOn(), weatherOff: wxParts.filter((t) => !t.on).map((t) => t.key), units: units.value || null, accent: accent || null, text: text.value || null };
     return putPage(out, pid, { ...L, hidden: [...tiles, ...cards, ...top].filter((t) => !t.on).map((t) => t.key), order: tiles.map((t) => t.key), cards: cards.map((c) => c.key),
       style: style.value === 'cards' ? null : style.value, grid: L.grid ? { ...L.grid, cols: across.value ? +across.value : null } : null,
       sizes: Object.fromEntries(tiles.filter((t) => t.size).map((t) => [t.key, t.size])),
