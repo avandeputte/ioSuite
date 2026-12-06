@@ -15,6 +15,7 @@ the same person (iosuite_shared.apppasswords.HUB), so it sees what that person s
 import concurrent.futures
 import datetime as dt
 import io
+import json
 import re
 import secrets
 import threading
@@ -24,8 +25,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from iosuite_shared import apppasswords, family, zones
+from iosuite_shared.errors import Invalid
 
-from iostart import apps, config, homeassistant as ha, layout, weather, widgets
+from iostart import apps, config, db, homeassistant as ha, layout, weather, widgets
 
 FEED_VERSION = 1
 
@@ -126,6 +128,7 @@ def pair_poll(token: str):
 def forget() -> None:
     with _lock:
         _pairs.clear()
+        _known.clear()
     _photos.clear()
 
 
@@ -213,11 +216,110 @@ def _event(o: dict, zone, me: dict | None = None) -> dict:
 
 def _shown(items, lay: dict) -> list:
     """The events a wall display or an e-ink screen shows: either hangs where everyone and every guest reads it, so
-    the person it is signed in as says which calendars are on it (Customize). The family's calendars are, but for
-    those left out (the layout's wallCalendarsOff); a calendar of that person's own (own) is not, but for those put on
-    it all the same (wallCalendarsOn)."""
+    the person it is signed in as says which calendars are on it (Customize; calendars_of: for all their devices, or
+    for this one). The family's calendars are, but for those left out (wallCalendarsOff); a calendar of that person's
+    own (own) is not, but for those put on it all the same (wallCalendarsOn)."""
     off, on = set(lay.get("wallCalendarsOff") or []), set(lay.get("wallCalendarsOn") or [])
     return [o for o in items or [] if (o.get("calendarId") in on if o.get("own") else o.get("calendarId") not in off)]
+
+
+# ------------------------------------------------------------------ which calendars, device by device
+# The person's choice of calendars (their setup's wallCalendarsOff and wallCalendarsOn) counts on every wall display
+# and e-ink screen of theirs. One device can have its own instead: {off: [family calendars left out], on: [calendars
+# of their own shown]}, kept
+# - for a wall display of its own with the app password it signed in with (the state "user:<id>:walls": {app password
+#   id: {calendars?}}, which also says which of the person's app passwords are wall displays: those that asked the feed),
+# - for an e-ink screen of this server's with the device (trmnl/server.py: its setting "calendars").
+# The wall page of a browser has the setup of that browser ("This device only" in Customize). Not in the setup: that
+# is handed from person to person and is the family's starting point, and a device is one person's.
+CALENDARS_MOST = 200
+DEVICE_KEY = re.compile(r"(wall|trmnl)-([1-9]\d{0,17})")
+_known: set = set()     # (person, app password) already written down as a wall display
+
+
+def _walls_key(uid: int) -> str:
+    return f"user:{int(uid)}:walls"
+
+
+def _displays(uid: int) -> dict:
+    v = layout._read(_walls_key(uid))
+    return {k: x for k, x in v.items() if isinstance(x, dict)} if isinstance(v, dict) else {}
+
+
+def choice(v) -> dict | None:
+    """A device's own choice of calendars as it is kept: None (as the person's), or {off, on}."""
+    if v is None:
+        return None
+    ok = isinstance(v, dict) and not set(v) - {"off", "on"} and all(
+        isinstance(v.get(k) or [], list) and len(v.get(k) or []) <= CALENDARS_MOST
+        and all(type(i) is int and 0 < i < 2 ** 53 for i in v.get(k) or []) for k in ("off", "on"))
+    if not ok:
+        raise Invalid("calendars: nothing (as in Customize), or {off, on}: the ioCalendar calendar ids left out, and those of your own shown")
+    return {k: sorted(set(v.get(k) or [])) for k in ("off", "on")}
+
+
+def seen(user: dict) -> None:
+    """A device that signed in with an app password asked the wall's feed: it is a wall display of its own, and is
+    listed as one from now on (devices)."""
+    pw = user.get("app_password")
+    if not pw or (user["id"], pw["id"]) in _known:
+        return
+    with _lock:
+        kept = _displays(user["id"])
+        if str(pw["id"]) not in kept:
+            # the ones whose app password was revoked since go as the list is written
+            live = {str(p["id"]) for p in apppasswords.list_for(user["id"], apppasswords.HUB)}
+            kept = {k: x for k, x in kept.items() if k in live} | {str(pw["id"]): {}}
+            db.set_state(_walls_key(user["id"]), json.dumps(kept))
+        _known.add((user["id"], pw["id"]))
+
+
+def calendars_of(request) -> dict:
+    """Which calendars the device that asks shows, as _shown reads it ({wallCalendarsOff, wallCalendarsOn}): its own
+    choice when it has one, else the person's setup."""
+    user = request.state.user
+    own = getattr(request.state, "wall_calendars", None)  # an e-ink screen of this server's (trmnl/server.py)
+    pw = user.get("app_password")
+    if own is None and pw:
+        own = (_displays(user["id"]).get(str(pw["id"])) or {}).get("calendars")
+    if isinstance(own, dict):
+        return {"wallCalendarsOff": own.get("off") or [], "wallCalendarsOn": own.get("on") or []}
+    return layout.get(user["id"]) or {}
+
+
+def devices(user: dict) -> list:
+    """The person's devices that can have a choice of calendars of their own: [{id, kind (wall: a wall display of its
+    own, trmnl: an e-ink screen of this server's), name, calendars: None (as the person's) or {off, on}}]."""
+    from iostart.trmnl import server as trmnlserver
+    kept = _displays(user["id"])
+    out = [{"id": f"wall-{p['id']}", "kind": "wall", "name": p["label"], "calendars": kept[str(p["id"])].get("calendars")}
+           for p in apppasswords.list_for(user["id"], apppasswords.HUB) if str(p["id"]) in kept]
+    return out + [{"id": f"trmnl-{d['id']}", "kind": "trmnl", "name": trmnlserver._name(d), "calendars": d["settings"].get("calendars")}
+                  for d in trmnlserver.devices_of(user["id"])]
+
+
+def set_device(user: dict, key: str, body: dict) -> dict:
+    """Body: {calendars: null (as the person's) or {off, on}}: that device's own choice. The list again."""
+    from iostart.trmnl import server as trmnlserver
+    m = DEVICE_KEY.fullmatch(str(key or ""))
+    v = choice((body or {}).get("calendars"))
+    gone = PairError(404, "No such wall display or e-ink screen of yours")
+    if not m:
+        raise gone
+    if m.group(1) == "trmnl":
+        try:
+            trmnlserver.set_calendars(user, int(m.group(2)), v)
+        except trmnlserver.NotFound:
+            raise gone
+    else:
+        with _lock:
+            kept = _displays(user["id"])
+            live = {str(p["id"]) for p in apppasswords.list_for(user["id"], apppasswords.HUB)}
+            if m.group(2) not in kept or m.group(2) not in live:
+                raise gone
+            kept = {k: x for k, x in kept.items() if k in live} | {m.group(2): {"calendars": v} if v is not None else {}}
+            db.set_state(_walls_key(user["id"]), json.dumps(kept))
+    return {"devices": devices(user)}
 
 
 def _temp(v, imperial: bool):
@@ -302,8 +404,8 @@ def days(request, tz: str = "", start: str = "", count: int = 42) -> dict:
     count = max(1, min(int(count or 42), 45))
     got = widgets.fetch(request, "iocalendar", "/api/suite/tile", {"tz": zone_name, "kind": f"days:{first.isoformat()}:{count}"})
     me = _me(user)
-    lay = layout.get(user["id"]) or {}
-    out = [{"date": d.get("date"), "items": [_event(o, zone, me) for o in _shown(d.get("items"), lay)]} for d in got.get("days") or []]
+    cal = calendars_of(request)
+    out = [{"date": d.get("date"), "items": [_event(o, zone, me) for o in _shown(d.get("items"), cal)]} for d in got.get("days") or []]
     return {"days": [d for d in out if d["items"]], "more": got.get("more") or 0}
 
 
@@ -329,6 +431,7 @@ def feed(request, tz: str = "") -> dict:
     zone_name = tz if _zone_ok(tz) else server_zone()
     zone = ZoneInfo(zone_name)
     lay = layout.get(user["id"]) or {}
+    cal = calendars_of(request)  # which calendars: this device's own choice, else the person's (lay)
     has = {t["key"] for t in apps.tiles(user)}
     pix = "iopix" in has
     bg = lay.get("wallBg") or ("photos" if pix else "sky")
@@ -372,14 +475,14 @@ def feed(request, tz: str = "") -> dict:
                             for b in got["birthdays"].get("items", []) if b.get("in") is not None and b["in"] <= 6][:6]
     if got.get("today"):
         t = got["today"]
-        out["today"] = [_event(o, zone, me) for o in _shown(t.get("today"), lay)]
+        out["today"] = [_event(o, zone, me) for o in _shown(t.get("today"), cal)]
         out["todayMore"] = t.get("more") or 0
-        out["next"] = _event(t["next"], zone, me) if _shown([t["next"]] if t.get("next") else [], lay) else None
+        out["next"] = _event(t["next"], zone, me) if _shown([t["next"]] if t.get("next") else [], cal) else None
     if got.get("week"):
         left = WEEK_EVENTS
         days_ = []
         for d in got["week"].get("days") or []:
-            items = [_event(o, zone, me) for o in _shown(d.get("items"), lay)][:left]
+            items = [_event(o, zone, me) for o in _shown(d.get("items"), cal)][:left]
             left -= len(items)
             if items:
                 days_.append({"date": d.get("date"), "items": items})

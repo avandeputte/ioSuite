@@ -378,6 +378,7 @@ def wall_feed(request: Request, tz: str = ""):
     seconds, the place before its first comma), birthdays, today's tasks, the Home Assistant entities on the wall, the
     photos to show and what the viewer may change. tz: the device's zone (IANA), else the server's. A part is null when
     its app is not there or did not answer (errors says why)."""
+    wall.seen(request.state.user)
     return _wall(wall.feed, request, tz)
 
 
@@ -386,6 +387,21 @@ def wall_days(request: Request, tz: str = "", start: str = "", days: int = 42):
     """The calendar from one day on, for a month on a wall display: {days: [{date, items}], more}, each event as in
     the feed (who it is for, its place, its notes). start: YYYY-MM-DD; days: up to 45."""
     return _wall(wall.days, request, tz, start, days)
+
+
+@router.get("/api/wall/devices", dependencies=[access.signed_in])
+def wall_devices(request: Request):
+    """The person's wall displays of their own and e-ink screens, each with the calendars it shows when it has a
+    choice of its own: {devices: [{id, kind: wall | trmnl, name, calendars: null (as the person's, Customize) or
+    {off: [family calendars left out], on: [calendars of their own shown]}}]}."""
+    return {"devices": wall.devices(request.state.user)}
+
+
+@router.put("/api/wall/devices/{device}", dependencies=[access.signed_in])
+async def wall_device(device: str, request: Request):
+    """Body: {calendars: null or {off, on}}: the calendars that one device shows. The list again."""
+    b = await json_body(request)
+    return await run_in_threadpool(_wall, wall.set_device, request.state.user, device, b)
 
 
 @router.get("/api/wall/photo/{photo_id}.jpg", dependencies=[access.signed_in])

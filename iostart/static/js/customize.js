@@ -177,13 +177,50 @@ export async function customize(tab = 'page', o = {}) {
   // calendars are on it unless left out (wallCalendarsOff), and one's own only when put there (wallCalendarsOn). The
   // list comes from ioCalendar as they look; a choice about a calendar ioCalendar does not list stays as it was
   const wallCals = [], wallCalsEl = h('div');
-  if (has('iocalendar')) widget('iocalendar', { kind: 'calendars' }).then((d) => {
+  const calName = (c) => (c.mine ? `${c.name} (your own)` : c.name);
+  // one device can have calendars of its own instead (api/wall/devices: a wall display of its own, an e-ink screen
+  // of this server's): the same list once more, starting from the ticks above. That choice is the device's, not
+  // part of the setup, so Save sends it beside the setup (saveWallDevs)
+  const wallDevs = [];
+  const sorted = (c) => c && { off: [...c.off].sort((a, b) => a - b), on: [...c.on].sort((a, b) => a - b) };
+  const devChoice = (v) => (v.own ? sorted({ off: [...v.cals.filter((c) => !c.mine && !c.on).map((c) => c.id), ...v.rest.off],
+    on: [...v.cals.filter((c) => c.mine && c.on).map((c) => c.id), ...v.rest.on] }) : null);
+  const wallDevRow = (v) => {
+    const ticks = h('div', { style: { paddingLeft: '1.25rem' } });
+    const how = pick([['', 'As above'], ['own', 'Calendars of its own']], v.own ? 'own' : '');
+    const draw = () => { ticks.hidden = !v.own; ticks.replaceChildren(...(v.own ? v.cals.map((c) => tick(c, calName(c))) : [])); };
+    how.onchange = () => {
+      v.own = how.value === 'own';
+      // a device that had none starts from the ticks above, as they are now
+      if (v.own && !v.calendars) v.cals.forEach((c, i) => { c.on = wallCals[i].on; });
+      draw();
+    };
+    draw();
+    const kind = v.kind === 'trmnl' ? 'e-ink screen' : 'wall display';
+    return h('div', null, h('div', { class: 'grid' }, fld(v.name.toLowerCase().includes(kind) ? v.name : `${v.name} (${kind})`, how), h('div')), ticks);
+  };
+  if (has('iocalendar')) Promise.all([widget('iocalendar', { kind: 'calendars' }), api('api/wall/devices').catch(() => null)]).then(([d, w]) => {
     wallCals.push(...((d && d.calendars) || []).map((c) => ({ id: c.id, mine: !!c.mine, name: c.name,
       on: c.mine ? (L.wallCalendarsOn || []).includes(c.id) : !(L.wallCalendarsOff || []).includes(c.id) })));
-    if (wallCals.length) wallCalsEl.replaceChildren(h('h3', null, 'The calendars on wall displays and e-ink screens'),
-      ...wallCals.map((c) => tick(c, c.mine ? `${c.name} (your own)` : c.name)),
-      h('p', { class: 'muted small' }, 'A wall display or an e-ink screen is read by everyone who walks by. It shows the events of the calendars with a tick: a wall page on a tablet, a display of its own and every e-ink screen of yours alike. The family’s calendars have theirs to begin with, your own do not.'));
+    if (!wallCals.length) return;
+    wallDevs.push(...((w && w.devices) || []).map((v) => {
+      const own = v.calendars && { off: v.calendars.off || [], on: v.calendars.on || [] };
+      return { id: v.id, kind: v.kind, name: v.name || 'A device', calendars: sorted(own), own: !!own,
+        cals: wallCals.map((c) => ({ ...c, on: own ? (c.mine ? own.on.includes(c.id) : !own.off.includes(c.id)) : c.on })),
+        // a choice about a calendar ioCalendar does not list stays as it was
+        rest: { off: own ? own.off.filter((id) => !wallCals.some((c) => c.id === id)) : [], on: own ? own.on.filter((id) => !wallCals.some((c) => c.id === id)) : [] } };
+    }));
+    wallCalsEl.replaceChildren(h('h3', null, 'The calendars on wall displays and e-ink screens'),
+      ...wallCals.map((c) => tick(c, calName(c))),
+      h('p', { class: 'muted small' }, 'A wall display or an e-ink screen is read by everyone who walks by. It shows the events of the calendars with a tick: a wall page on a tablet, a display of its own and every e-ink screen of yours alike. The family’s calendars have theirs to begin with, your own do not.'),
+      ...(wallDevs.length ? [h('p', { class: 'small' }, 'One device can show calendars of its own instead:'), ...wallDevs.map(wallDevRow)] : []));
   });
+  const saveWallDevs = async () => {
+    for (const v of wallDevs) {
+      const now = devChoice(v);
+      if (JSON.stringify(now) !== JSON.stringify(v.calendars)) await api(`api/wall/devices/${encodeURIComponent(v.id)}`, { method: 'PUT', json: { calendars: now } });
+    }
+  };
   const unlisted = (ids) => (ids || []).filter((id) => !wallCals.some((c) => c.id === id));
   const wallCalsOff = () => [...wallCals.filter((c) => !c.mine && !c.on).map((c) => c.id), ...unlisted(L.wallCalendarsOff)];
   const wallCalsOn = () => [...wallCals.filter((c) => c.mine && c.on).map((c) => c.id), ...unlisted(L.wallCalendarsOn)];
@@ -289,9 +326,11 @@ export async function customize(tab = 'page', o = {}) {
       let id = deviceId();
       if (!id) { try { id = newDeviceId(); } catch { toast('This browser keeps nothing between visits (a private window?), so it cannot have a setup of its own'); return; } }
       await saveLayout(collect(), { id, name: devName.value.trim() || deviceGuess() });
+      await saveWallDevs();
       toast('Saved for this device');
     } else {
       await saveLayout(collect(), null);
+      await saveWallDevs();
       if (here) await api(`api/me/layout/devices/${encodeURIComponent(of.device.id)}`, { method: 'DELETE' });
       toast('Saved');
     }

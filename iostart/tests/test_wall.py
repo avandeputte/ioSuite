@@ -272,6 +272,67 @@ def test_a_wall_has_the_familys_calendars_and_ones_own_only_when_put_there(clien
         assert client.put("/api/me/layout", json={"wallCalendarsOn": bad}).status_code == 400, bad
 
 
+def test_one_device_shows_calendars_of_its_own(client, apps_answer):
+    """The person's choice of calendars counts on all their wall displays, until one of them has its own: a wall
+    display is known by the app password it signed in with once it has asked the feed, its own choice ({off, on})
+    takes the place of the person's on that display alone (the feed and the month), and nothing gives it back to
+    the person's."""
+    table, _, _ = apps_answer
+    zone = ZoneInfo("America/New_York")
+    now = dt.datetime.now(zone)
+    soon = now + dt.timedelta(minutes=30)
+    table[("iocalendar", "/api/calendars")] = {"items": [{"id": 1, "color": "#963522", "name": "Family", "mine": False},
+                                                         {"id": 2, "color": "#2266aa", "name": "Personal", "mine": True},
+                                                         {"id": 3, "color": "#2a7a4b", "name": "School", "mine": False}]}
+    ev = lambda cal, title: {"calendarId": cal, "title": title, "start": soon.isoformat(), "end": (soon + dt.timedelta(hours=1)).isoformat(),  # noqa: E731
+                             "allDay": False, "location": ""}
+    table[("iocalendar", "/api/occurrences")] = lambda p: {"items": [ev(1, "Dinner"), ev(2, "PTO"), ev(3, "Recital")]}
+
+    def display(label):
+        p = _pair(client, label)
+        assert client.post(f"/api/wall/pair/code/{p['code']}").status_code == 200
+        return {"Authorization": f"Bearer {client.get('/api/wall/pair/' + p['token']).json()['password']}"}
+    kitchen, office = display("Kitchen wall"), display("Office wall")
+    cookies = dict(client.cookies)
+
+    def shows(h):
+        client.cookies.clear()  # as the device: its app password alone
+        try:
+            d = client.get("/api/wall/feed?tz=America/New_York", headers=h).json()
+            m = client.get(f"/api/wall/days?tz=America/New_York&start={now.date().isoformat()}&days=7", headers=h).json()
+        finally:
+            client.cookies.update(cookies)
+        assert sorted(e["title"] for e in d["today"]) == sorted(o["title"] for x in m["days"] for o in x["items"])
+        return sorted(e["title"] for e in d["today"])
+    # a display is listed once it has asked its feed; an app password that never did is not one
+    assert client.get("/api/wall/devices").json() == {"devices": []}
+    assert shows(kitchen) == ["Dinner", "Recital"] and shows(office) == ["Dinner", "Recital"]
+    devs = client.get("/api/wall/devices").json()["devices"]
+    assert [(d["kind"], d["name"], d["calendars"]) for d in devs] == [("wall", "Kitchen wall", None), ("wall", "Office wall", None)]
+    # the office's own: without the school's, with alex's own calendar
+    r = client.put(f"/api/wall/devices/{devs[1]['id']}", json={"calendars": {"off": [3], "on": [2, 2]}})
+    assert r.status_code == 200 and r.json()["devices"][1]["calendars"] == {"off": [3], "on": [2]}
+    assert shows(office) == ["Dinner", "PTO"] and shows(kitchen) == ["Dinner", "Recital"]
+    # what the person changes for all their devices does not reach it; the kitchen's follows
+    assert client.put("/api/me/layout", json={"wallCalendarsOff": [1]}).status_code == 200
+    assert shows(office) == ["Dinner", "PTO"] and shows(kitchen) == ["Recital"]
+    assert [e["title"] for e in client.get("/api/wall/feed?tz=America/New_York").json()["today"]] == ["Recital"]  # a browser: the person's
+    # everything of the family's and nothing of one's own is a choice too
+    assert client.put(f"/api/wall/devices/{devs[1]['id']}", json={"calendars": {"off": [], "on": []}}).status_code == 200
+    assert shows(office) == ["Dinner", "Recital"]
+    assert client.put(f"/api/wall/devices/{devs[1]['id']}", json={"calendars": None}).json()["devices"][1]["calendars"] is None
+    assert shows(office) == ["Recital"]
+    for bad in ({"off": ["School"]}, {"on": [0]}, {"off": [True]}, [3], "all", {"off": [3], "other": []}, {"on": 2}):
+        assert client.put(f"/api/wall/devices/{devs[1]['id']}", json={"calendars": bad}).status_code == 400, bad
+    # only one's own devices, and only while their app password is there
+    for no in ("wall-999999", "trmnl-999999", "wall-0", "kitchen", "wall-1x"):
+        assert client.put(f"/api/wall/devices/{no}", json={"calendars": None}).status_code == 404, no
+    alex = users.find("alex")
+    apppasswords.delete(alex["id"], int(devs[1]["id"].split("-")[1]))
+    assert [d["name"] for d in client.get("/api/wall/devices").json()["devices"]] == ["Kitchen wall"]
+    assert client.put(f"/api/wall/devices/{devs[1]['id']}", json={"calendars": None}).status_code == 404
+
+
 def test_page_ticks_a_task(client, apps_answer):
     """The start page's own tick: done, then taken back with the step ioTask gave (a repeating task moved on)."""
     table, _, sent = apps_answer

@@ -598,6 +598,14 @@ def _draw(d: dict, at: int, kind: str = "playlist"):
     return _turned(d, body), digest + (f"-{turn(d)}" if turn(d) else "")
 
 
+def _asker(d: dict):
+    """What the device's screens are read as: its owner (trmnlpush.asker), with the calendars this device shows when
+    it has a choice of its own (its setting "calendars", else the person's: wall.calendars_of)."""
+    who = trmnlpush.asker(d["owner"])
+    who.state.wall_calendars = d["settings"].get("calendars")
+    return who
+
+
 def _upright(d: dict, at: int, kind: str = "playlist"):
     """(PNG, digest) of what the device shows, as it is seen: entry `at` of its playlist, or one of the screens of words (waiting
     for someone to take it, quiet until a time, identify: which device this is)."""
@@ -615,7 +623,7 @@ def _upright(d: dict, at: int, kind: str = "playlist"):
     item = items[at % len(items)]
     conf = trmnlpush.settings(d["owner"])
     try:
-        who = trmnlpush.asker(d["owner"])
+        who = _asker(d)
     except Invalid:  # the app password was revoked: say so on the screen, where its owner looks
         return _notice(d, "This screen cannot read your ioSuite any more",
                        "Open the start page, Settings › TRMNL, and save this screen again"), "revoked"
@@ -908,6 +916,17 @@ def local_address():
     return u
 
 
+def set_calendars(user, dev_id: int, v) -> None:
+    """Which calendars this device's screens show: {off, on} of its own (wall.choice), or None, as the person's
+    wall displays and e-ink screens (Customize)."""
+    d = _mine(user, dev_id)
+    if v is None:
+        d["settings"].pop("calendars", None)
+    else:
+        d["settings"]["calendars"] = v
+    _save(d, "settings")
+
+
 def preview(user, dev_id: int, at: int = 0, layout: str = "", screens_: list = None) -> bytes:
     """What the device would show now (Settings › TRMNL's picture): entry `at` of its playlist, or, while its
     playlist is being edited, any layout with any of the person's screens."""
@@ -919,7 +938,7 @@ def preview(user, dev_id: int, at: int = 0, layout: str = "", screens_: list = N
     if layout not in trmnldraw.LAYOUTS or len(want) != len(trmnldraw.LAYOUTS[layout]) or any(k not in may for k in want) or ({PHOTOS, BOARD} & set(want) and layout != "full"):
         raise NotFound("No such layout, or not that many of your screens")
     conf = trmnlpush.settings(user["id"])
-    who = trmnlpush.asker(user["id"])
+    who = _asker(d)
     if want == [PHOTOS]:
         return _photo(d, who, conf["tz"])[0]
     if want == [BOARD]:

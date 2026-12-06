@@ -53,15 +53,16 @@ GRAYS_OF = {1: (255, 0, 0, 0, 0, 255), 2: (255, 0, 85, 85, 85, 170), 4: (255, 0,
 
 def _days(who, tz: str, first: dt.date, count: int, h24: bool = False) -> dict | None:
     """{YYYY-MM-DD: [{title, ink, allDay, time, place, who: [{initial, ink}]}]}, the events from `first` on, of the
-    calendars the board's owner has on walls and e-ink screens (wall._shown: the family's, less those left out, and
-    of their own only those put there, each such event theirs). None when ioCalendar does not answer."""
-    from iostart import layout, widgets
+    calendars the board's owner has on walls and e-ink screens, or on this screen alone (wall.calendars_of, wall._shown:
+    the family's, less those left out, and of their own only those put there, each such event theirs). None when
+    ioCalendar does not answer."""
+    from iostart import widgets
     try:
         zone = trmnl.zone(tz)
         got = widgets.fetch(who, "iocalendar", "/api/suite/tile", {"tz": str(zone), "kind": f"days:{first.isoformat()}:{min(45, count)}"})
     except Exception:  # noqa: BLE001  widgets.Unavailable, or the app not there: the board shows the month without events
         return None
-    lay = layout.get(who.state.user["id"]) or {}
+    lay = wall.calendars_of(who)
     me = wall._me(who.state.user)
     out = {}
     for d in got.get("days") or []:
