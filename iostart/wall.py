@@ -23,7 +23,7 @@ from collections import OrderedDict
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from iosuite_shared import apppasswords, family, zones
+from iosuite_shared import apppasswords, zones
 
 from iostart import apps, config, homeassistant as ha, layout, weather, widgets
 
@@ -184,22 +184,12 @@ def short_place(loc) -> str:
     return (t.split(",")[0] or "").strip() or t
 
 
-def _me(user: dict) -> dict | None:
-    """The person the device is signed in as, as an event's `who` names a member of the family: {name, color}."""
-    m = family.get(user["id"])
-    return {"name": str(m.get("displayName") or m.get("name") or "")[:40], "color": m.get("color") or None} if m and m.get("inFamily") else None
-
-
-def _event(o: dict, zone, me: dict | None = None) -> dict:
+def _event(o: dict, zone) -> dict:
     out = {"title": str(o.get("title") or "(no title)")[:120], "allDay": bool(o.get("allDay")), "color": o.get("color") or None,
            "place": short_place(o.get("location"))[:80], "location": str(o.get("location") or "")[:200]}
     # what a tap on the event adds, where ioCalendar has any: who of the family it is for, the other people on it, its
     # calendar, its notes
     who = [{"name": str(w.get("name") or "")[:40], "color": w.get("color") or None} for w in o.get("who") or [] if isinstance(w, dict) and w.get("name")][:8]
-    # a wall is read by the whole family, signed in as one of them: an event on that person's own calendar, tagged
-    # with no one, is theirs ("PTO" is Alex's, not the family's)
-    if not who and o.get("own") and me and me["name"]:
-        who = [me]
     more = {"who": who, "people": [str(p)[:60] for p in o.get("people") or []][:8], "calendar": str(o.get("calendar") or "")[:60],
             "notes": re.sub(r"[ \t]+", " ", str(o.get("notes") or "")).strip()[:400], "recurring": bool(o.get("recurring"))}
     out.update({k: v for k, v in more.items() if v})
@@ -212,10 +202,11 @@ def _event(o: dict, zone, me: dict | None = None) -> dict:
 
 
 def _shown(items, lay: dict) -> list:
-    """The events a wall display shows: a wall hangs where everyone and every guest reads it, so the person it is
-    signed in as may leave calendars out (the layout's wallCalendarsOff, set in Customize)."""
+    """The events a wall display shows: a wall hangs where everyone and every guest reads it, so it has the family's
+    calendars only. An event on a calendar of the person it is signed in as (own) is never on it, and of the
+    family's calendars that person may leave some out (the layout's wallCalendarsOff, set in Customize)."""
     off = set(lay.get("wallCalendarsOff") or [])
-    return [o for o in items or [] if not (off and o.get("calendarId") in off)]
+    return [o for o in items or [] if not o.get("own") and o.get("calendarId") not in off]
 
 
 def _temp(v, imperial: bool):
@@ -299,11 +290,12 @@ def days(request, tz: str = "", start: str = "", count: int = 42) -> dict:
         first = dt.datetime.now(zone).date()
     count = max(1, min(int(count or 42), 45))
     got = widgets.fetch(request, "iocalendar", "/api/suite/tile", {"tz": zone_name, "kind": f"days:{first.isoformat()}:{count}"})
-    me = _me(user)
     lay = layout.get(user["id"]) or {}
-    out = [{"date": d.get("date"), "items": [_event(o, zone, me) for o in _shown(d.get("items"), lay)]} for d in got.get("days") or []]
+    out = [{"date": d.get("date"), "items": [_event(o, zone) for o in _shown(d.get("items"), lay)]} for d in got.get("days") or []]
     return {"days": [d for d in out if d["items"]], "more": got.get("more") or 0}
 
+
+WEEK_EVENTS = 12   # as many events of the coming week as a wall's feed carries
 
 PHOTO_KIND = re.compile(r"[a-z]{2,20}(:[A-Za-z0-9_-]{1,40})?")
 
@@ -334,7 +326,9 @@ def feed(request, tz: str = "") -> dict:
     jobs = {}
     if "iocalendar" in has:
         jobs["today"] = lambda: widgets.fetch(request, "iocalendar", "/api/suite/tile", {"tz": zone_name, "n": 12})
-        jobs["week"] = lambda: widgets.fetch(request, "iocalendar", "/api/suite/tile", {"tz": zone_name, "kind": "week"})
+        # the coming seven days, whole: what a wall leaves out must not take the place of what it shows (WEEK_EVENTS)
+        tomorrow = dt.datetime.now(zone).date() + dt.timedelta(days=1)
+        jobs["week"] = lambda: widgets.fetch(request, "iocalendar", "/api/suite/tile", {"tz": zone_name, "kind": f"days:{tomorrow.isoformat()}:7"})
     if "iocontact" in has:
         jobs["birthdays"] = lambda: widgets.fetch(request, "iocontact", "/api/suite/tile", {"tz": zone_name})
     if "iotask" in has:
@@ -344,7 +338,6 @@ def feed(request, tz: str = "") -> dict:
     jobs["weather"] = lambda: _weather(zone, units)
     jobs["home"] = lambda: _home(user)
     got, errors = {}, {}
-    me = _me(user)
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs)) as ex:
         futs = {k: ex.submit(f) for k, f in jobs.items()}
         for k, f in futs.items():
@@ -366,12 +359,21 @@ def feed(request, tz: str = "") -> dict:
                             for b in got["birthdays"].get("items", []) if b.get("in") is not None and b["in"] <= 6][:6]
     if got.get("today"):
         t = got["today"]
-        out["today"] = [_event(o, zone, me) for o in _shown(t.get("today"), lay)]
+        out["today"] = [_event(o, zone) for o in _shown(t.get("today"), lay)]
         out["todayMore"] = t.get("more") or 0
-        out["next"] = _event(t["next"], zone, me) if _shown([t["next"]] if t.get("next") else [], lay) else None
+        out["next"] = _event(t["next"], zone) if _shown([t["next"]] if t.get("next") else [], lay) else None
     if got.get("week"):
-        days_ = [{"date": d.get("date"), "items": [_event(o, zone, me) for o in _shown(d.get("items"), lay)]} for d in got["week"].get("days") or []]
-        out["days"] = [d for d in days_ if d["items"]]
+        left = WEEK_EVENTS
+        days_ = []
+        for d in got["week"].get("days") or []:
+            items = [_event(o, zone) for o in _shown(d.get("items"), lay)][:left]
+            left -= len(items)
+            if items:
+                days_.append({"date": d.get("date"), "items": items})
+        out["days"] = days_
+        # a day with only events the wall leaves out has nothing more on it: what comes next is then the week's first
+        if out["today"] == [] and out["next"] is None and days_:
+            out["next"] = days_[0]["items"][0]
     if got.get("tasks"):
         t = got["tasks"]
         out["tasks"] = {"items": [{"id": x.get("id"), "title": str(x.get("title") or "")[:120], "late": bool(x.get("late")),

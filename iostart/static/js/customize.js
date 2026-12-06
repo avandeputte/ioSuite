@@ -173,13 +173,14 @@ export async function customize(tab = 'page', o = {}) {
       kept ? h('option', { value: L.wallPhotos, selected: true }, 'An album no longer there') : null));
     if (smart.length) wallPhotos.append(h('optgroup', { label: 'A smart album' }, smart.map((s) => opt(`smart:${s.id}`, s.name))));
   });
-  // which calendars a wall shows: a wall hangs where every guest reads it, so some are better left out (the list comes
+  // which calendars a wall shows: a wall hangs where every guest reads it, so it has the family's calendars only (a
+  // calendar of one's own is never on it and not in this list), and of those some may be left out (the list comes
   // from ioCalendar as they look; one left out that ioCalendar does not list stays left out)
   const wallCals = [], wallCalsEl = h('div');
   if (has('iocalendar')) widget('iocalendar', { kind: 'calendars' }).then((d) => {
-    wallCals.push(...((d && d.calendars) || []).map((c) => ({ id: c.id, on: !(L.wallCalendarsOff || []).includes(c.id), name: c.name })));
+    wallCals.push(...((d && d.calendars) || []).filter((c) => !c.mine).map((c) => ({ id: c.id, on: !(L.wallCalendarsOff || []).includes(c.id), name: c.name })));
     if (wallCals.length) wallCalsEl.replaceChildren(h('h3', null, 'The calendars on the wall display'), ...wallCals.map((c) => tick(c, c.name)),
-      h('p', { class: 'muted small' }, 'A wall display is read by everyone who walks by. Events of a calendar without a tick are not shown on it, on a tablet’s page or a display of its own alike.'));
+      h('p', { class: 'muted small' }, 'A wall display is read by everyone who walks by, so it shows the family’s calendars only: your own calendars are never on it. Events of a calendar without a tick are not shown on it either, on a tablet’s page or a display of its own alike.'));
   });
   const wallCalsOff = () => [...wallCals.filter((c) => !c.on).map((c) => c.id), ...(L.wallCalendarsOff || []).filter((id) => !wallCals.some((c) => c.id === id))];
   const wallEvery = pick(WALL_EVERY.map((x) => [x, `Every ${everyText(x)}`]), L.wallEvery || WALL_DEFAULT_EVERY);

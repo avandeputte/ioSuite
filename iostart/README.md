@@ -81,8 +81,9 @@ this day, last night's sleep…).
   Xiang Dumpling", the part before the first comma). Behind the photos, and instead of them without ioPix, a sky in
   the colours of the hour and the weather. Customize picks the background (photos, the sky or black), which photos
   (as the photo strip, Rediscover, On this day, your ioPix favorites or one ioPix album), how often the photo changes
-  and which calendars are on it (a wall is read by everyone who walks by: a calendar without its tick is left off the
-  page's wall and off a display of its own); the picture button on the wall goes to the next background. It keeps the screen on where the
+  and which calendars are on it (a wall is read by everyone who walks by: it shows the family's calendars only, never
+  a calendar of one's own, and a calendar without its tick is left off the page's wall and off a display of its
+  own); the picture button on the wall goes to the next background. It keeps the screen on where the
   browser allows it; Escape or the ✕ (shown on a touch) goes back.
 - **TRMNL e-ink screens** (Settings › TRMNL): Today (the date, the weather, and the list of the start page's Today card:
   today's events, tasks and birthdays by the hour, then the coming six days, as many lines as the screen holds), Calendar (seven days), Tasks, Documents to renew, Health, Money and Weather
