@@ -308,7 +308,7 @@ def test_one_device_shows_calendars_of_its_own(client, apps_answer):
     assert client.get("/api/wall/devices").json() == {"devices": []}
     assert shows(kitchen) == ["Dinner", "Recital"] and shows(office) == ["Dinner", "Recital"]
     devs = client.get("/api/wall/devices").json()["devices"]
-    assert [(d["kind"], d["name"], d["calendars"]) for d in devs] == [("wall", "Kitchen wall", None), ("wall", "Office wall", None)]
+    assert [(d["name"], d["calendars"]) for d in devs] == [("Kitchen wall", None), ("Office wall", None)]
     # the office's own: without the school's, with alex's own calendar
     r = client.put(f"/api/wall/devices/{devs[1]['id']}", json={"calendars": {"off": [3], "on": [2, 2]}})
     assert r.status_code == 200 and r.json()["devices"][1]["calendars"] == {"off": [3], "on": [2]}
@@ -325,10 +325,11 @@ def test_one_device_shows_calendars_of_its_own(client, apps_answer):
     for bad in ({"off": ["School"]}, {"on": [0]}, {"off": [True]}, [3], "all", {"off": [3], "other": []}, {"on": 2}):
         assert client.put(f"/api/wall/devices/{devs[1]['id']}", json={"calendars": bad}).status_code == 400, bad
     # only one's own devices, and only while their app password is there
-    for no in ("wall-999999", "trmnl-999999", "wall-0", "kitchen", "wall-1x"):
+    for no in ("999999", "0"):
         assert client.put(f"/api/wall/devices/{no}", json={"calendars": None}).status_code == 404, no
+    assert client.put("/api/wall/devices/kitchen", json={"calendars": None}).status_code == 422
     alex = users.find("alex")
-    apppasswords.delete(alex["id"], int(devs[1]["id"].split("-")[1]))
+    apppasswords.delete(alex["id"], devs[1]["id"])
     assert [d["name"] for d in client.get("/api/wall/devices").json()["devices"]] == ["Kitchen wall"]
     assert client.put(f"/api/wall/devices/{devs[1]['id']}", json={"calendars": None}).status_code == 404
 

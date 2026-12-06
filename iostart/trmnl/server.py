@@ -39,7 +39,7 @@ What else the firmware's protocol has, set per device in Settings › TRMNL:
 
 Photos (PHOTOS): besides the suite's screens a device's playlist may have a photo of ioPix's, filling the display,
 a new one at each turn (the last ones shown not again soon). Which photos is the device's own choice (its "photos":
-one album, the person's favorites, Rediscover, On this day), else the person's wall display's (Customize › Photos ›
+one album, the person's favorites, Rediscover, On this day), else the person's wall display's (Customize › Wall ›
 The wall display: wall.photo_kind). A photo is dithered to what the panel has: its inks on a colour panel, its grays
 on the others (draw.photo). TRMNL's own plugins have no photo: their data goes by TRMNL's cloud, small and worded.
 
@@ -743,7 +743,7 @@ def public(d: dict, user=None) -> dict:
             "charging": bool(st.get("charging")), "quiet": quiet(d), "quietNow": quiet_left(d) is not None,
             "button": d["settings"].get("button") if d["settings"].get("button") in BUTTON else "sleep", "hold": bool(st.get("hold")),
             "clean": bool(d["settings"].get("clean")), "verbose": bool(d["settings"].get("verbose")), "resetting": bool(st.get("reset")),
-            "photos": d["settings"].get("photos") or "", "photoLook": photo_look(d), "photoLooks": list(trmnldraw.LOOKS) + [PHOTO_COMPARE],
+            "photos": d["settings"].get("photos") or "", "calendars": d["settings"].get("calendars"), "photoLook": photo_look(d), "photoLooks": list(trmnldraw.LOOKS) + [PHOTO_COMPARE],
             "turn": turn(d)}
 
 
@@ -803,7 +803,7 @@ def _mine(user, dev_id: int) -> dict:
 
 def configure(user, dev_id: int, b: dict) -> dict:
     """Body: {name?, refresh? (seconds, one of REFRESH), bits? (1|2|4, or "color" on a colour panel), playlist? [{layout, screens}],
-    turn? ("right" or "left": it hangs upright, its top to that side; "": as it lies), photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, smart:<id> (an ioPix smart album), or "" as the person's wall display), photoLook? (a colour panel: how photos are matched to its inks, one of draw.LOOKS, or "compare": all of them side by side), pair? (true:
+    turn? ("right" or "left": it hangs upright, its top to that side; "": as it lies), photos? (which photos its photo entry shows: rediscover, onthisday, favorites, album:<id>, smart:<id> (an ioPix smart album), or "" as the person's wall display), calendars? (which calendars its screens show: {off: [family calendars left out], on: [calendars of the person's own shown]}, or null as the person's walls and e-ink screens, Customize › Wall), photoLook? (a colour panel: how photos are matched to its inks, one of draw.LOOKS, or "compare": all of them side by side), pair? (true:
     open Pair again for ten minutes), quiet? ({from, to, show} as "HH:MM" of the person's day, or null: none),
     button? (one of BUTTON: what a double press does), hold? (the screen it shows stays), clean? (a full redraw every
     time), verbose? (the device's detailed log), reset? (true: at its next look the device forgets its Wi-Fi and its
@@ -853,6 +853,12 @@ def configure(user, dev_id: int, b: dict) -> dict:
         else:
             d["settings"].pop("photos", None)
         d["state"].pop("photo", None)
+    if "calendars" in b:
+        v = wall.choice(b["calendars"])
+        if v is None:
+            d["settings"].pop("calendars", None)
+        else:
+            d["settings"]["calendars"] = v
     if "turn" in b:
         if b["turn"] not in TURNS + ("", None):
             raise Invalid("Hangs: as it lies (\"\"), or upright with its top to the right or the left")
@@ -914,17 +920,6 @@ def local_address():
     if not u or re.match(r"https?://(127\.|localhost|\[::1\])", u):
         return None
     return u
-
-
-def set_calendars(user, dev_id: int, v) -> None:
-    """Which calendars this device's screens show: {off, on} of its own (wall.choice), or None, as the person's
-    wall displays and e-ink screens (Customize)."""
-    d = _mine(user, dev_id)
-    if v is None:
-        d["settings"].pop("calendars", None)
-    else:
-        d["settings"]["calendars"] = v
-    _save(d, "settings")
 
 
 def preview(user, dev_id: int, at: int = 0, layout: str = "", screens_: list = None) -> bytes:

@@ -224,16 +224,17 @@ def _shown(items, lay: dict) -> list:
 
 
 # ------------------------------------------------------------------ which calendars, device by device
-# The person's choice of calendars (their setup's wallCalendarsOff and wallCalendarsOn) counts on every wall display
-# and e-ink screen of theirs. One device can have its own instead: {off: [family calendars left out], on: [calendars
-# of their own shown]}, kept
-# - for a wall display of its own with the app password it signed in with (the state "user:<id>:walls": {app password
-#   id: {calendars?}}, which also says which of the person's app passwords are wall displays: those that asked the feed),
-# - for an e-ink screen of this server's with the device (trmnl/server.py: its setting "calendars").
+# The person's choice of calendars (their setup's wallCalendarsOff and wallCalendarsOn, Customize › Wall) counts on
+# every wall display and e-ink screen of theirs. One device can have its own instead: {off: [family calendars left
+# out], on: [calendars of their own shown]}, kept and set where the device is:
+# - a wall display of its own, with the app password it signed in with (the state "user:<id>:walls": {app password
+#   id: {calendars?}}, which also says which of the person's app passwords are wall displays: those that asked the
+#   feed); set in Customize › Wall, under the person's choice (devices, set_device);
+# - an e-ink screen of this server's, with the device (its setting "calendars"); set in its section of Settings ›
+#   TRMNL (trmnl/server.py configure).
 # The wall page of a browser has the setup of that browser ("This device only" in Customize). Not in the setup: that
 # is handed from person to person and is the family's starting point, and a device is one person's.
 CALENDARS_MOST = 200
-DEVICE_KEY = re.compile(r"(wall|trmnl)-([1-9]\d{0,17})")
 _known: set = set()     # (person, app password) already written down as a wall display
 
 
@@ -288,37 +289,23 @@ def calendars_of(request) -> dict:
 
 
 def devices(user: dict) -> list:
-    """The person's devices that can have a choice of calendars of their own: [{id, kind (wall: a wall display of its
-    own, trmnl: an e-ink screen of this server's), name, calendars: None (as the person's) or {off, on}}]."""
-    from iostart.trmnl import server as trmnlserver
+    """The person's wall displays of their own, each with its choice of calendars: [{id (its app password's), name,
+    calendars: None (as the person's) or {off, on}}]."""
     kept = _displays(user["id"])
-    out = [{"id": f"wall-{p['id']}", "kind": "wall", "name": p["label"], "calendars": kept[str(p["id"])].get("calendars")}
-           for p in apppasswords.list_for(user["id"], apppasswords.HUB) if str(p["id"]) in kept]
-    return out + [{"id": f"trmnl-{d['id']}", "kind": "trmnl", "name": trmnlserver._name(d), "calendars": d["settings"].get("calendars")}
-                  for d in trmnlserver.devices_of(user["id"])]
+    return [{"id": p["id"], "name": p["label"], "calendars": kept[str(p["id"])].get("calendars")}
+            for p in apppasswords.list_for(user["id"], apppasswords.HUB) if str(p["id"]) in kept]
 
 
-def set_device(user: dict, key: str, body: dict) -> dict:
-    """Body: {calendars: null (as the person's) or {off, on}}: that device's own choice. The list again."""
-    from iostart.trmnl import server as trmnlserver
-    m = DEVICE_KEY.fullmatch(str(key or ""))
+def set_device(user: dict, pid: int, body: dict) -> dict:
+    """Body: {calendars: null (as the person's) or {off, on}}: that wall display's own choice. The list again."""
     v = choice((body or {}).get("calendars"))
-    gone = PairError(404, "No such wall display or e-ink screen of yours")
-    if not m:
-        raise gone
-    if m.group(1) == "trmnl":
-        try:
-            trmnlserver.set_calendars(user, int(m.group(2)), v)
-        except trmnlserver.NotFound:
-            raise gone
-    else:
-        with _lock:
-            kept = _displays(user["id"])
-            live = {str(p["id"]) for p in apppasswords.list_for(user["id"], apppasswords.HUB)}
-            if m.group(2) not in kept or m.group(2) not in live:
-                raise gone
-            kept = {k: x for k, x in kept.items() if k in live} | {m.group(2): {"calendars": v} if v is not None else {}}
-            db.set_state(_walls_key(user["id"]), json.dumps(kept))
+    with _lock:
+        kept = _displays(user["id"])
+        live = {str(p["id"]) for p in apppasswords.list_for(user["id"], apppasswords.HUB)}
+        if str(pid) not in kept or str(pid) not in live:
+            raise PairError(404, "No such wall display of yours")
+        kept = {k: x for k, x in kept.items() if k in live} | {str(pid): {"calendars": v} if v is not None else {}}
+        db.set_state(_walls_key(user["id"]), json.dumps(kept))
     return {"devices": devices(user)}
 
 

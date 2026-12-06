@@ -269,20 +269,23 @@ def test_the_month_board(client, apps_answer):
     evs = [e for x in board.data(trmnlpush.asker(users.find("alex")["id"]), TZ)["days"].values() for e in x]
     assert any(e["title"] == "Mounjaro" and e["who"] for e in evs)
     assert client.put("/api/me/layout", json={"wallCalendarsOn": []}).status_code == 200
-    # or on this screen alone: its own choice of calendars, where the person's other screens keep theirs
+    # or on this screen alone: its own choice of calendars (its section of Settings › TRMNL), where the person's
+    # other screens keep theirs
     from iostart import trmnl
     from iostart.trmnl import server as trmnlserver
-    mine = [x for x in client.get("/api/wall/devices").json()["devices"] if x["id"] == f"trmnl-{d['id']}"]
-    assert [(x["kind"], x["calendars"]) for x in mine] == [("trmnl", None)]
-    r = client.put(f"/api/wall/devices/trmnl-{d['id']}", json={"calendars": {"off": [], "on": [2]}})
-    assert r.status_code == 200 and [x["calendars"] for x in r.json()["devices"] if x["id"] == mine[0]["id"]] == [{"off": [], "on": [2]}]
+    assert [x["calendars"] for x in client.get("/api/trmnl").json()["devices"] if x["id"] == d["id"]] == [None]
+    r = client.put(f"/api/trmnl/devices/{d['id']}", json={"calendars": {"off": [], "on": [2, 2]}})
+    assert r.status_code == 200 and r.json()["calendars"] == {"off": [], "on": [2]}
     here = lambda: [e["title"] for x in board.data(trmnlserver._asker(trmnlserver.get(d["id"])), TZ)["days"].values() for e in x]  # noqa: E731
     assert "Mounjaro" in here()
     assert "Mounjaro" in str(trmnl.build(trmnlserver._asker(trmnlserver.get(d["id"])), "calendar", TZ))  # its other screens too
     assert "Mounjaro" not in str(trmnl.build(trmnlpush.asker(users.find("alex")["id"]), "calendar", TZ))  # not the person's other screens
     assert picture(client, f"/api/trmnl/devices/{d['id']}/preview.png").size == (1200, 1600)
-    assert client.put(f"/api/wall/devices/trmnl-{d['id']}", json={"calendars": None}).status_code == 200
+    for bad in ({"on": ["Personal"]}, [2], {"off": [0]}, "all"):
+        assert client.put(f"/api/trmnl/devices/{d['id']}", json={"calendars": bad}).status_code == 400, bad
+    assert client.put(f"/api/trmnl/devices/{d['id']}", json={"calendars": None}).json()["calendars"] is None
     assert "Mounjaro" not in here() and "calendars" not in trmnlserver.get(d["id"])["settings"]
+    assert client.get("/api/wall/devices").json() == {"devices": []}  # an e-ink screen is not among the wall displays
     small = device(mac="AA:BB:CC:00:11:33")
     s = out.get("/api/setup", headers=small).json()
     d = client.post("/api/trmnl/devices", json={"code": s["friendly_id"]}).json()
