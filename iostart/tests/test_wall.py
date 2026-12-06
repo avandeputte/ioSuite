@@ -218,10 +218,12 @@ def test_calendars_left_off_the_wall(client, apps_answer):
         assert client.put("/api/me/layout", json={"wallCalendarsOff": bad}).status_code == 400, bad
 
 
-def test_a_wall_has_the_familys_calendars_only(client, apps_answer):
+def test_a_wall_has_the_familys_calendars_and_ones_own_only_when_put_there(client, apps_answer):
     """The wall is read by everyone who walks by: an event on a calendar of the person it is signed in as is on
-    neither the feed nor the month, whoever it is tagged with; one on a shared calendar is, with the tag it has. And
-    what is left out takes no room: the week still carries its events, and what comes next is the family's."""
+    neither the feed nor the month, whoever it is tagged with, until that person puts the calendar there (the
+    layout's wallCalendarsOn), and then an event tagged with no one is theirs; one on a shared calendar is there,
+    with the tag it has. And what is left out takes no room: the week still carries its events, and what comes next
+    is the family's."""
     table, _, _ = apps_answer
     zone = ZoneInfo("America/New_York")
     now = dt.datetime.now(zone)
@@ -239,6 +241,8 @@ def test_a_wall_has_the_familys_calendars_only(client, apps_answer):
     assert all("own" not in e for e in d["today"])
     m = client.get(f"/api/wall/days?tz=America/New_York&start={now.date().isoformat()}&days=7").json()
     assert sorted(o["title"] for x in m["days"] for o in x["items"]) == ["Dinner", "Recital"]
+    eink = lambda: sorted(e["title"] for e in client.get("/api/trmnl/calendar?tz=America/New_York").json()["days"][0]["events"])  # noqa: E731
+    assert eink() == ["Dinner", "Recital"]  # an e-ink screen reads the same
 
     # a week full of one's own: the family's event after them is still there, and it is what comes next
     day = lambda n: (now + dt.timedelta(days=n)).replace(hour=12, minute=0, second=0, microsecond=0)  # noqa: E731
@@ -251,6 +255,21 @@ def test_a_wall_has_the_familys_calendars_only(client, apps_answer):
     d = client.get("/api/wall/feed?tz=America/New_York").json()
     assert d["today"] == [] and [(x["date"], [o["title"] for o in x["items"]]) for x in d["days"]] == [(day(4).date().isoformat(), ["Game"])]
     assert d["next"]["title"] == "Game"
+
+    # the person's own calendar, put on the wall in Customize: its events are there, and say whose they are
+    table[("iocalendar", "/api/occurrences")] = lambda p: {"items": [ev(2, "PTO"), ev(1, "Dinner"), ev(2, "Review", members=[7])]}
+    assert client.put("/api/me/layout", json={"wallCalendarsOn": [2]}).json()["wallCalendarsOn"] == [2]
+    by = {e["title"]: e for e in client.get("/api/wall/feed?tz=America/New_York").json()["today"]}
+    assert sorted(by) == ["Dinner", "PTO", "Review"] and "who" not in by["Dinner"]
+    assert [w["name"].lower() for w in by["PTO"]["who"]] == ["alex"] and by["Review"]["who"] == [{"name": "Ava", "color": "#2266aa"}]
+    m = client.get(f"/api/wall/days?tz=America/New_York&start={now.date().isoformat()}&days=7").json()
+    assert sorted(o["title"] for x in m["days"] for o in x["items"]) == ["Dinner", "PTO", "Review"]
+    assert eink() == ["Dinner", "PTO", "Review"]
+    # a family calendar's id among them puts nothing more there, and one left out stays out
+    assert client.put("/api/me/layout", json={"wallCalendarsOn": [1, 2], "wallCalendarsOff": [1]}).status_code == 200
+    assert sorted(e["title"] for e in client.get("/api/wall/feed?tz=America/New_York").json()["today"]) == ["PTO", "Review"]
+    for bad in (["Personal"], [0], [True], 2, [2.5]):
+        assert client.put("/api/me/layout", json={"wallCalendarsOn": bad}).status_code == 400, bad
 
 
 def test_page_ticks_a_task(client, apps_answer):

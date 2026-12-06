@@ -67,7 +67,7 @@ export async function showWall(page) {
     const ss = wallSlideshow(photos, caption, L.wallPhotos || L.strip || got.photoStrip, every);
     show = ss.next; timers.push(ss.timer);
   }
-  const draw = () => { wallWeather(wx, hours, bg === 'black' ? null : sky); wallAgenda(agenda, has, L.wallCalendarsOff || []); wallSensors(sensors); };
+  const draw = () => { wallWeather(wx, hours, bg === 'black' ? null : sky); wallAgenda(agenda, has, L.wallCalendarsOff || [], L.wallCalendarsOn || []); wallSensors(sensors); };
   draw();
   haSubscribe((d) => renderWallSensors(sensors, d));  // the house changes faster than the weather: as it happens
   timers.push(setInterval(() => { if (!document.hidden && !S.haStream) wallSensors(sensors); }, 60 * 1000));
@@ -180,10 +180,10 @@ function wallEvent(o) {
     h('span', { class: 'evtitle' }, o.title), at ? h('span', { class: 'evwhere', title: o.location }, `@ ${at}`) : null);
 }
 /** Today (what is left of it) and the coming days, a line per event, with today's and tomorrow's birthdays on top. */
-async function wallAgenda(el, has, off) {
-  // a wall is read by everyone who walks by: it has the family's calendars only (own: a calendar of the viewer's own),
-  // and not those left out in Customize
-  const shown = (items) => (items || []).filter((o) => !o.own && !off.includes(o.calendarId));
+async function wallAgenda(el, has, off, on) {
+  // a wall is read by everyone who walks by: it has the calendars picked in Customize, which are the family's but for
+  // those left out (off), and of the viewer's own (own) only those put on it (on)
+  const shown = (items) => (items || []).filter((o) => (o.own ? on.includes(o.calendarId) : !off.includes(o.calendarId)));
   const [today, week, bdays] = await Promise.all([has('iocalendar') ? widget('iocalendar', { n: 6 }) : null, has('iocalendar') ? widget('iocalendar', { kind: 'week' }) : null,
     has('iocontact') ? widget('iocontact') : null]);
   if (!el.isConnected) return;
