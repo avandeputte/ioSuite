@@ -421,14 +421,20 @@ def test_quiet_hours(client, paired):
     assert 7000 < d["refresh_rate"] <= 7300 and d["filename"] == first["filename"]  # asleep until the quiet ends, its screen as it was
     assert look()["filename"] == first["filename"]
     assert picture(out, d["image_url"]).size == (800, 480)
-    # a press of its button shows the screen it is at, now, and it sleeps on until the morning
+    # a press of its button on a screen of the playlist moves on to the next, quiet or not, and it sleeps on until the morning
     b = look("button")
-    assert b["filename"].startswith("plugin-") and b["filename"].split("-")[1] == first["filename"].split("-")[1] and 7000 < b["refresh_rate"] <= 7300
+    assert b["filename"].startswith("plugin-") and b["filename"].split("-")[1] != first["filename"].split("-")[1] and 7000 < b["refresh_rate"] <= 7300
+    c = look("button")
+    assert c["filename"].startswith("plugin-") and c["filename"].split("-")[1] != b["filename"].split("-")[1] and 7000 < c["refresh_rate"] <= 7300
+    # from the sleep screen a press shows the screen it is at
+    client.put(f"/api/trmnl/devices/{dev}", json={"quiet": {"from": _hhmm(-1), "to": _hhmm(2)}})
+    assert look()["filename"].startswith("screen-")
+    assert look("button")["filename"].split("-")[1] == c["filename"].split("-")[1]
     assert client.put(f"/api/trmnl/devices/{dev}", json={"quiet": {"from": _hhmm(-1), "to": _hhmm(2), "show": "notice"}}).status_code == 400
     # outside them, and without them, the playlist goes on where it was
     assert client.put(f"/api/trmnl/devices/{dev}", json={"quiet": {"from": _hhmm(3), "to": _hhmm(5)}}).json()["quietNow"] is False
     after = look()
-    assert after["refresh_rate"] == 900 and after["filename"].startswith("plugin-") and after["filename"].split("-")[1] != first["filename"].split("-")[1]
+    assert after["refresh_rate"] == 900 and after["filename"].startswith("plugin-") and after["filename"].split("-")[1] != c["filename"].split("-")[1]
     assert client.put(f"/api/trmnl/devices/{dev}", json={"quiet": None}).json()["quiet"] is None
     for bad in ({"from": "22:00"}, {"from": "25:00", "to": "07:00"}, {"from": "07:00", "to": "07:00"}, {"from": "22:00", "to": "07:00", "show": "loud"}, "night"):
         assert client.put(f"/api/trmnl/devices/{dev}", json={"quiet": bad}).status_code == 400, bad
