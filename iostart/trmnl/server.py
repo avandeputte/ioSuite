@@ -650,8 +650,9 @@ def photo_source(d: dict) -> str:
 
 
 def _photo(d: dict, who, tz: str = ""):
-    """(PNG, digest) of the playlist's photo: one of ioPix's from the device's source, a new one when its entry comes
-    round again (PHOTO_TURN), the ones that suit the panel's shape first and the last ones shown not again soon."""
+    """(PNG, digest) of the playlist's photo: one of ioPix's from the device's source, a new one each time the playlist
+    moves on to its entry (_picture drops the last; within PHOTO_TURN a picture asked for again keeps it), the ones
+    that suit the panel's shape first and the last ones shown not again soon."""
     bits, kind, st, now = grays(d), photo_source(d), d["state"], time.time()
     w, h = size(d)
     last = st.get("photo") or {}
@@ -714,6 +715,7 @@ def _picture(d: dict, base: str, waiting: bool = False, stay: bool = False, agai
         at = max(0, st.get("at", 0)) % n
     else:
         at = (st.get("at", -1) + 1) % n
+        st.pop("photo", None)  # the playlist moved on: a photo entry shows a new photo, even as the only entry
     body, digest = _draw(d, at, kind)
     slot = str(at) if kind in ("playlist", "waiting") else kind
     shown = st.setdefault("shown", {})
