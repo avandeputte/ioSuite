@@ -127,7 +127,8 @@ def _pick(o: dict, colors: dict) -> dict:
     out = {"title": o.get("title") or "(no title)", "start": o.get("start"), "end": o.get("end"), "allDay": bool(o.get("allDay")),
            "location": o.get("location"), "color": colors.get(o.get("calendarId")), "calendarId": o.get("calendarId")}
     fam = getattr(colors, "family", {})
-    who = [{"name": fam[i].get("displayName") or fam[i].get("name"), "color": fam[i].get("color")} for i in o.get("members") or [] if i in fam]
+    who = [{"name": fam[i].get("displayName") or fam[i].get("name"), "initials": fam[i].get("initials"), "color": fam[i].get("color")}
+           for i in o.get("members") or [] if i in fam]
     more = {"who": who, "people": [str(p) for p in (o.get("people") or []) if p][:12], "calendar": getattr(colors, "names", {}).get(o.get("calendarId")),
             "notes": (o.get("notes") or "")[:600], "recurring": bool(o.get("recurring")),
             "own": o.get("calendarId") in getattr(colors, "own", ())}
