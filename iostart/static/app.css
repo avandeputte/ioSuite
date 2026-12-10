@@ -291,6 +291,10 @@ a.gday:hover { text-decoration: underline; }
    only when the line is full, and before the title is */
 .wgat { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wgat:empty { display: none; }
+/* who of the family an event is for, as ioCalendar badges them: their initials on their colour */
+.mem { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%;
+  font-size: 9px; font-weight: 700; letter-spacing: 0; color: #fff; background: var(--mc, #5f6b7a); }
+.wgev .mem + .mem { margin-left: -2px; }
 .glance .wgrings { width: 60px; height: 60px; }
 /* one row of small photos, as many of the six as fit at 60px or more (four in the narrow column); the rest stay out of sight */
 .glance .wgpix { grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
