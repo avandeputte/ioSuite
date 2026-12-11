@@ -533,7 +533,9 @@ def create_account(u: dict, b: dict) -> dict:
                  text(b.get("subtype"), 64, "The subtype"), 1 if KINDS[kind][1] else 0, bal, cur,
                  flag(b.get("inNetWorth", True)), flag(b.get("hidden")), text(b.get("mask"), 8, "The last digits"),
                  json.dumps(details) if details else None, _loan(u, b.get("loanId")), track(b.get("track"), kind), u["id"]))
-    set_balance(aid, dt.date.today(), bal, "manual")  # a new account holds nothing yet: the value typed in
+    if bal or track(b.get("track"), kind) == "transactions":
+        # its value today (none kept for one followed by its value and given none: its past values may come next)
+        set_balance(aid, dt.date.today(), bal, "manual")
     if not household and b.get("people"):
         set_people(u, aid, _people(u, u["id"], b.get("people")))
     stamp.touch("iomoney", "asset", aid, "added")  # its record of who added and changed it (iosuite_shared.stamp)

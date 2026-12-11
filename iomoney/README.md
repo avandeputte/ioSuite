@@ -51,6 +51,9 @@ and a single-page vanilla JS app, with everything stored in MariaDB / MySQL, and
   what it holds on a day, with where it comes from (a statement, its website). Each value can be changed (amount,
   day, note) or removed; the latest is its balance, shown with its day here and on the overview, and the chart and
   the net worth carry each value forward until the next. An investment account with holdings is worth what they are.
+  **Import past values** takes a list of days and amounts, the two columns copied from a spreadsheet and pasted, or
+  a CSV file: a preview first (how many days are new, lines repeated or passed over, the order of day and month),
+  and a day kept already keeps its amount unless asked to take the new one.
 - **Five groups**: the accounts are shown, added up and listed in the sidebar as Cash (bank accounts), Investments,
   Credit cards, Loans, and Assets (real estate, vehicles and other things of value). The sidebar lists them close
   together in a smaller type. **Rename** (the pencil by the account's name) works for Monarch's accounts too.
