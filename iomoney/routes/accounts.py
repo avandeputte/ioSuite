@@ -142,6 +142,16 @@ async def add_value(aid: int, request: Request):
     return model.account_public(model.account(u, aid), u)
 
 
+@router.put("/api/accounts/{aid}/values/{day}", dependencies=[access.signed_in])
+async def change_value(aid: int, day: str, request: Request):
+    """{value, day?, note?}: change the value kept for that day (its amount, its day or its note)."""
+    u = _u(request)
+    b = await json_body(request)
+    a = model.account(u, aid)
+    await run_in_threadpool(model.edit_valuation, u, a, day, b)
+    return model.account_public(model.account(u, aid), u)
+
+
 @router.delete("/api/accounts/{aid}/values/{day}", dependencies=[access.signed_in])
 def remove_value(aid: int, day: str, request: Request):
     u = _u(request)

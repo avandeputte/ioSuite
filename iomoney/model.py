@@ -413,6 +413,11 @@ def account_public(a: dict, u: dict, extra: dict = None, links: dict = None) -> 
         "loan": loan, "writable": can_write(u, a), "position": a["position"], "group": GROUP_OF.get(a["kind"], "asset"),
         "track": a.get("track") or "transactions",
     }
+    if a["source"] == "manual" and (a["kind"] in THINGS or out["track"] == "value"):
+        # kept by hand: the day of its latest value, and whether a value may be typed in (not while holdings set it)
+        last = db.one("SELECT MAX(day) AS d FROM mny_balances WHERE account_id = %s AND source <> 'estimate'", (a["id"],))["d"]
+        out["valueDay"] = last.isoformat() if last else None
+        out["byHand"] = not (a["kind"] == "investment" and holding_count(a["id"]))
     if a["owner_id"] is not None:
         out["people"] = people_public(a)  # who sees it: its owner first, then the people they named
         out["mine"] = is_owner(u, a)
@@ -528,7 +533,7 @@ def create_account(u: dict, b: dict) -> dict:
                  text(b.get("subtype"), 64, "The subtype"), 1 if KINDS[kind][1] else 0, bal, cur,
                  flag(b.get("inNetWorth", True)), flag(b.get("hidden")), text(b.get("mask"), 8, "The last digits"),
                  json.dumps(details) if details else None, _loan(u, b.get("loanId")), track(b.get("track"), kind), u["id"]))
-    set_balance(aid, dt.date.today(), bal, "sync" if kind == "investment" else "manual")  # an investment account: its holdings
+    set_balance(aid, dt.date.today(), bal, "manual")  # a new account holds nothing yet: the value typed in
     if not household and b.get("people"):
         set_people(u, aid, _people(u, u["id"], b.get("people")))
     stamp.touch("iomoney", "asset", aid, "added")  # its record of who added and changed it (iosuite_shared.stamp)
@@ -593,7 +598,7 @@ def update_account(u: dict, a: dict, b: dict) -> dict:
     if people is not None:
         set_people(u, a["id"], people)
     if "balance" in b and not monarch:
-        set_balance(a["id"], dt.date.today(), money(b["balance"], "The balance"), "sync" if a["kind"] == "investment" else "manual")
+        set_balance(a["id"], dt.date.today(), money(b["balance"], "The balance"), _balance_source(a))
     return account_row(a["id"])
 
 
@@ -671,25 +676,67 @@ def valuations(u: dict, a: dict, limit: int = 400) -> list[dict]:
     return [{"day": r["day"].isoformat(), "value": n2(r["balance"]), "source": r["source"], "note": r["note"]} for r in rows]
 
 
-@stamp.records("iomoney", "asset", "value", item=lambda u, a, *x, **k: a["id"])
-def add_valuation(u: dict, a: dict, b: dict) -> None:
+def holding_count(aid: int) -> int:
+    return db.one("SELECT count(*) AS n FROM mny_holdings WHERE account_id = %s", (aid,))["n"]
+
+
+def _balance_source(a: dict) -> str:
+    """How a balance typed in for a manual account is kept: an investment account with holdings is worth what they
+    are ('sync', revalued from the quotes); any other is a value typed in ('manual')."""
+    return "sync" if a["kind"] == "investment" and holding_count(a["id"]) else "manual"
+
+
+def _may_value(u: dict, a: dict) -> None:
     _need(can_write(u, a))
     if a["source"] == "monarch":
         raise Forbidden("Monarch Money keeps this one's value up to date")
+    if a["kind"] == "investment" and holding_count(a["id"]):
+        raise Forbidden("Its holdings set its value: remove them to keep its value by hand")
+
+
+def _value_fields(b: dict) -> tuple:
     on = day(b.get("day") or dt.date.today().isoformat())
     if on > dt.date.today():
         raise Invalid("A value is for today or a day before")
-    set_balance(a["id"], on, money(b.get("value"), "The value"), "manual", text(b.get("note"), 255, "The note"))
+    return on, money(b.get("value"), "The value"), text(b.get("note"), 255, "The note")
+
+
+def _refresh_balance(aid: int) -> None:
+    """The account's own balance: its latest value kept (0 when none is left)."""
+    last = db.one("SELECT balance FROM mny_balances WHERE account_id = %s ORDER BY day DESC LIMIT 1", (aid,))
+    db.ex("UPDATE mny_accounts SET balance = %s, balance_at = NOW() WHERE id = %s", (last["balance"] if last else 0, aid))
+
+
+@stamp.records("iomoney", "asset", "value", item=lambda u, a, *x, **k: a["id"])
+def add_valuation(u: dict, a: dict, b: dict) -> None:
+    _may_value(u, a)
+    on, value, note = _value_fields(b)
+    set_balance(a["id"], on, value, "manual", note)
+
+
+@stamp.records("iomoney", "asset", "value changed", item=lambda u, a, *x, **k: a["id"])
+def edit_valuation(u: dict, a: dict, old, b: dict) -> None:
+    """Change a value kept: its amount, its day (a value already kept on the new day is replaced) or its note."""
+    _may_value(u, a)
+    was = day(old)
+    old_row = db.one("SELECT balance, note FROM mny_balances WHERE account_id = %s AND day = %s", (a["id"], was))
+    if not old_row:
+        raise NotFound("No value is kept for that day")
+    # what is left out stays as it was
+    on, value, note = _value_fields({"day": was.isoformat(), "value": old_row["balance"], "note": old_row["note"], **b})
+    if on != was:
+        db.ex("DELETE FROM mny_balances WHERE account_id = %s AND day = %s", (a["id"], was))
+    db.ex("INSERT INTO mny_balances (account_id, day, balance, source, note) VALUES (%s, %s, %s, 'manual', %s) "
+          "ON DUPLICATE KEY UPDATE balance = VALUES(balance), source = VALUES(source), note = VALUES(note)",
+          (a["id"], on, value, note))
+    _refresh_balance(a["id"])
 
 
 @stamp.records("iomoney", "asset", "value removed", item=lambda u, a, *x, **k: a["id"])
 def remove_valuation(u: dict, a: dict, on) -> None:
-    _need(can_write(u, a))
-    if a["source"] == "monarch":
-        raise Forbidden("Monarch Money keeps this one's value up to date")
+    _may_value(u, a)
     db.ex("DELETE FROM mny_balances WHERE account_id = %s AND day = %s", (a["id"], day(on)))
-    last = db.one("SELECT balance FROM mny_balances WHERE account_id = %s ORDER BY day DESC LIMIT 1", (a["id"],))
-    db.ex("UPDATE mny_accounts SET balance = %s WHERE id = %s", (last["balance"] if last else 0, a["id"]))
+    _refresh_balance(a["id"])
 
 
 # ---- the net worth

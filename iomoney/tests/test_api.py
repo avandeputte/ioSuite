@@ -586,6 +586,37 @@ def test_value_or_transactions_and_the_groups(client):
     assert next(g for g in s["netWorth"]["byGroup"] if g["group"] == "cash")["value"] == 60 + 5100
 
 
+def test_an_account_kept_by_its_value_alone(client, as_user):
+    """An account whose transactions are not followed: its value typed in now and then, changed or taken back, and
+    the account's balance, the net worth and its history follow the values kept."""
+    today = dt.date.today()
+    d = lambda n: (today - dt.timedelta(days=n)).isoformat()
+    k = add(client, name="401(k) elsewhere", kind="investment", balance=0, track="value")
+    assert k["valueDay"] == today.isoformat() and k["byHand"] is True
+    for n, v in ((200, 80000), (100, 90000), (10, 95000)):
+        assert client.post(f"/api/accounts/{k['id']}/values", json={"value": v, "day": d(n), "note": "statement"}).status_code == 200
+    client.delete(f"/api/accounts/{k['id']}/values/{today.isoformat()}")  # the 0 it was added with
+    a = client.get(f"/api/accounts/{k['id']}").json()
+    assert a["balance"] == 95000 and a["valueDay"] == d(10)
+    assert client.get("/api/summary").json()["netWorth"]["netWorth"] == 95000
+    hist = {p["day"]: p["value"] for p in client.get(f"/api/accounts/{k['id']}/history?days=90").json()["items"]}
+    assert hist[d(50)] == 90000 and hist[today.isoformat()] == 95000  # each value carried until the next
+    # changed: its amount, then its day (moved before another, the latest is the balance again)
+    r = client.put(f"/api/accounts/{k['id']}/values/{d(10)}", json={"value": 96000, "note": "Q3 statement"})
+    assert r.status_code == 200 and r.json()["balance"] == 96000
+    client.put(f"/api/accounts/{k['id']}/values/{d(10)}", json={"value": 96000, "day": d(150)})
+    a = client.get(f"/api/accounts/{k['id']}").json()
+    assert a["balance"] == 90000 and a["valueDay"] == d(100)
+    vals = client.get(f"/api/accounts/{k['id']}/values").json()["items"]
+    assert [(v["day"], v["value"], v["note"]) for v in vals] == [(d(100), 90000, "statement"), (d(150), 96000, "Q3 statement"), (d(200), 80000, "statement")]
+    assert client.put(f"/api/accounts/{k['id']}/values/{d(3)}", json={"value": 1}).status_code == 404
+    assert client.put(f"/api/accounts/{k['id']}/values/{d(100)}", json={"value": 1, "day": "2999-01-01"}).status_code == 400
+    # holdings set an investment account's value: then none is typed in
+    client.post(f"/api/accounts/{k['id']}/holdings", json={"name": "Fund", "shares": 2, "price": 50, "kind": "fund"})
+    assert client.get(f"/api/accounts/{k['id']}").json()["byHand"] is False
+    assert client.post(f"/api/accounts/{k['id']}/values", json={"value": 5}).status_code == 403
+
+
 def test_rules_rename_and_categorize(client, as_user):
     a = add(client)
     tx = lambda m, amt=-10: client.post(f"/api/accounts/{a['id']}/transactions", json={"amount": amt, "merchant": m}).json()  # noqa: E731

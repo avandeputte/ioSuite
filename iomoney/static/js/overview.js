@@ -1,7 +1,7 @@
 /* The overview (the net worth, its history, the accounts by kind) and the Monarch sync as it runs. */
 import { dialog, fail, icon, put, toast } from '../../api/auth/frame.js';
 import { h } from '../../api/auth/ui.js';
-import { ago, amt, api, behind, behindText, byGroup, canAdd, CUR, fld, followsTx, GROUP_LOOK, kindLabel, money, pct, S, store, THINGS, tone } from './core.js';
+import { ago, amt, api, behind, behindText, byGroup, canAdd, CUR, fld, fmtDay, followsTx, GROUP_LOOK, kindLabel, money, pct, S, store, THINGS, today, tone } from './core.js';
 import { accountDialog, lowNote } from './account.js';
 import { bar, lineChart } from './charts.js';
 import { onRoute } from './main.js';
@@ -55,11 +55,12 @@ export const privTag = (a) => (a.household ? null : h('span', { class: 'tag priv
 function acctRow(a) {
   const shown = a.estimate != null ? a.estimate : a.balance;
   return h('li', { class: a.closed || !a.inNetWorth ? 'off' : null }, h('a', { href: `#/account/${a.id}` },
-    h('span', { class: 'main' }, h('b', null, a.name), h('small', null, [a.institution, a.subtype, a.mask ? `…${a.mask}` : null].filter(Boolean).join(' · ') || kindLabel(a.kind))),
+    h('span', { class: 'main' }, h('b', null, a.name), h('small', null, [a.institution, a.subtype, a.mask ? `…${a.mask}` : null].filter(Boolean).join(' · ') || kindLabel(a.kind),
+      a.valueDay && a.byHand ? ` · value of ${fmtDay(a.valueDay)}${a.valueDay.slice(0, 4) === today().slice(0, 4) ? '' : ` ${a.valueDay.slice(0, 4)}`}` : null)),
     privTag(a),
     behind(a) ? h('span', { class: 'tag warn', title: behindText(a.bank) }, icon('warning', 'xs'), a.bank.stale === 'old' ? 'Behind' : 'Link broken') : null,
     a.estimate != null ? h('span', { class: 'tag est', title: 'Estimated from the last value and its yearly change' }, 'Est.') : null,
-    !followsTx(a) && !THINGS.includes(a.kind) && a.kind !== 'investment' ? h('span', { class: 'tag', title: 'Its value alone is followed, not its transactions' }, 'Value') : null,
+    !followsTx(a) && !THINGS.includes(a.kind) && (a.kind !== 'investment' || a.byHand) ? h('span', { class: 'tag', title: 'Its value alone is followed, not its transactions' }, 'Value') : null,
     h('span', { class: 'end' }, h('span', { class: `num ${a.isAsset ? '' : 'neg'}` }, money(a.isAsset ? shown : -Math.abs(shown), a.currency)),
       a.currency !== CUR() ? h('small', { class: 'muted num' }, money(a.value, CUR())) : a.equity != null ? h('small', { class: 'muted num' }, `Equity ${money(a.equity)}`) : null)));
 }
