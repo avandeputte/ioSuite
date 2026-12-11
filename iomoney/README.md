@@ -46,6 +46,11 @@ and a single-page vanilla JS app, with everything stored in MariaDB / MySQL, and
   each one moves the balance. *Its value only* (the usual for the rest): the balance or value alone, typed in now and
   then or as Monarch has it, and the account's transactions stay out of the lists and the spending. Changed in the
   account's Edit, also for Monarch's accounts, and kept through the syncs.
+- **Values typed in by hand**: an account kept here whose value alone is followed (a 401(k) or a savings account
+  elsewhere, an investment account without holdings, a house) keeps a value per day: *Update the value* gives
+  what it holds on a day, with where it comes from (a statement, its website). Each value can be changed (amount,
+  day, note) or removed; the latest is its balance, shown with its day here and on the overview, and the chart and
+  the net worth carry each value forward until the next. An investment account with holdings is worth what they are.
 - **Five groups**: the accounts are shown, added up and listed in the sidebar as Cash (bank accounts), Investments,
   Credit cards, Loans, and Assets (real estate, vehicles and other things of value). The sidebar lists them close
   together in a smaller type. **Rename** (the pencil by the account's name) works for Monarch's accounts too.
