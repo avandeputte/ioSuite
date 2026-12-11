@@ -5,7 +5,7 @@ import { h } from '../../api/auth/ui.js';
 import { ago, amt, api, behind, behindText, copyText, CUR, dateOf, fld, fmtDay, followsTx, groups, inp, KIND_LOOK, kindLabel, linkUi, may, money, S, store, THINGS, today } from './core.js';
 import { lineChart } from './charts.js';
 import { onRoute } from './main.js';
-import { privTag, resyncAccount, seenBy } from './overview.js';
+import { chartDays, privTag, rangeSegs, resyncAccount, seenBy } from './overview.js';
 import { drawHoldings, holdingDialog } from './portfolio.js';
 import { importDialog, showReconcile } from './reconcile.js';
 import { plural } from './tidy.js';
@@ -63,9 +63,8 @@ export async function showAccount(page, r) {
       b && b.linked && b.refreshedAt && !behind(a) ? ` · Monarch last heard from the bank ${ago(b.refreshedAt)}` : null,
       b && b.quiet ? ' · not flagged when behind' : null));
   }
-  const days = store.get('range') || '365';
-  const hist = await api(`api/accounts/${a.id}/history?days=${days}`);
-  put(page, lineChart((hist.items || []).map((p) => ({ ...p, value: a.isAsset ? p.value : -p.value }))));
+  const hist = await api(`api/accounts/${a.id}/history?days=${chartDays()}`);
+  put(page, h('div', { class: 'chartbar' }, rangeSegs()), lineChart((hist.items || []).map((p) => ({ ...p, value: a.isAsset ? p.value : -p.value }))));
   if (thing) {
     const d = a.details || {};
     const facts = [['Address', d.address], ['Year', d.year], ['Make', d.make], ['Model', d.model], ['VIN', d.vin], ['Mileage', d.mileage],

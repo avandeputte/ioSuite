@@ -8,14 +8,17 @@ import { onRoute } from './main.js';
 import { refreshSummary } from './shell.js';
 
 // ------------------------------------------------------------------ overview: the net worth, its history, the accounts
-const RANGES = [['30', '1M'], ['91', '3M'], ['365', '1Y'], ['1825', '5Y']];
+const RANGES = [['30', '1M'], ['91', '3M'], ['365', '1Y'], ['730', '2Y'], ['1825', '5Y'], ['3660', 'All']];
+/** The chart's span: a month to everything kept (ten years), shared by the overview and the accounts. */
+export const chartDays = () => { const d = store.get('range') || '365'; return RANGES.some(([v]) => v === d) ? d : '365'; };
+export const rangeSegs = () => h('div', { class: 'segs' }, RANGES.map(([d, l]) => h('button', { class: d === chartDays() ? 'on' : null, onclick: () => { store.set('range', d); onRoute(); } }, l)));
 export async function showOverview(page) {
-  const days = store.get('range') || '365';
+  const days = chartDays();
   const nw = await api(`api/networth?days=${days}`);
   const hist = nw.history || [];
   const first = hist.length ? hist[0].value : null;
   const change = first != null ? nw.netWorth - first : null;
-  const segs = h('div', { class: 'segs' }, RANGES.map(([d, l]) => h('button', { class: d === days ? 'on' : null, onclick: () => { store.set('range', d); onRoute(); } }, l)));
+  const segs = rangeSegs();
   put(page, h('div', { class: 'pagehead' }, h('h1', null, 'Overview'), h('span', { class: 'grow' }), segs,
     canAdd() ? h('button', { class: 'pillbtn addacct', onclick: () => accountDialog() }, icon('add'), h('span', null, 'Account')) : null));
   put(page, flagNote());
@@ -23,7 +26,7 @@ export async function showOverview(page) {
   put(page, syncNote());
   put(page, h('div', { class: 'hero' },
     h('div', null, h('div', { class: 'lbl' }, 'Net worth'), h('div', { class: 'big num' }, money(nw.netWorth, nw.currency))),
-    change != null ? h('div', { class: `chg num ${tone(change)}` }, `${money(change, nw.currency, { sign: true })} ${first ? `(${pct(change / Math.abs(first) * 100)})` : ''}`, h('small', { class: 'muted' }, ` over ${RANGES.find(([d]) => d === days)[1]}`)) : null));
+    change != null ? h('div', { class: `chg num ${tone(change)}` }, `${money(change, nw.currency, { sign: true })} ${first ? `(${pct(change / Math.abs(first) * 100)})` : ''}`, h('small', { class: 'muted' }, days === '3660' ? ` since ${fmtDay(hist[0].day, true)}` : ` over ${RANGES.find(([d]) => d === days)[1]}`)) : null));
   put(page, lineChart(hist));
   put(page, h('div', { class: 'cards' },
     h('div', { class: 'stat' }, h('div', { class: 'lbl' }, 'Assets'), h('div', { class: 'val num' }, money(nw.assets, nw.currency))),

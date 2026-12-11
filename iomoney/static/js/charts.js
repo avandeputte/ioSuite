@@ -21,20 +21,26 @@ export function lineChart(points, { height = 220, cur = CUR() } = {}) {
   const el = (n, a = {}) => { const e = document.createElementNS(ns, n); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': 'Chart' });
   const g = el('g', { class: 'grid' });
-  for (let i = 0; i <= 3; i++) { const yy = padT + i * (H - padT - padB) / 3; put(g, el('line', { x1: 0, x2: W, y1: yy, y2: yy })); }
+  const labels = [];
+  // gridlines at round amounts, each with its amount
+  for (const v of niceTicks(lo, hi, 4)) {
+    const yy = y(v);
+    put(g, el('line', { x1: 0, x2: W, y1: yy, y2: yy }));
+    labels.push(h('span', { class: 'ylab', style: { top: `${(yy / H) * 100}%` } }, money(v, cur, { whole: true })));
+  }
   put(svg, g);
   if (lo < 0 && hi > 0) put(svg, el('line', { class: 'zero', x1: 0, x2: W, y1: y(0), y2: y(0) }));
   put(svg, el('path', { class: 'area', d: `${d}L${x(points.length - 1)},${H - padB}L${x(0)},${H - padB}Z` }), el('path', { class: 'line', d }));
-  const t1 = el('text', { x: padL, y: H - 6 }); t1.textContent = fmtDay(points[0].day);
-  const t2 = el('text', { x: W - padR, y: H - 6, 'text-anchor': 'end' }); t2.textContent = fmtDay(points[points.length - 1].day);
-  put(svg, t1, t2);
+  // days along the bottom: weeks, months or years, as the span asks, no more than about seven
+  for (const [i, text] of dayTicks(points.map((p) => p.day))) {
+    const left = (x(i) / W) * 100;
+    labels.push(h('span', { class: 'xlab', style: { left: `${left}%`, top: `${((H - padB + 5) / H) * 100}%`, transform: left < 6 ? 'none' : left > 94 ? 'translateX(-100%)' : 'translateX(-50%)' } }, text));
+  }
   const hair = el('line', { class: 'hairline', y1: padT, y2: H - padB, visibility: 'hidden' });
   const dot = el('circle', { class: 'dot', r: 4, visibility: 'hidden' });
   put(svg, hair, dot);
   const tip = h('div', { class: 'tip', hidden: true });
-  const hi2 = h('div', { class: 'tip', style: { left: '0', top: '-4px', transform: 'none', boxShadow: 'none', border: '0', background: 'none', padding: '0' } });
-  hi2.textContent = money(hi - span * 0.08, cur, { whole: true });
-  put(box, svg, tip, hi2);
+  put(box, svg, tip, labels);
   const move = (e) => {
     const r = svg.getBoundingClientRect();
     const i = Math.max(0, Math.min(points.length - 1, Math.round(((e.clientX - r.left) / r.width * W - padL) / (W - padL - padR) * (points.length - 1))));
@@ -47,6 +53,44 @@ export function lineChart(points, { height = 220, cur = CUR() } = {}) {
   const leave = () => { tip.hidden = true; hair.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); };
   svg.addEventListener('pointermove', move); svg.addEventListener('pointerleave', leave);
   return box;
+}
+
+/** Three to six round amounts between lo and hi (1, 2, 2.5 or 5 times a power of ten apart). */
+function niceTicks(lo, hi, n) {
+  const raw = (hi - lo) / n || Math.abs(hi) || 1;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const steps = [0.5, 1, 2, 2.5, 5, 10].map((m) => m * p);
+  let out = [];
+  for (let k = steps.findIndex((st) => st >= raw); k >= 0; k--) {  // a finer step while fewer than three fit
+    const step = steps[Math.min(k, steps.length - 1)];
+    out = [];
+    for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(Math.round(v / step) * step);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+/** Where to name a day along a line of days ([index, label]): every week, every month or every few, or every year. */
+function dayTicks(days) {
+  const d0 = new Date(`${days[0]}T12:00:00`), d1 = new Date(`${days[days.length - 1]}T12:00:00`);
+  const span = (d1 - d0) / 86400000;
+  const at = (date) => { const iso = date.toLocaleDateString('sv'); const i = days.findIndex((d) => d >= iso); return i; };
+  const out = [];
+  if (span <= 120) {
+    const every = span <= 35 ? 7 : 14;
+    for (let t = new Date(d0); t <= d1; t.setDate(t.getDate() + every)) out.push([at(t), t.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })]);
+    return out.filter(([i]) => i >= 0);
+  }
+  const months = span / 30.4;
+  const every = [1, 2, 3, 6, 12, 24].find((m) => months / m <= 7) || 60;
+  const t = new Date(d0.getFullYear(), d0.getMonth() + 1, 1, 12);
+  while (t.getMonth() % every && every <= 12) t.setMonth(t.getMonth() + 1);
+  const yearOnly = every >= 12;
+  for (; t <= d1; t.setMonth(t.getMonth() + every)) {
+    const i = at(t);
+    if (i < 0) continue;
+    out.push([i, yearOnly ? String(t.getFullYear()) : t.getMonth() === 0 || !out.length ? t.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : t.toLocaleDateString(undefined, { month: 'short' })]);
+  }
+  return out;
 }
 
 /** Money in and out, month by month: two bars a month. */
