@@ -592,10 +592,9 @@ def test_an_account_kept_by_its_value_alone(client, as_user):
     today = dt.date.today()
     d = lambda n: (today - dt.timedelta(days=n)).isoformat()
     k = add(client, name="401(k) elsewhere", kind="investment", balance=0, track="value")
-    assert k["valueDay"] == today.isoformat() and k["byHand"] is True
+    assert k["valueDay"] is None and k["byHand"] is True  # none kept until one is given
     for n, v in ((200, 80000), (100, 90000), (10, 95000)):
         assert client.post(f"/api/accounts/{k['id']}/values", json={"value": v, "day": d(n), "note": "statement"}).status_code == 200
-    client.delete(f"/api/accounts/{k['id']}/values/{today.isoformat()}")  # the 0 it was added with
     a = client.get(f"/api/accounts/{k['id']}").json()
     assert a["balance"] == 95000 and a["valueDay"] == d(10)
     assert client.get("/api/summary").json()["netWorth"]["netWorth"] == 95000
@@ -615,6 +614,41 @@ def test_an_account_kept_by_its_value_alone(client, as_user):
     client.post(f"/api/accounts/{k['id']}/holdings", json={"name": "Fund", "shares": 2, "price": 50, "kind": "fund"})
     assert client.get(f"/api/accounts/{k['id']}").json()["byHand"] is False
     assert client.post(f"/api/accounts/{k['id']}/values", json={"value": 5}).status_code == 403
+
+
+def test_past_values_pasted_from_a_spreadsheet(client, as_user):
+    """Two columns copied from a spreadsheet (newest first, a day twice): a preview, then the values kept; a day kept
+    already stays unless replace is asked; the latest becomes the balance."""
+    k = add(client, name="Brokerage elsewhere", kind="investment", balance=0, track="value")
+    text = ("Date\tBalance\n12/10/26\t$271,991.64\n11/30/26\t$279,064.63\n12/31/25\t$243,152.45\n12/31/25\t$243,152.45\n"
+            "2/28/25\t$180,745.36\n13/40/25\t$1\nnotes\n1/31/25\t$209,825.52\n1/31/25\t$1.00\n")
+    url = f"/api/accounts/{k['id']}/values/import"
+    p = client.post(url, json={"text": text, "preview": True}).json()
+    assert (p["total"], p["new"], p["repeated"], p["clashCount"], p["problemCount"]) == (5, 5, 1, 1, 2)
+    assert p["dateOrder"] == "mdy" and (p["from"], p["to"]) == ("2025-01-31", "2026-12-10")
+    assert client.get(f"/api/accounts/{k['id']}/values").json()["items"] == []  # nothing kept yet
+    r = client.post(url, json={"text": text}).json()
+    assert r["added"] == 5
+    a = client.get(f"/api/accounts/{k['id']}").json()
+    assert a["balance"] == 271991.64 and a["valueDay"] == "2026-12-10"
+    vals = {v["day"]: v["value"] for v in client.get(f"/api/accounts/{k['id']}/values").json()["items"]}
+    assert vals["2025-01-31"] == 209825.52 and vals["2025-12-31"] == 243152.45
+    # again, with one amount changed: kept as it was, unless replaced
+    text2 = "12/10/26,271991.64\n11/30/26,\"279,000.00\"\n"
+    p = client.post(url, json={"text": text2, "preview": True}).json()
+    assert (p["new"], p["same"], p["differs"]) == (0, 1, 1) and p["differing"][0]["was"] == 279064.63
+    assert client.post(url, json={"text": text2}).json()["replaced"] == 0
+    assert client.post(url, json={"text": text2, "replace": True}).json()["replaced"] == 1
+    vals = {v["day"]: v["value"] for v in client.get(f"/api/accounts/{k['id']}/values").json()["items"]}
+    assert vals["2026-11-30"] == 279000
+    # copied cells without a heading (tabs, "$" and thousands), and a CSV file with its amounts not quoted
+    p = client.post(url, json={"text": "10/31/26\t$283,553.44\n9/30/26\t$283,285.82", "preview": True}).json()
+    assert (p["new"], p["problemCount"], p["rows"][0]["value"]) == (2, 0, 283553.44)
+    p = client.post(url, json={"text": "date,value\n10/31/26,$283,553.44,month end\n2024-05-31,176922.54\n", "preview": True}).json()
+    assert (p["new"], p["problemCount"], p["rows"][0]["value"], p["rows"][1]["day"]) == (2, 0, 283553.44, "2024-05-31")
+    # a Monarch account's values are Monarch's
+    db.ex("UPDATE mny_accounts SET source = 'monarch' WHERE id = %s", (k["id"],))
+    assert client.post(url, json={"text": text2}).status_code == 403
 
 
 def test_rules_rename_and_categorize(client, as_user):
