@@ -46,14 +46,14 @@ address: an app password or the device's own key is taken for an app's `/api/` t
 | **ioDocs** | iPhone, iPad | the family's papers: scan a passport, a license or a policy and the server reads it in (a passport's machine-readable lines, a license's barcode, the text); what is to renew, by person, the number shown on demand, renew one, behind Face ID | [iosuite-apps/iodocs](https://github.com/avandeputte/iosuite-apps/tree/main/iodocs) |
 | **ioThings** | iPhone, iPad | everything you own: find a thing, where it is and whose, its photos, manual and receipt from the camera, its warranty; the places; the upkeep that is due, done in a tap, and the maintenance log | [iosuite-apps/iothings](https://github.com/avandeputte/iosuite-apps/tree/main/iothings) |
 
-ioPix, ioNote, ioHealthSync and ioStart are on the App Store:
+ioPix, ioNote, ioHealthSync and ioStart are on the App Store, and [one page](https://iosuite.iothing.net/app-store/) lists every app there:
 
 - **ioPix** [![Download ioPix on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apple.co/3XBqfTQ)
 - **ioNote** [![Download ioNote on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apps.apple.com/app/ionote/id6828201341)
 - **ioHealthSync** [![Download ioHealthSync on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apps.apple.com/app/iohealthsync/id6832069715)
 - **ioStart** [![Download ioStart on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apps.apple.com/app/iostart/id6834241241)
 
-ioRecipe and ioMoney, and any of them if you would rather, are built from source with Xcode and XcodeGen (`brew install xcodegen`, then `xcodegen generate`) from the
+ioRecipe, ioMoney, ioDocs and ioThings, until they are on the App Store, and any of them if you would rather, are built from source with Xcode and XcodeGen (`brew install xcodegen`, then `xcodegen generate`) from the
 [iosuite-apps](https://github.com/avandeputte/iosuite-apps) repository; each app's README has the steps. They sign in with your suite account. Behind Cloudflare, the address for devices stays outside Access (see
 [Cloudflare](../run/cloudflare.md)).
 
