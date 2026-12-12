@@ -42,7 +42,8 @@ def lib(lib):
     dst = src.parent / "lib-ui"
     if not dst.exists():
         shutil.copytree(src, dst)
-    return dict(lib, db=dst / "db" / "digikam4.db", root=dst / "photos")
+    from iopix import config
+    return dict(lib, db=dst / "db" / "digikam4.db", root=dst / "photos", index=config.DATA_DIR.parent / "data-ui" / "index.db")  # the server's index (below)
 
 
 @pytest.fixture(scope="session")
