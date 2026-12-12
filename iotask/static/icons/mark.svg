@@ -1,19 +1,42 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
 <defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f5a4f"/><stop offset=".55" stop-color="#146b5e"/><stop offset="1" stop-color="#2a8f7f"/></linearGradient>
-<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3f4f0"/><stop offset="1" stop-color="#bfe3dc"/></linearGradient>
-<radialGradient id="sun" cx=".5" cy=".45" r=".55"><stop offset="0" stop-color="#fff3cf"/><stop offset="1" stop-color="#f3c96b"/></radialGradient>
-<clipPath id="c"><rect width="100" height="100" rx="22"/></clipPath>
+<linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1">
+<stop offset="0" stop-color="#08362A"/>
+<stop offset="1" stop-color="#2C9672"/>
+</linearGradient>
+<radialGradient id="sun" cx="0.42" cy="0.38" r="0.7">
+<stop offset="0" stop-color="#FFE9AE"/>
+<stop offset="1" stop-color="#EDB94F"/>
+</radialGradient>
+<linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFFCF4"/>
+<stop offset="1" stop-color="#EFE7D4"/>
+</linearGradient>
+<linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FBDD8E"/>
+<stop offset="1" stop-color="#E9B44A"/>
+</linearGradient>
+<filter id="sh" x="-30%" y="-30%" width="160%" height="160%">
+<feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#000" flood-opacity="0.32"/>
+</filter>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+<feGaussianBlur stdDeviation="40"/>
+</filter>
+<clipPath id="tile">
+<rect width="1024" height="1024" rx="225"/>
+</clipPath>
 </defs>
-<g clip-path="url(#c)">
-<rect width="100" height="100" fill="url(#bg)"/>
-<rect x="17" y="18" width="66" height="64" rx="9" fill="url(#card)"/>
-<circle cx="33" cy="35" r="12" fill="#f3c96b" opacity=".22"/>
-<circle cx="33" cy="34" r="8" fill="url(#sun)"/>
-<path d="M29 34.2 l3 3 l5.4 -6" fill="none" stroke="#146b5e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="46" y="31.8" width="28" height="4.6" rx="2.3" fill="#146b5e" opacity=".75"/>
-<circle cx="33" cy="52" r="6.2" fill="none" stroke="#146b5e" stroke-width="2.4" opacity=".55"/>
-<rect x="46" y="49.7" width="24" height="4.6" rx="2.3" fill="#146b5e" opacity=".55"/>
-<circle cx="33" cy="68" r="6.2" fill="none" stroke="#146b5e" stroke-width="2.4" opacity=".4"/>
-<rect x="46" y="65.7" width="17" height="4.6" rx="2.3" fill="#146b5e" opacity=".4"/>
-</g></svg>
+<g clip-path="url(#tile)">
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<g filter="url(#sh)">
+<rect x="182" y="212" width="660" height="600" rx="64" fill="url(#paper)"/>
+</g>
+<circle cx="300" cy="350" r="52" fill="url(#sun)"/>
+<path d="M276 350 l18 20 l32 -38" fill="none" stroke="#0C4A38" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="400" y="332" width="340" height="36" rx="18" fill="#C3D4CD"/>
+<circle cx="300" cy="512" r="43" fill="none" stroke="#9DBFB3" stroke-width="18"/>
+<rect x="400" y="494" width="280" height="36" rx="18" fill="#9DBFB3"/>
+<circle cx="300" cy="674" r="43" fill="none" stroke="#9DBFB3" stroke-width="18"/>
+<rect x="400" y="656" width="320" height="36" rx="18" fill="#9DBFB3"/>
+</g>
+</svg>
