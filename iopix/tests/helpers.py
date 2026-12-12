@@ -146,6 +146,17 @@ def _src(lib):
                 return path, pid
     finally:
         con.close()
+    if lib.get("index") and Path(lib["index"]).exists():
+        # the browser tests' library: an earlier test (the consistency report's "sync all") can have rewritten every
+        # photo, so one the server has indexed as it is now does too (what the import's duplicate test compares with)
+        idx = sqlite3.connect(f"file:{lib['index']}?mode=ro", uri=True)
+        try:
+            for pid, path, size in idx.execute("SELECT id, path, size FROM photos WHERE video = 0 AND size > 20000 AND lower(name) LIKE '%.jpg' ORDER BY id"):
+                path = Path(path) if Path(path).is_absolute() else Path(lib["root"]) / path.strip("/")
+                if path.exists() and "zz-" not in str(path) and path.stat().st_size == size:
+                    return path, pid
+        finally:
+            idx.close()
     raise AssertionError("no JPEG in the fixture library")
 
 
