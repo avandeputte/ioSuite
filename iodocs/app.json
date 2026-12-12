@@ -9,6 +9,17 @@
     "new": "Add a document"
   },
   "folder": "docs",
+  "devices": [
+    "POST,DELETE /api/auth/device",
+    "GET /api/auth/me",
+    "GET /api/summary",
+    "GET,POST /api/documents",
+    "GET,PATCH,DELETE /api/documents/*",
+    "POST /api/documents/*/renew",
+    "POST /api/documents/*/files",
+    "GET,PATCH,DELETE /api/documents/*/files/*",
+    "POST /api/documents/*/files/*/read"
+  ],
   "order": 85,
   "system": [
     "tesseract-ocr",

@@ -9,6 +9,22 @@
     "new": "New thing"
   },
   "folder": "things",
+  "devices": [
+    "POST,DELETE /api/auth/device",
+    "GET /api/auth/me",
+    "GET /api/summary",
+    "GET,POST /api/items",
+    "GET,PATCH,DELETE /api/items/*",
+    "POST /api/items/*/files",
+    "GET,PATCH,DELETE /api/items/*/files/*",
+    "GET,POST /api/locations",
+    "GET /api/upkeep",
+    "POST /api/items/*/upkeep",
+    "PATCH,DELETE /api/upkeep/*",
+    "POST /api/upkeep/*/done",
+    "POST /api/items/*/maintenance",
+    "PATCH,DELETE /api/maintenance/*"
+  ],
   "order": 70,
   "system": [
     "fonts-dejavu-core"
