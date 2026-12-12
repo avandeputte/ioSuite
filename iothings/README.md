@@ -144,7 +144,7 @@ each line marked with its app: suite admins read it under **Settings › Servers
 
 ## API
 
-The paths below are ioThings' own: at the suite's address they are inside its folder (`https://home.example.com/things/api/…`), at a name of its own they are as written. A script signs in with an app password at the pages' address. The [address for devices](../docs/docs/reference/configuration.md#the-three-ports) (port 8443), the one to open to the internet for phones and native apps, serves nothing of ioThings. MCP clients use the address for MCP (port 8444).
+The paths below are ioThings' own: at the suite's address they are inside its folder (`https://home.example.com/things/api/…`), at a name of its own they are as written. A script signs in with an app password at the pages' address. The [address for devices](../docs/docs/reference/configuration.md#the-three-ports) (port 8443), the one to open to the internet for phones and native apps, serves only what the [iPhone and iPad app](https://github.com/avandeputte/iosuite-apps/tree/main/iothings) asks for: sign-in, the things with their photos and files, the places (and a new one), the upkeep (added, changed, done) and the maintenance log (`devices` in [app.json](app.json)); labels, the Homebox import, the exports, upkeep's tasks in ioTask and the settings are asked at the pages' address. MCP clients use the address for MCP (port 8444).
 
 | For | Standard | Where |
 | --- | --- | --- |

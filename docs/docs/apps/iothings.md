@@ -74,4 +74,5 @@ iosuite install --add iothings
 | --- | --- |
 | Address | `/things/` at the suite's address (`https://home.example.com/things/`), and a name of its own if you give it one |
 | MCP | `/things/mcp` at the address for MCP ([AI assistants](../run/assistants.md)) |
-| Source | [iosuite/iothings](https://github.com/avandeputte/iosuite/tree/main/iothings) |
+| Devices | the iPhone and iPad app, at the [address for devices](../reference/configuration.md#the-three-ports): of `/things/api/…` it serves the calls the iPhone and iPad app makes (sign-in, the things and their files, the places, the upkeep and the maintenance log) and nothing else: no import, no export, no labels kept |
+| Source | [iosuite/iothings](https://github.com/avandeputte/iosuite/tree/main/iothings) (server), [iosuite-apps/iothings](https://github.com/avandeputte/iosuite-apps/tree/main/iothings) (iPhone, iPad) |

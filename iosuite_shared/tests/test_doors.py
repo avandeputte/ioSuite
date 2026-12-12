@@ -132,7 +132,7 @@ def test_of_an_app_s_api_the_sync_door_serves_the_calls_its_native_apps_make(mon
     assert doors.home("ionote", "/api/auth/device", "POST") == ("web", "sync")
     assert doors.home("ionote", "/api/auth/password", "POST") == ("web",) and doors.home("ionote", "/api/auth/login", "POST") == ("web",)
     # an app whose manifest names no call has none of its API at this port
-    for app in ("iodocs", "iothings", "iodns", "iobackup", "iocalendar", "iocontact", "iotask"):
+    for app in ("iodns", "iobackup", "iocalendar", "iocontact", "iotask"):
         assert not catalog.APPS[app].get("devices"), app
         for path, method in (("/api/status", "GET"), ("/api/auth/me", "GET"), ("/api/auth/device", "POST"), ("/api/suite-admin", "GET")):
             assert doors.home(app, path, method) == ("web",), (app, path)
@@ -358,7 +358,7 @@ def test_the_sync_door_sends_nothing_on(monkeypatch):
     refused = set()
     for path in ("/", "/calendar/", "/calendar/api/events", "/calendar/api/docs", "/calendar/api/openapi.json", "/api/docs", "/api/openapi.json",
                  "/api/auth/ui.js", "/api/live.js", "/api/push/sw.js", "/static/frame.js", "/static/base.css", "/api/status", "/api/wall",
-                 "/api/trmnl/today", "/api/display", "/api/suite-admin", "/docs/", "/docs/api/status", "/docs/api/documents", "/money/", "/money/api/status",
+                 "/api/trmnl/today", "/api/display", "/api/suite-admin", "/docs/", "/docs/api/status", "/docs/api/expiring", "/money/", "/money/api/status",
                  "/money/api/rules", "/money/api/monarch", "/nothing/here"):
         s, hd, b = ask(h, path, port=8443, name="home.example.com:8443")
         assert s == 404 and "location" not in hd and b["door"] == "sync", path
