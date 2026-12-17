@@ -186,6 +186,17 @@ def download_photos(root: Path) -> int:
         return unpack_photos(path, root)
 
 
+def people_tags() -> dict:
+    """{name: tag id} of the people right under People in the library, as the scanner made them from the sidecars."""
+    from iopix.library import tables
+    con = tables.connect()
+    try:
+        top = con.execute("SELECT id FROM pix_tags WHERE name = 'People' AND parent_id = 0").fetchone()
+        return {r[1]: r[0] for r in con.execute("SELECT id, name FROM pix_tags WHERE parent_id = ?", (top[0],))} if top else {}
+    finally:
+        con.close()
+
+
 def seed(people: dict) -> None:
     root = Path(config.PHOTOS_ROOT)
     root.mkdir(parents=True, exist_ok=True)
@@ -201,13 +212,7 @@ def seed(people: dict) -> None:
     res = scanner.scan()
     log.info("demo: %d photos written, the scanner added %s", n, res.get("added"))
     from iopix.hooks import set_person
-    from iopix.library import tables
-    con = tables.connect()
-    try:
-        top = con.execute("SELECT id FROM Tags WHERE name = 'People' AND pid = 0").fetchone()
-        tags = {r[1]: r[0] for r in con.execute("SELECT id, name FROM Tags WHERE pid = ?", (top[0],))} if top else {}
-    finally:
-        con.close()
+    tags = people_tags()
     for key, p in people.items():
         tid = tags.get(p["displayName"])
         if tid:

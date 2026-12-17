@@ -50,3 +50,11 @@ def test_the_real_photos_are_unpacked_into_their_folder(tmp_path, photos, monkey
     assert photos.download_photos(tmp_path / "other") == 1
     monkeypatch.setenv("DEMO_PHOTOS_URL", "")
     assert photos.download_photos(tmp_path / "none") == 0  # no URL: the drawn photos
+
+
+def test_the_people_of_the_library_are_found_by_name(client, lib, photos):
+    """What links the demo's accounts to their faces: the people right under People, by name."""
+    tags = {t["id"]: t for t in client.get("/api/meta").json()["tags"]}
+    want = {t["name"]: i for i, t in tags.items() if t.get("person") and t["full"] == "People/" + t["name"]}
+    found = photos.people_tags()
+    assert want and want.items() <= found.items()
