@@ -1,13 +1,19 @@
 """Approximate dates (iopix/photos/dateprecision.py): only the year (or the month) is known, or nothing. The photo keeps
-a full placeholder date where one is required (digiKam's database, the XMP dates digiKam reads), the known part in
-XMP photoshop:DateCreated, and a tag under "Date approximate" that every copy carries; the viewer shows "1992" or
+a full placeholder date where one is required (the library, the XMP dates other programs read), the known part in
+XMP photoshop:DateCreated, and a tag under "Date approximate" that every copy carries; ioPix shows "1992" or
 "Date unknown", and the change log undoes it."""
-import sqlite3
 import time
 
 from iopix.data import index
-from iopix.photos import dateprecision, edits
-from test_metadata_roundtrip import _apply, _diff, _photo, _read
+from iopix.photos import dateprecision
+from test_metadata_roundtrip import _diff, _photo, _read
+from helpers import library, undo_edits
+
+
+def _tags(side: dict) -> list:
+    """The tag paths a sidecar read by exiftool carries (lr:hierarchicalSubject, levels joined by |)."""
+    v = side.get("HierarchicalSubject") or []
+    return [t.replace("|", "/") for t in ([v] if isinstance(v, str) else v)]
 
 
 def _detail(client, pid, want):
@@ -20,7 +26,7 @@ def _detail(client, pid, want):
 
 
 def _db(lib, pid):
-    con = sqlite3.connect(lib["db"])
+    con = library(lib)
     try:
         when = con.execute("SELECT creationDate FROM ImageInformation WHERE imageid = ?", (pid,)).fetchone()[0]
         tags = [r[0] for r in con.execute("SELECT t.name FROM ImageTags it JOIN Tags t ON t.id = it.tagid WHERE it.imageid = ?", (pid,))]
@@ -47,13 +53,12 @@ def test_year_only_month_and_unknown_round_trip_and_undo(client, lib):
         # only the year: 1 January in every full date, "1992" in IPTC Core's Date Created, the tag (created on the way)
         r = client.post("/api/edit", json={"ids": [p["id"]], "changes": {"date_precision": "year", "taken": "1992"}})
         assert r.status_code == 200 and r.json()["edited"] == 1, r.text
-        side = _read(p["path"] + ".xmp", "-XMP-exif:DateTimeOriginal", "-XMP-photoshop:DateCreated", "-XMP-digiKam:TagsList")
+        side = _read(p["path"] + ".xmp", "-XMP-exif:DateTimeOriginal", "-XMP-photoshop:DateCreated", "-XMP-lr:HierarchicalSubject")
         assert side["DateTimeOriginal"] == "1992:01:01 00:00:00", side
         assert str(side["DateCreated"]) == "1992", side
-        assert dateprecision.TAGS["year"] in ([side["TagsList"]] if isinstance(side["TagsList"], str) else side["TagsList"])
+        assert dateprecision.TAGS["year"] in _tags(side)
         d = _detail(client, p["id"], "year")
         assert d["datePrecision"] == "year" and d["taken"].startswith("1992-01-01"), d
-        _apply(p)
         when, tags = _db(lib, p["id"])
         assert str(when).startswith("1992-01-01") and "Year only" in tags, (when, tags)
         assert _diff(p) == {}, _diff(p)
@@ -67,19 +72,17 @@ def test_year_only_month_and_unknown_round_trip_and_undo(client, lib):
 
         # the month becomes known: the 1st of it, the Year only tag replaced
         assert client.post("/api/edit", json={"ids": [p["id"]], "changes": {"date_precision": "month", "taken": "1992-05"}}).json()["edited"] == 1
-        side = _read(p["path"] + ".xmp", "-XMP-exif:DateTimeOriginal", "-XMP-photoshop:DateCreated", "-XMP-digiKam:TagsList")
+        side = _read(p["path"] + ".xmp", "-XMP-exif:DateTimeOriginal", "-XMP-photoshop:DateCreated", "-XMP-lr:HierarchicalSubject")
         assert side["DateTimeOriginal"] == "1992:05:01 00:00:00" and str(side["DateCreated"]) == "1992:05", side
-        tl = [side["TagsList"]] if isinstance(side["TagsList"], str) else side["TagsList"]
+        tl = _tags(side)
         assert dateprecision.TAGS["month"] in tl and dateprecision.TAGS["year"] not in tl, tl
-        _apply(p)
         assert _diff(p) == {}, _diff(p)
 
-        # unknown: the date stays (where digiKam sorts it), Date Created goes, the tag says unknown
+        # unknown: the date stays (where it sorts), Date Created goes, the tag says unknown
         assert client.post("/api/edit", json={"ids": [p["id"]], "changes": {"date_precision": "unknown"}}).json()["edited"] == 1
-        side = _read(p["path"] + ".xmp", "-XMP-exif:DateTimeOriginal", "-XMP-photoshop:DateCreated", "-XMP-digiKam:TagsList")
+        side = _read(p["path"] + ".xmp", "-XMP-exif:DateTimeOriginal", "-XMP-photoshop:DateCreated", "-XMP-lr:HierarchicalSubject")
         assert side["DateTimeOriginal"] == "1992:05:01 00:00:00" and "DateCreated" not in side, side
         assert _detail(client, p["id"], "unknown")["datePrecision"] == "unknown"
-        _apply(p)
         when, tags = _db(lib, p["id"])
         assert str(when).startswith("1992-05-01") and "Unknown" in tags and "Month and year" not in tags, (when, tags)
         assert _diff(p) == {}, _diff(p)
@@ -103,22 +106,19 @@ def test_year_only_month_and_unknown_round_trip_and_undo(client, lib):
         e = client.get("/api/history", params={"photo": p["id"], "action": "edit"}).json()["entries"][0]
         assert e["action"] == "edit" and "unknown" in e["summary"], e
         assert client.post(f"/api/history/{e['id']}/restore", json={"kind": "undo"}).status_code == 200
-        side = _read(p["path"] + ".xmp", "-XMP-photoshop:DateCreated", "-XMP-digiKam:TagsList")
-        tl = [side["TagsList"]] if isinstance(side["TagsList"], str) else side["TagsList"]
+        side = _read(p["path"] + ".xmp", "-XMP-photoshop:DateCreated", "-XMP-lr:HierarchicalSubject")
+        tl = _tags(side)
         assert str(side.get("DateCreated")) == "1992:05" and dateprecision.TAGS["month"] in tl and dateprecision.TAGS["unknown"] not in tl, side
-        _apply(p)
         assert _diff(p) == {}, _diff(p)
 
         # an exact date again: every mark comes off
         assert client.post("/api/edit", json={"ids": [p["id"]], "changes": {"date_precision": "exact", "taken": "1992-05-17T10:11:12"}}).json()["edited"] == 1
-        side = _read(p["path"] + ".xmp", "-XMP-photoshop:DateCreated", "-XMP-digiKam:TagsList")
+        side = _read(p["path"] + ".xmp", "-XMP-photoshop:DateCreated", "-XMP-lr:HierarchicalSubject")
         assert str(side["DateCreated"]).startswith("1992:05:17 10:11:12"), side
-        assert not any(t.startswith(dateprecision.ROOT) for t in ([side.get("TagsList")] if isinstance(side.get("TagsList"), str) else side.get("TagsList") or []))
-        _apply(p)
+        assert not any(t.startswith(dateprecision.ROOT) for t in _tags(side))
         assert _diff(p) == {}, _diff(p)
     finally:
         client.post("/api/edit", json={"ids": [p["id"]], "changes": {"date_precision": "exact", "taken": str(before_db)[:19]}})
-        _apply(p)
         index.build()
 
 
@@ -130,12 +130,11 @@ def test_batch_keeps_each_photos_own_year(client, lib):
     try:
         r = client.post("/api/edit", json={"ids": ids, "changes": {"date_precision": "year"}})
         assert r.status_code == 200 and r.json()["edited"] == 2, r.text
-        pend = edits.pending()
         for pid, taken in rows:
-            assert pend[pid]["taken"] == f"{taken[:4]}-01-01T00:00:00", (pend[pid], taken)
+            now = _db(lib, pid)
+            assert str(now[0]).startswith(f"{taken[:4]}-01-01T00:00:00") and "Year only" in now[1], (now, taken)
     finally:
-        client.post("/api/edit/revert", json={"ids": ids})
-        edits.forget(ids)
+        undo_edits(client, ids)
 
 
 def test_bad_precision_is_refused(client, lib):
@@ -160,7 +159,7 @@ def test_the_mcp_tool_counts_then_marks_by_year(client, lib):
                 break
             time.sleep(0.1)
         assert admin.precision_job["done"] == 1 and not admin.precision_job["error"], admin.precision_job
-        assert edits.pending()[pid]["date_precision"] == "unknown" and edits.pending()[pid]["taken"] == taken[:19]
+        now = _db(lib, pid)
+        assert str(now[0]).startswith(taken[:19]) and "Unknown" in " ".join(now[1]), now
     finally:
-        client.post("/api/edit/revert", json={"ids": [pid]})
-        edits.forget([pid])
+        undo_edits(client, [pid])

@@ -13,8 +13,8 @@ looks only at new and changed files; the detail of a damaged one is a small JSON
 
 The repair adds the missing end marker to the file. The file is copied first (lossless.copy_before: the true
 original once, plus a copy from just before this change), the change is in the edit log, and Undo puts the copy
-back. digiKam's row gets the new file size with its modification date cleared, so digiKam (and iopix's own
-scanner) read the file again, as after any edit of the file.
+back. The photo's row takes the file's new size and fingerprint, with its stamp cleared, so the file scanner
+reads the file again, as after any edit of the file.
 """
 import json
 import logging
@@ -27,9 +27,9 @@ import time
 
 from iopix import jobs, runtime, thumbs
 from iopix.data import appdb
-from iopix.digikam.dkdb import chunked
+from iopix.library.db import chunked
 from iopix.photos import history, lossless
-from iopix.digikam import dbsync, dkdb
+from iopix.library import writes
 from iosuite_shared.errors import Invalid
 
 log = logging.getLogger("iopix.photos.filecheck")
@@ -170,7 +170,7 @@ def keep_rect(W: int, H: int, keep: int, orientation: int) -> list:
     return [0, 0, W, keep]
 
 
-def keep_intact(ids: list, require_digikam_closed: bool = True) -> dict:
+def keep_intact(ids: list) -> dict:
     """Crop each photo losslessly to the part of the picture that is intact (lossless.crop: backed up first, in the
     edit log with undo). {cropped: [ids], failed: [{id, error}]}."""
 
@@ -184,8 +184,8 @@ def keep_intact(ids: list, require_digikam_closed: bool = True) -> dict:
         if not got:
             raise Invalid("No missing part at the bottom of this picture to crop away")
         W, H, keep = got
-        lossless.crop(p["id"], keep_rect(W, H, keep, p["orientation"]), require_digikam_closed, reencode_damaged=True, con=con, after=after)
-    r = dbsync.batch([int(i) for i in ids], one, require_digikam_closed, "the photos")
+        lossless.crop(p["id"], keep_rect(W, H, keep, p["orientation"]), reencode_damaged=True, con=con, after=after)
+    r = writes.batch([int(i) for i in ids], one)
     return {"cropped": r["done"], "failed": r["failed"]}
 
 
@@ -330,11 +330,11 @@ def report() -> dict:
 # the repair: an end-of-image marker added, with a copy kept for Undo
 # --------------------------------------------------------------------------
 
-def repair(ids: list, require_digikam_closed: bool = True) -> dict:
+def repair(ids: list) -> dict:
     """Add the missing end marker to these photos' JPEGs (only where the check found the picture complete).
     {repaired: [ids], failed: [{id, error}]}."""
 
-    def one(con, pid, after):  # digiKam's rows change too: the batch is refused while it runs, before any file is touched
+    def one(con, pid, after):  # the library's rows change too, in the batch's transaction
         p = lossless.photo(int(pid))
         lossless.check(p)
         r = check_file(p["path"])
@@ -346,28 +346,24 @@ def repair(ids: list, require_digikam_closed: bool = True) -> dict:
         if check_file(p["path"]):  # the repair made it no better: the copy goes back
             shutil.copy2(copy, p["path"])
             raise Invalid("Adding the end marker did not make the file sound; it was left as it was")
-        size = os.path.getsize(p["path"])
-        con.execute("UPDATE Images SET fileSize = ?, modificationDate = NULL WHERE id = ?", (size, p["id"]))
+        writes.file_rewritten(p["id"], p["path"], con)
         lossless.forget_checksum(p["id"])
         thumbs.forget(p["id"])
         history.record([{"photo_id": p["id"], "action": "filerepair", "summary": "Missing JPEG end marker added to the file",
                          "path": p["path"], "file_copy": copy, "undo": {"filerepair": {"file_copy": copy, "fileSize": p["size"]}}}])
-    r = dbsync.batch([int(i) for i in ids], one, require_digikam_closed, "the photos")
+    r = writes.batch([int(i) for i in ids], one)
     return {"repaired": r["done"], "failed": r["failed"]}
 
 
-def undo(entry: dict, require_digikam_closed: bool = True) -> dict:
+def undo(entry: dict) -> dict:
     """Put the file back as it was before the repair."""
     u = (entry.get("undo") or {}).get("filerepair") or {}
     copy = entry.get("file_copy") if entry.get("file_copy") and os.path.isfile(entry["file_copy"]) else u.get("file_copy")
     if not copy or not os.path.isfile(copy):
         raise FileNotFoundError("The copy of the file from before the repair is gone")
     p = lossless.photo(entry["photo"])
-    db_path = dkdb.sqlite_path()
-    dbsync.preflight(db_path, require_digikam_closed, "the photo")
     shutil.copy2(copy, p["path"])
-    with dbsync.write_transaction(db_path, require_digikam_closed) as con:
-        con.execute("UPDATE Images SET fileSize = ?, modificationDate = NULL WHERE id = ?", (os.path.getsize(p["path"]), p["id"]))
+    writes.file_rewritten(p["id"], p["path"])
     lossless.forget_checksum(p["id"])
     thumbs.forget(p["id"])
     history.record([{"photo_id": p["id"], "action": "restore", "summary": f"Change #{entry['id']} undone: the file is as it was before the repair", "path": p["path"],

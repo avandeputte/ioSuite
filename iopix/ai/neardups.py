@@ -16,7 +16,7 @@ except ImportError:  # numpy comes with the search/objects extras; without it th
 from iopix.data import index, state, appdb
 from iopix import config, jobs
 from iopix.ai.semantic import enabled, semantic
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import in_chunks
 from iosuite_shared import admin as suite_admin
 from iosuite_shared.errors import Invalid
 

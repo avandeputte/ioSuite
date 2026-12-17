@@ -1,9 +1,8 @@
 /** Metadata editing dialogs: rating, titles, captions, tags, dates, locations and templates. */
 import { $, accuracyChoices, api, date, dfTimeLocal, fill, fmtDist, fmtWhen, fromHeight, h, heightUnit, icon, nf, norm, plural, post, send, toHeight } from './core.js';
-import { S, hashFor, photosWith, pollSoon, toast, toastError } from './state.js';
+import { S, pollSoon, toast, toastError } from './state.js';
 import { G, setBadges } from './grid.js';
 import { confirmDialog, modal } from './actions.js';
-import { placeTagsDialog } from './admin.js';
 import { baseLayers, loadLeaflet, loadMaps, removeMap, streetView, tiles } from './map.js';
 import { LB, details, getDetail, renderTitle, showItem } from './lightbox.js';
 import { hasPeople } from './faces.js';
@@ -37,7 +36,7 @@ function applyLocal(d, ch) {
   d.edited = 1;
 }
 /** Every EXIF, IPTC and XMP field of a photo's file and sidecar; editable ones are changed in place, then the
- *  database is read again from the metadata. "Reread from file" is digiKam's Read Metadata From File. */
+ *  library is read again from the metadata. */
 export async function metadataEditor(d) {
   const body = h('div', { class: 'mdbody' }, h('div', { class: 'muted' }, 'Reading the metadata…'));
   const filter = h('input', { class: 'einput', placeholder: 'Filter fields, e.g. Make, GPS, Keywords', style: 'flex:1', oninput: () => draw() });
@@ -53,10 +52,10 @@ export async function metadataEditor(d) {
     const groups = new Map();
     rows.forEach((x) => { if (!groups.has(x.group)) groups.set(x.group, []); groups.get(x.group).push(x); });
     fill(body, rows.length ? [...groups].map(([g, list]) => h('details', { class: 'mdgroup', open: groups.size < 6 || !!q },
-      h('summary', null, h('b', null, g), h('span', { class: 'muted' }, ` · ${plural(list.length, 'field')}${!list.some((x) => x.editable) ? ' · read only' : S.CAN_MANAGE ? ' · edits go to the ' + where(g) : ''}`)),
+      h('summary', null, h('b', null, g), h('span', { class: 'muted' }, ` · ${plural(list.length, 'field')}${!list.some((x) => x.editable) ? ' · read only' : S.EDITING ? ' · edits go to the ' + where(g) : ''}`)),
       h('table', { class: 'mdtable' }, h('tbody', null, list.map((x) => {
         const key = `${x.group}:${x.tag}`;
-        const cell = S.CAN_MANAGE && x.editable ? h('input', { class: 'mdin', value: changed.has(key) ? changed.get(key).value : x.value,
+        const cell = S.EDITING && x.editable ? h('input', { class: 'mdin', value: changed.has(key) ? changed.get(key).value : x.value,
           oninput: (e) => { if (e.target.value === x.value) changed.delete(key); else changed.set(key, { group: x.group, tag: x.tag, value: e.target.value }); saveBtn.disabled = !changed.size; fill(saveBtn, changed.size ? `Save ${plural(changed.size, 'change')}` : 'Save changes'); } })
           : h('span', { class: x.editable ? '' : 'muted' }, x.value);
         return h('tr', null, h('td', { class: 'mdk', title: key }, x.tag), h('td', null, cell));
@@ -69,9 +68,9 @@ export async function metadataEditor(d) {
     toast(`${plural(changed.size, 'field')} saved; the library now says the same.`); changed.clear(); fill(saveBtn, 'Save changes');
     details.delete(d.id); S.keepView = true; pollSoon(600); load();
   };
-  const reread = h('button', { class: 'pillbtn', title: 'Fill the library’s fields for this photo again from its file and sidecar (digiKam: Read Metadata From File)', onclick: async () => {
+  const reread = h('button', { class: 'pillbtn', title: 'Fill the library’s fields for this photo again from its file and sidecar', onclick: async () => {
     try { await post(`api/metadata/${d.id}/reread`, {}); toast('Read again from the file and sidecar.'); details.delete(d.id); S.keepView = true; pollSoon(600); } catch (e) { toastError(e); } } }, 'Reread from file');
-  const add = S.CAN_MANAGE ? (() => {
+  const add = S.EDITING ? (() => {
     const g = h('select', { class: 'sharepick' }, ['XMP-dc', 'XMP-photoshop', 'XMP-iptcCore', 'XMP-xmp', 'XMP-xmpRights', 'IFD0', 'ExifIFD', 'GPS', 'IPTC'].map((x) => h('option', null, x)));
     const t = h('input', { class: 'einput', placeholder: 'Field, e.g. Headline', style: 'width:160px' });
     const v = h('input', { class: 'einput', placeholder: 'Value', style: 'flex:1;min-width:140px' });
@@ -79,7 +78,7 @@ export async function metadataEditor(d) {
       if (!t.value.trim()) return; changed.set(`${g.value}:${t.value.trim()}`, { group: g.value, tag: t.value.trim(), value: v.value }); saveBtn.disabled = false; fill(saveBtn, `Save ${plural(changed.size, 'change')}`); toast('Added; save to write it.'); } }, 'Add'));
   })() : null;
   const back = modal(`All metadata · ${d.name}`, h('div', { class: 'toolbar',}, filter, which), body, add,
-    { buttons: [S.CAN_MANAGE ? reread : null, 'Close', S.CAN_MANAGE ? saveBtn : null] });
+    { buttons: [S.EDITING ? reread : null, 'Close', S.EDITING ? saveBtn : null] });
   back.querySelector('.modal').classList.add('mdmodal');
   load();
 }
@@ -88,14 +87,13 @@ export async function copyMetadata(ids) {
   let src = ids[0];
   const thumbs = h('div', { class: 'fcovers' }, ids.slice(0, 60).map((id) => h('img', { class: 'fcov' + (id === src ? ' on' : ''), src: `thumb/${id}`, alt: '', onclick: (e) => {
     src = id; thumbs.querySelectorAll('.fcov').forEach((x) => x.classList.toggle('on', x === e.currentTarget)); } })));
-  const F = [['rating', 'Rating'], ['labels', 'Pick and color labels'], ['title', 'Title'], ['caption', 'Caption'], ['tags', 'Keywords (added)'], ['gps', 'Location'], ['taken', 'Date and time taken'], ['rights', 'Creator and copyright']];
+  const F = [['rating', 'Rating'], ['title', 'Title'], ['caption', 'Caption'], ['tags', 'Keywords (added)'], ['gps', 'Location'], ['taken', 'Date and time taken'], ['rights', 'Creator and copyright']];
   const boxes = Object.fromEntries(F.map(([k]) => [k, h('input', { type: 'checkbox', checked: ['tags', 'gps', 'rights'].includes(k) })]));
   const go_ = h('button', { class: 'pillbtn on', onclick: async () => {
     let s;
     try { s = await getDetail(src); } catch (e) { toastError(e); return; }
     const ch = {};
     if (boxes.rating.checked) ch.rating = Math.max(0, s.rating || 0);
-    if (boxes.labels.checked) { ch.pick = s.pick || 0; ch.color = s.color || 0; }
     if (boxes.title.checked) ch.title = s.title || '';
     if (boxes.caption.checked) ch.caption = s.caption || '';
     if (boxes.tags.checked) { const t = s.tags.filter((x) => !x.person).map((x) => x.id); if (t.length) ch.add_tags = t; }  // ids, as /api/edit takes them
@@ -131,9 +129,10 @@ export async function editPhotos(ids, changes) {
     if (LB.open && LB.src.id[LB.i] === d.id) { LB.detail = d; renderTitle(); if (LB.info) renderInfo(); }  // unless the user has moved on meanwhile
     flashEdit(changes);
   }
-  if (r.failed.length) toast(`${r.failed.length} could not be changed: ${r.failed[0].error}`);
-  else if (ids.length > 1) toast(S.NO_DK ? `Saved for ${plural(r.edited, 'photo')}.` : S.AUTO_DB ? `Saved for ${plural(r.edited, 'photo')}; digiKam’s database gets it within a minute.`
-    : `Saved to ${nf.format(r.edited)} sidecar files. digiKam shows it after “Reread Metadata From File”, or apply them to its database from Explore.`);
+  const lost = r.failed.filter((x) => !x.saved);  // the others are in the library; only their sidecar or file was not written
+  if (lost.length) toast(`${lost.length} could not be changed: ${lost[0].error}`);
+  else if (r.failed.length) toast(`Saved in the library, but ${plural(r.failed.length, 'photo has', 'photos have')} a sidecar or file that could not be written. Tools › Metadata consistency lists them.`, null, null, 9000);
+  else if (ids.length > 1) toast(`Saved for ${plural(r.edited, 'photo')}.`);
   S.keepView = true;
   pollSoon();
   return true;
@@ -151,7 +150,7 @@ async function createTagThenPick(full, onPick) {
   const name = parts.pop();
   let parent = 0;
   if (parts.length) { const p = S.META.tags.find((t) => !t.person && t.full.toLowerCase() === parts.join('/').toLowerCase()); if (!p) { toast(`Parent tag “${parts.join(' › ')}” does not exist.`); return; } parent = p.id; }
-  if (!await confirmDialog(S.NO_DK ? `Create the tag “${full}”?` : `Create the tag “${full}” in digiKam’s database? digiKam must be closed; a backup is made first.`)) return;
+  if (!await confirmDialog(`Create the tag “${full}”?`)) return;
   let r;
   try { r = await post('api/tags/op', { op: 'add', parent, name }); } catch (e) { toastError(e); return; }
   await awaitReindex((m) => m.tags.some((t) => t.id === r.id));
@@ -172,29 +171,28 @@ function tagPickerInput(onPick, placeholder) {
   const inp = h('input', { class: 'pagefilter wfull', placeholder, list: id });
   const tryPick = () => { const t = S.META.tags.find((x) => !x.person && x.full.toLowerCase() === inp.value.trim().toLowerCase()); if (t) { inp.value = ''; onPick(t); } };
   inp.oninput = tryPick;
-  inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { tryPick(); if (inp.value.trim() && S.CAN_MANAGE) { const v = inp.value.trim(); inp.value = ''; createTagThenPick(v, onPick); } else if (inp.value) toast('Pick an existing tag from the list.'); } };
-  if (S.CAN_MANAGE) inp.title = 'Type an existing tag, or a new one as “Parent/New tag” and press Enter to create it';
+  inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { tryPick(); if (inp.value.trim() && S.EDITING) { const v = inp.value.trim(); inp.value = ''; createTagThenPick(v, onPick); } else if (inp.value) toast('Pick an existing tag from the list.'); } };
+  if (S.EDITING) inp.title = 'Type an existing tag, or a new one as “Parent/New tag” and press Enter to create it';
   return inp;
 }
 export function editControls(cur, save) {
-  // cur: {rating} of a single photo, or {} for a batch (digiKam's pick and color labels are not offered here)
+  // cur: {rating} of a single photo, or {} for a batch
   return [
     h('div', { class: 'erow' }, h('span', { class: 'el' }, 'Rating'), h('div', { class: 'stars' }, [1, 2, 3, 4, 5].map((n) => h('button', { class: n <= (cur.rating || 0) ? 'on' : '', title: `${n} star${n > 1 ? 's' : ''}`,
       onclick: () => save({ rating: cur.rating === n ? 0 : n }) }, icon('star'))), h('button', { class: 'clr', title: 'No rating', onclick: () => save({ rating: 0 }) }, icon('close')))),
   ];
 }
 export function tagDialog(ids) {
-  const back = modal(`Tag ${plural(ids.length, 'photo')}`,
+  modal(`Tag ${plural(ids.length, 'photo')}`,
     h('p', { class: 'muted' }, 'Pick a recent tag, type to find one, or type “Parent/New tag” and press Enter to create it. Each tag is applied as soon as you pick it.'),
     tagPicker((t) => editPhotos(ids, { add_tags: [t.id] })),
     h('div', { class: 'erow', style: 'margin-top:14px' }, h('span', { class: 'el' }, 'Remove'), tagPicker((t) => editPhotos(ids, { remove_tags: [t.id] }), 'Remove a tag from all…', { recent: false })),
-    S.CAN_MANAGE ? h('div', { style: 'margin-top:14px' }, h('button', { type: 'button', class: 'lnk', onclick: () => { back.remove(); placeTagsDialog(ids); } }, 'Add place tags from GPS positions…')) : null,
     { buttons: ['Done'] });
 }
 export function editDialog(ids) {
   const save = (ch) => editPhotos(ids, ch);
   modal(`Edit ${plural(ids.length, 'photo')}`,
-    h('p', null, S.NO_DK ? 'Each change is saved straight away, and to the XMP sidecar files beside the photos.' : 'Each change is saved straight away to the XMP sidecar files. digiKam’s database is not touched.'),
+    h('p', null, 'Each change is saved straight away, and written to the XMP sidecar files beside the photos.'),
     editControls({}, save),
     ...(() => {  // title and caption for every selected photo, applied on demand (not on each keystroke)
       const title = h('input', { class: 'einput', placeholder: 'Title for all', style: 'flex:1', onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') e.target.nextSibling.click(); } });
@@ -215,31 +213,6 @@ export function editDialog(ids) {
       h('button', { class: 'pillbtn', onclick: () => gpxDialog(ids) }, icon('map'), 'Correlate with GPS track')),
     { buttons: ['Done'] });
 }
-
-export async function dbDialog() {
-  let st;
-  try { st = await api('api/edits/db'); } catch { toast('Could not check the digiKam database status.'); return; }
-  const msg = h('p', { class: st.digikamRunning ? 'warn' : '' }, st.digikamRunning
-    ? 'digiKam is running. Quit digiKam first; its database must not be changed while it is open.'
-    : st.ask ? `${S.APP_NAME} cannot see from here whether digiKam is open, so it does not check.` : 'digiKam is closed, so its database can be updated now.');
-  const applyBtn = h('button', { class: 'pillbtn on', disabled: !!st.digikamRunning || !st.pending, onclick: async () => {
-    applyBtn.textContent = 'Updating…';
-    try {
-      const r = await post('api/edits/db', {});
-      back.remove();
-      toast(`Updated ${plural(r.applied, 'photo')} in digiKam’s database.` + (r.skipped.length ? ` ${r.skipped.length} skipped: ${r.skipped[0].reason}.` : ''), null, null, 9000);
-      S.keepView = true; pollSoon();
-    } catch (e) { applyBtn.textContent = 'Apply to digiKam database'; msg.className = 'warn'; msg.textContent = e.message; }
-  } }, 'Apply to digiKam database');
-  const back = modal('Apply edits to digiKam’s database',
-    h('p', null, `${plural(st.pending, 'photo has', 'photos have')} edits that are saved in XMP sidecars but not yet in digiKam’s database.`),
-    h('p', null, `This writes the same ratings, labels, titles, captions and tags into digikam4.db. A copy of the database is saved in ${S.APP_NAME}’s data/db-backups folder first.`),
-    msg,
-    { buttons: ['Cancel', h('a', { class: 'pillbtn', href: hashFor('photos', photosWith({ edited: 1 })), onclick: () => back.remove() }, 'Show them'), applyBtn] });
-}
-
-const TEMPLATE_LABEL = { creator: 'Creator', copyrightNotice: 'Copyright notice', rightsUsageTerms: 'Usage terms', creatorJobTitle: 'Job title', provider: 'Credit', source: 'Source', instructions: 'Instructions',
-  'creatorContactInfo.address': 'Address', 'creatorContactInfo.city': 'City', 'creatorContactInfo.provinceState': 'State / province', 'creatorContactInfo.postalCode': 'Postal code', 'creatorContactInfo.country': 'Country', 'creatorContactInfo.phone': 'Phone', 'creatorContactInfo.email': 'Email', 'creatorContactInfo.webUrl': 'Web' };
 
 async function loadTemplates() { if (!S.TEMPLATES) try { S.TEMPLATES = (await api('api/tools')).templates || []; } catch { S.TEMPLATES = []; } return S.TEMPLATES; }
 export function dateEditor(ids, current, after, precision) {
@@ -283,7 +256,7 @@ export function dateEditor(ids, current, after, precision) {
     shiftRow.hidden = shiftNote.hidden = k !== 'exact';
     fill(note, k === 'exact' ? '' : k === 'unknown'
       ? `The ${many ? 'photos keep the dates they have' : 'photo keeps the date it has'}, so ${many ? 'they stay' : 'it stays'} where ${many ? 'they sort' : 'it sorts'} now, and ${many ? 'are' : 'is'} shown as “Date unknown”.`
-      : `Saved as ${k === 'year' ? '1 January of that year' : 'the 1st of that month'} where a full date is required (digiKam, EXIF), with the tag “Date approximate/${k === 'year' ? 'Year only' : 'Month and year'}”; shown as ${k === 'year' ? 'just the year' : 'the month and year'}.${many && k === 'year' ? ' Leave the year empty to keep each photo’s own year.' : many ? ' Leave it empty to keep each photo’s own month.' : ''}`);
+      : `Saved as ${k === 'year' ? '1 January of that year' : 'the 1st of that month'} where a full date is required (EXIF), with the tag “Date approximate/${k === 'year' ? 'Year only' : 'Month and year'}”; shown as ${k === 'year' ? 'just the year' : 'the month and year'}.${many && k === 'year' ? ' Leave the year empty to keep each photo’s own year.' : many ? ' Leave it empty to keep each photo’s own month.' : ''}`);
   }
   setKind();
   return h('div', { class: 'dateedit' },
@@ -291,9 +264,9 @@ export function dateEditor(ids, current, after, precision) {
     note, shiftRow, shiftNote);
 }
 /** Face detection on request: a photo (answered at once) or a folder (in the background). Faces already
- *  marked, by digiKam or anything else, are kept; only faces nothing marked become new unnamed faces. */
+ *  marked are kept; only faces nothing marked become new unnamed faces. */
 export async function detectFaces(ids, folder) {
-  if (folder && !await confirmDialog(`Look for faces in the ${nf.format(folder.nAll)} photos of “${folder.path.replace(/^\//, '')}” (with its subfolders)? New faces are added ${S.NO_DK ? 'to the library' : 'to digiKam’s database'} as unnamed faces; faces already marked stay as they are.`)) return;
+  if (folder && !await confirmDialog(`Look for faces in the ${nf.format(folder.nAll)} photos of “${folder.path.replace(/^\//, '')}” (with its subfolders)? New faces are added as unnamed faces; faces already marked stay as they are.`)) return;
   if (!folder) toast('Looking for faces…', null, null, 30000);
   let r;
   try { r = await post('api/faces/detect', folder ? { album: folder.id } : { ids }); } catch (e) { toastError(e); return; }
@@ -326,7 +299,7 @@ export async function locationDialog(ids, current, after) {
   };
   const mapEl = h('div', { class: 'imap', style: 'height:360px;margin:10px 0' });
   // only the town is known: the pin goes to the town's center (search for it), with no altitude and how far off it may
-  // be, saved as the position's accuracy (EXIF GPSHPositioningError, digiKam's ImagePositions.accuracy)
+  // be, saved as the position's accuracy (EXIF GPSHPositioningError)
   const accSel = h('select', { class: 'sharepick', title: 'How far from the pin the photo may have been taken', onchange: () => drawCircle() },
     (() => {  // the photo's own value stays a choice when it is not one of the round numbers, so saving keeps it
       const vs = accuracyChoices(), cur = current?.accuracy ? Math.round(current.accuracy) : vs[1];
@@ -389,7 +362,7 @@ export async function locationDialog(ids, current, after) {
       : h('div', { class: 'muted', style: 'padding:6px 8px' }, 'No photo with a location was taken within 6 hours of this one.'), landmark);
   };
   const back = modal(ids.length > 1 ? `Set location for ${nf.format(ids.length)} photos` : 'Set location',
-    h('p', { class: 'muted' }, ids.length > 1 ? `The same position goes to all ${nf.format(ids.length)} selected photos, replacing any they already have. ` : '', 'Click the map or drag the pin, or type coordinates. Saved to the sidecar (and file, if on) and shown in digiKam after its database is updated.'),
+    h('p', { class: 'muted' }, ids.length > 1 ? `The same position goes to all ${nf.format(ids.length)} selected photos, replacing any they already have. ` : '', 'Click the map or drag the pin, or type coordinates. Saved in the library and to the sidecar (and file, if on).'),
     h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px' }, search,
       h('button', { class: 'pillbtn', title: 'Places of the photos taken around the same time, or a landmark Google recognizes', onclick: suggest }, icon('spark'), 'Suggest location')), results, sugBox,
     h('label', { style: 'display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer;flex-wrap:wrap' }, townOnly, h('b', null, 'Only the town is known'),
@@ -470,7 +443,7 @@ async function gpxDialog(ids) {
     } catch { mapEl.hidden = true; }
   };
   const back = modal(`Correlate ${nf.format(ids.length)} photos with a GPS track`,
-    h('p', { class: 'muted' }, 'Like digiKam’s Geolocation Editor: each photo gets the position the track recorded at the moment it was taken. Track times are UTC; tell it what time zone the camera clock was set to.'),
+    h('p', { class: 'muted' }, 'Each photo gets the position the track recorded at the moment it was taken. Track times are UTC; tell it what time zone the camera clock was set to.'),
     h('div', { class: 'erow' }, h('span', { class: 'el' }, 'GPX file'), file),
     h('div', { class: 'erow' }, h('span', { class: 'el' }, 'Camera zone'), offset, h('span', { class: 'muted smaller' }, 'what the camera’s clock was set to')),
     h('div', { class: 'erow' }, h('span', { class: 'el' }, 'Clock error'), shiftAmt, shiftUnit, h('span', { class: 'muted smaller' }, 'negative if the camera ran fast')),
@@ -480,7 +453,7 @@ async function gpxDialog(ids) {
     { buttons: ['Cancel',
       h('button', { class: 'pillbtn on', onclick: async () => {
         if (!token || !preview?.matched) { toast('Match first.'); return; }
-        if (!await confirmDialog(`Write positions to ${nf.format(preview.matched)} photos? Sidecars are backed up first; digiKam gets them with “Apply edits to digiKam database”.`)) return;
+        if (!await confirmDialog(`Write positions to ${nf.format(preview.matched)} photos? Sidecars are backed up first.`)) return;
         try { const r = await post('api/gpx/apply', { token, ids, ...params() }); back.remove(); toast(`Positions written to ${nf.format(r.edited)} photos.`); S.keepView = true; pollSoon(); }
         catch (e) { toastError(e); }
       } }, icon('place'), 'Apply positions')] });
@@ -492,7 +465,7 @@ export async function templatePicker(ids, after) {
     tpls.length ? h('div', { class: 'alist' }, tpls.map((t) => h('div', { class: 'frow wrapbtn', onclick: async () => { back.remove(); if (await editPhotos(ids, { template: Object.fromEntries(Object.keys(TEMPLATE_LABEL).map((k) => [k, t.fields[k] || ''])) })) after?.(); } },
       icon('copyright'), h('div', null, h('b', null, t.name), h('div', { class: 'muted smaller' }, Object.entries(t.fields).filter(([, v]) => v).map(([k, v]) => `${TEMPLATE_LABEL[k]}: ${v}`).join(' · ')))))) 
       : h('p', { class: 'muted' }, 'No templates yet. Define them in Settings > Metadata templates.'),
-    h('p', { class: 'muted smaller' }, 'Applying a template sets every template field; fields left empty in the template are cleared on the photo, as in digiKam.'),
+    h('p', { class: 'muted smaller' }, 'Applying a template sets every template field; fields left empty in the template are cleared on the photo.'),
     { buttons: [h('a', { class: 'pillbtn', href: '#/settings/editing', onclick: () => back.remove() }, 'Manage templates'), 'Cancel'] });
 }
 export function templatesSection(m) {
@@ -512,5 +485,5 @@ export function templatesSection(m) {
       h('span', { style: 'display:flex;gap:6px' }, h('button', { class: 'pillbtn', onclick: () => edit(t, false) }, 'Edit'), h('button', { class: 'pillbtn', onclick: async () => { if (await confirmDialog(`Delete the template “${t.name}”? Photos it was applied to are not changed.`, { ok: 'Delete', danger: true })) { tpls = tpls.filter((x) => x !== t); save(); } } }, 'Delete')))),
     h('div', { class: 'mt10',}, h('button', { class: 'pillbtn', onclick: () => edit({ name: '', fields: {} }, true) }, icon('add'), 'New template')));
   draw();
-  return h('div', null, h('h2', null, 'Metadata templates'), h('div', { class: 'muted intro' }, 'Like digiKam’s templates: creator, copyright, credit, source, instructions and contact details, applied to any selection in one go from the Edit dialog or the info panel.'), list);
+  return h('div', null, h('h2', null, 'Metadata templates'), h('div', { class: 'muted intro' }, 'Creator, copyright, credit, source, instructions and contact details, applied to any selection in one go from the Edit dialog or the info panel.'), list);
 }

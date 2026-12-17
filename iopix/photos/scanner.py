@@ -1,26 +1,25 @@
-"""The file scanner: what digiKam's collection scanner does, so the library keeps working without digiKam.
+"""The file scanner: it keeps the library's rows in step with the photo folders.
 
-Two jobs, as in digiKam (CollectionScanner, ItemScanner, digiKam 9.1):
+Two jobs:
 
 complete(ids)
-    Photos the viewer itself registered (Upload, Import) get their full rows at once: dimensions and format,
+    Photos ioPix registered itself (Upload, Import) get their full rows at once: dimensions and format,
     camera and lens (ImageMetadata), position (ImagePositions), title, caption and headline (ImageComments),
-    copyright and contact (ImageCopyright), keywords, pick and color labels (ImageTags), face regions
-    (ImageTagProperties), video details (VideoMetadata), digiKam's unique hash and the file's modification
-    date. A file identical to one already in the library (same hash and size) takes that photo's attributes,
-    as digiKam's scanFromIdenticalFile does. This always runs: it is part of adding a photo, not of watching.
+    copyright and contact (ImageCopyright), keywords (ImageTags), face regions (ImageTagProperties), video
+    details (VideoMetadata), the content hash and the file's modification date. A file identical to one already
+    in the library (same hash and size) takes that photo's attributes. This always runs: it is part of adding
+    a photo, not of watching.
 
 scan()
-    The setting "File scanner" (off by default): the album folders are walked for what changed outside the
-    viewer (Finder, a sync tool, a phone backup). New folders get Albums rows, new files are added as above,
-    files whose time or size changed get digiKam's modified-file scan (dimensions, format, hash, time; tags and
-    ratings are left alone, as digiKam does unless "rescan if modified" is set), and files that vanished get
-    status 3 with no album (CoreDB::removeItems), so digiKam would treat them exactly the same. A root that is
-    missing or looks unmounted, or a pass that would remove most of a folder tree, is skipped and reported
-    rather than applied. Runs every few minutes while on, and on request (Settings › Library › File scanner).
+    The photo folders are walked for what changed outside ioPix (Finder, a sync tool, a phone backup). New
+    folders get Albums rows, new files are added as above, files whose time or size changed get their file
+    details read again (dimensions, format, hash, time; tags and ratings are left alone: the library is their
+    record), and files that vanished get status 3 with no album. A root that is missing or looks unmounted, or
+    a pass that would remove most of a folder tree, is skipped and reported rather than applied. Runs every
+    few minutes, and on request (Settings › Library › File scanner).
 
-The unique hash is digiKam's own (DImg::createUniqueHashV3 for hash version 3, V2 for 2), checked against
-2,000 photos digiKam scanned: identical.
+The content hash is an MD5 over samples of the file (unique_hash): fast on large files, and the same for a file
+wherever it is moved or however it is renamed.
 """
 import datetime as _dt
 import hashlib
@@ -35,17 +34,17 @@ import unicodedata
 from pathlib import Path
 
 from iopix import config, jobs
-from iopix.digikam import dbsync, dkdb
+from iopix.library import db as libdb, writes
 from iopix.photos import edits, folders, history, importer
-from iopix.digikam.dbsync import COLOR_TAGS, PICK_TAGS, SyncError, gps_text
+from iopix.library.db import LibraryError
+from iopix.library.writes import gps_text
 from iopix.faces.facemgr import rect_xml, special_tags, unrotate
 
 log = logging.getLogger("iopix.photos.scanner")
 
 SKIP_DIRS = config.SYSTEM_DIRS  # sync tools' and NAS folders beside the photos (config.py)
-COLOR_MODEL = {"JPG": 5}  # DImg::ColorModel: YCbCr for JPEG, RGB (1) otherwise
-INTERNAL = "_Digikam_Internal_Tags_/"
-TAG_KEYS = ("TagsList", "LastKeywordXMP", "HierarchicalSubject", "CatalogSets")
+COLOR_MODEL = {"JPG": 5}  # ImageInformation.colorModel: YCbCr for JPEG, RGB (1) otherwise
+TAG_KEYS = ("HierarchicalSubject", "LastKeywordXMP", "CatalogSets")
 FLAT_KEYS = ("Subject", "Keywords")
 READ_TAGS = [
     "Make", "Model", "LensModel", "Lens", "LensID", "FNumber", "ApertureValue", "FocalLength", "FocalLengthIn35mmFormat",
@@ -53,7 +52,7 @@ READ_TAGS = [
     "SubjectDistance", "SubjectDistanceRange", "DateTimeOriginal", "CreationDate", "CreateDate", "MediaCreateDate", "TrackCreateDate",
     "Orientation", "ImageSize", "ImageWidth", "ImageHeight", "BitsPerSample", "GPSLatitude", "GPSLongitude", "GPSAltitude", "GPSHPositioningError",
     "Rating", "XMP-dc:Title", "XMP-dc:Description", "ObjectName", "Caption-Abstract", "ImageDescription", "Headline",
-    *TAG_KEYS, *FLAT_KEYS, "PickLabel", "ColorLabel", "RegionInfo", "RegionInfoMP",
+    *TAG_KEYS, *FLAT_KEYS, "RegionInfo", "RegionInfoMP",
     "Duration", "VideoFrameRate", "CompressorID", "AudioFormat", "AudioChannels", "AudioSampleRate",
     *[v[0] for v in edits.TEMPLATE_FIELDS.values()],
 ]
@@ -63,11 +62,6 @@ _wake = threading.Event()
 
 
 # ---- settings
-def enabled() -> bool:
-    """Whether the file scanner runs (the setting; on by default only when there is no digiKam to find new photos)."""
-    return config.live_flag("FILE_SCANNER", dkdb.no_digikam())  # with no digiKam, nothing else finds new photos
-
-
 def interval() -> int:
     """Minutes between scans, from the setting, kept between 1 and a day."""
     try:
@@ -76,24 +70,24 @@ def interval() -> int:
         return 15
 
 
-# ---- digiKam's unique hash
+# ---- the content hash
 def hash_version(con=None) -> int:
-    """digiKam's uniqueHashVersion setting (which hash it stores per file); 3 for the viewer's own library."""
+    """Which sampling the library's hashes were made with (Settings: uniqueHashVersion); 3 for a library ioPix started."""
     own = con is None
-    con = con or dkdb.connect()
+    con = con or libdb.connect()
     try:
         r = con.execute("SELECT value FROM Settings WHERE keyword = 'uniqueHashVersion'").fetchone()
         return int(r[0]) if r and str(r[0]).isdigit() else 1
     except Exception:
-        return 3  # the viewer's own library: digiKam 9's current version
+        return 3
     finally:
         if own:
             con.close()
 
 
 def unique_hash(path: str, version: int = 3):
-    """DImg::createUniqueHashV3 (the first 100 kB and five 25 kB blocks spread over the rest) or V2 (the first and
-    last 100 kB). Version 1 (Exif-based) is not reproduced: None, and digiKam computes it on its next scan."""
+    """Version 3: the first 100 kB and five 25 kB blocks spread over the rest. Version 2: the first and last 100 kB.
+    Any other version: None (no hash)."""
     try:
         size = os.path.getsize(path)
         h = hashlib.md5()
@@ -140,21 +134,20 @@ def _exif(paths: list) -> dict:
         rows = json.loads(res.stdout or "[]")
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         # never an empty answer: a caller writing rows from {} would wipe the photo's tags, faces, caption and position
-        raise SyncError(f"exiftool could not read {len(paths)} file(s): {e}") from e
+        raise LibraryError(f"exiftool could not read {len(paths)} file(s): {e}") from e
     finally:
         os.unlink(argfile)
     if paths and not rows:
-        raise SyncError(f"exiftool gave nothing back for {len(paths)} file(s)" + (f": {res.stderr.strip()[:200]}" if res.stderr else ""))
+        raise LibraryError(f"exiftool gave nothing back for {len(paths)} file(s)" + (f": {res.stderr.strip()[:200]}" if res.stderr else ""))
     return {r.get("SourceFile"): r for r in rows}
 
 
-SIDECAR_WINS = {"Rating", "Title", "Description", "Headline", "PickLabel", "ColorLabel", "RegionInfo", "GPSLatitude", "GPSLongitude",
+SIDECAR_WINS = {"Rating", "Title", "Description", "Headline", "RegionInfo", "GPSLatitude", "GPSLongitude",
                 "GPSAltitude", "DateTimeOriginal", *TAG_KEYS, *FLAT_KEYS, *[v[0].split(":")[1] for v in edits.TEMPLATE_FIELDS.values()]}
 
 
 def read(paths: list) -> dict:
-    """{path: merged metadata}: the file's own, with the sidecar's XMP values winning where it has them
-    (digiKam's default: read from the sidecar as well as the file)."""
+    """{path: merged metadata}: the file's own, with the sidecar's XMP values winning where it has them."""
     files = _exif(paths)
     sides = _exif([edits.sidecar_path(p) for p in paths if os.path.isfile(edits.sidecar_path(p))])
     out = {}
@@ -171,7 +164,7 @@ def read(paths: list) -> dict:
 
 
 def _date(v):
-    """exiftool's '2026:05:13 15:19:46+02:00' as digiKam stores it: '2026-05-13T15:19:46.000' (local time as written)."""
+    """exiftool's '2026:05:13 15:19:46+02:00' as the library stores it: '2026-05-13T15:19:46.000' (local time as written)."""
     if not v or not isinstance(v, str) or len(v) < 19 or not v[:4].isdigit() or v.startswith("0000"):
         return None
     return v[:4] + "-" + v[5:7] + "-" + v[8:10] + "T" + v[11:19] + ".000"
@@ -204,7 +197,7 @@ def _size(d: dict):
 
 
 def _tag_paths(d: dict) -> list:
-    """Keyword paths in the order digiKam prefers its sources (DMetadata::getItemTagsPath)."""
+    """Keyword paths: from the first hierarchical field that has any, else the flat keywords."""
     for k in TAG_KEYS:
         v = d.get(k)
         if v not in (None, "", []):
@@ -220,7 +213,7 @@ def _sensor_grid(regions: list, applied, file_wh):
     """The orientation of the grid an MWG region list was measured on, when that is not the file's own: Apple
     writes the camera's face regions on the sensor's landscape grid (AppliedToDimensions 5712x4284, say) also
     into a file whose pixels are stored upright (4284x5712, orientation 1), as the iPhone 17 does and exports
-    from Photos do. digiKam takes the fractions as they are and so puts those faces on the wrong part of the
+    from Photos do. Taken as they are, the fractions put those faces on the wrong part of the
     picture. None when the region grid and the file's grid have the same shape. Otherwise the turn that makes
     the region grid upright: 8 when Apple's face roll angles say the camera was turned the other way, else 6,
     the usual way an upright picture comes off the sensor."""
@@ -246,8 +239,8 @@ def _to_file_grid(area, grid: int, orientation: int):
 
 
 def _regions(d: dict) -> list:
-    """[(name, (x, y, w, h) in the file's own pixel grid, (W, H)) or (name, None, None) for a name-only region], as
-    digiKam reads them (DMetadata::getItemFacesMap): the MWG region list, then Microsoft's MP regions for names the MWG
+    """[(name, (x, y, w, h) in the file's own pixel grid, (W, H)) or (name, None, None) for a name-only region], :
+    the MWG region list, then Microsoft's MP regions for names the MWG
     list does not have (name-only MP regions are people on the photo without a box). Not a face, or the whole frame:
     left out. A region list without its image size is placed on the file's own size. "/" in a name becomes "\\"."""
     fw, fh = _size(d)
@@ -259,7 +252,7 @@ def _regions(d: dict) -> list:
     def add(name, cx, cy, w, h, W, H):
         if None in (cx, cy, w, h) or not W or not H or w <= 0 or h <= 0:
             return
-        if w >= 0.99 and h >= 0.99:  # the whole picture: not a face (digiKam ignores it too)
+        if w >= 0.99 and h >= 0.99:  # the whole picture: not a face
             return
         out.append((name, (round((cx - w / 2) * W), round((cy - h / 2) * H), round(w * W), round(h * H)), (int(W), int(H))))
         if name:
@@ -307,7 +300,7 @@ AUDIO_CODECS = {"mp4a": "aac", "sowt": "pcm_s16le", "twos": "pcm_s16be", "lpcm":
 
 
 def rows_for(path: str, d: dict, category: int) -> dict:
-    """The rows digiKam's NewScan would write for this file (without the image id)."""
+    """The library rows for this file (without the image id)."""
     ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
     fmt = folders.FORMATS.get(ext, ("RAW-" + ext.upper()) if ext in folders.IMAGE_EXT else ext.upper())
     w, h = _size(d)
@@ -344,8 +337,6 @@ def rows_for(path: str, d: dict, category: int) -> dict:
         if v not in (None, "", []):
             out["copyright"][prop] = ", ".join(map(str, v)) if isinstance(v, list) else str(v)
     out["tags"] = _tag_paths(d)
-    out["pick"] = _num(d.get("PickLabel"), int)
-    out["color"] = _num(d.get("ColorLabel"), int)
     out["faces"] = [(n, _upright(r, wh, out["info"]["orientation"]) if r is not None else None) for n, r, wh in _regions(d)] if category == 1 else []
     if category == 2:
         dur = _num(d.get("Duration"))
@@ -365,12 +356,12 @@ class Tags:
 
     def __init__(self, con):
         self.con = con
-        self.tree = dkdb.tag_tree(con)
-        self.by_path = {dkdb.tag_path(self.tree, t): t for t in self.tree}
+        self.tree = libdb.tag_tree(con)
+        self.by_path = {libdb.tag_path(self.tree, t): t for t in self.tree}
         self.persons = {}
         for tid, val in con.execute("SELECT tagid, value FROM TagProperties WHERE property = 'person'"):
             self.persons.setdefault((val or "").strip().lower(), tid)
-            self.persons.setdefault(dkdb.tag_path(self.tree, tid).split("/")[-1].lower(), tid)
+            self.persons.setdefault(libdb.tag_path(self.tree, tid).split("/")[-1].lower(), tid)
 
     def path(self, p: str) -> int:
         p = "/".join(s.strip() for s in p.split("/") if s.strip())
@@ -386,7 +377,7 @@ class Tags:
 
     def person_for(self, name: str, keyword_path: str = None) -> int:
         """The person tag for a face named `name`: an existing person of that name; else the photo's own keyword
-        ending in that name, made a person (digiKam's commitFaces); else a new person under People."""
+        ending in that name, made a person; else a new person under People."""
         tid = self.persons.get(name.lower())
         if tid:
             return tid
@@ -445,29 +436,19 @@ def write_rows(con, iid: int, r: dict, tags: Tags, special: dict, full: bool):
     for prop, value in r["copyright"].items():
         con.execute("INSERT INTO ImageCopyright (imageid, property, value, extraValue) VALUES (?,?,?,?)",
                     (iid, prop, value, "x-default" if prop in ("copyrightNotice", "rightsUsageTerms") else None))
-    relabel = {tags.by_path.get(INTERNAL + n) for n in (*PICK_TAGS, *COLOR_TAGS)} - {None}
-    internal = {tid for p, tid in tags.by_path.items() if p.startswith(INTERNAL)} - relabel
-    keep_tags = [t for (t,) in con.execute("SELECT tagid FROM ImageTags WHERE imageid = ?", (iid,)) if t in internal]
     keep_props = con.execute("SELECT tagid, property, value FROM ImageTagProperties WHERE imageid = ? AND property != 'tagRegion'", (iid,)).fetchall()
     con.execute("DELETE FROM ImageTags WHERE imageid = ?", (iid,))
     con.execute("DELETE FROM ImageTagProperties WHERE imageid = ?", (iid,))
-    want = set(keep_tags)
+    want = set()
     for p in r["tags"]:
-        if p.startswith(INTERNAL) or p == "_Digikam_Internal_Tags_":
-            continue
         tid = tags.path(p)
         if tid:
             want.add(tid)
-    for group, names, value in (("pick", PICK_TAGS, r["pick"]), ("color", COLOR_TAGS, r["color"])):
-        if value is not None and 0 <= value < len(names):
-            tid = tags.by_path.get(INTERNAL + names[value])
-            if tid:
-                want.add(tid)
-    # the photo's own keywords, for ItemScanner::commitFaces's first choice: a keyword whose last part is the name
+    # the photo's own keywords, a named face's first choice: a keyword whose last part is the name
     own = {}
     for p in r.get("tags") or []:
         leaf = p.rsplit("/", 1)[-1].strip().lower()
-        if leaf and not p.startswith(INTERNAL):
+        if leaf:
             own.setdefault(leaf, p)
     for name, rect in r["faces"]:
         if name:
@@ -476,7 +457,7 @@ def write_rows(con, iid: int, r: dict, tags: Tags, special: dict, full: bool):
             if rect is not None:
                 con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", (iid, tid, "tagRegion", folders_rect(rect)))
         elif rect is not None and special.get("unknownPerson"):
-            # an unnamed face, on digiKam's Unknown tag without assigning that tag (FaceTagsEditor::addManually)
+            # an unnamed face, on the Unknown tag without assigning that tag
             con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", (iid, special["unknownPerson"], "autodetectedFace", folders_rect(rect)))
     con.executemany("INSERT OR IGNORE INTO ImageTags (imageid, tagid) VALUES (?,?)", [(iid, t) for t in want])
     for tid, prop, val in keep_props:
@@ -485,11 +466,11 @@ def write_rows(con, iid: int, r: dict, tags: Tags, special: dict, full: bool):
 
 
 def folders_rect(rect) -> str:
-    """A face rectangle [x, y, w, h] as digiKam's '<rect .../>' XML (the form ImageTagProperties stores)."""
+    """A face rectangle [x, y, w, h] as '<rect .../>' XML (the form ImageTagProperties stores)."""
     return rect_xml(*rect)
 
 
-COPY_COLS = {  # digiKam's columns (core/data/database/dbconfig.xml.cmake.in), the image id excluded
+COPY_COLS = {  # what a file's twin takes over, table by table (the image id excluded)
     "ImageInformation": "rating, creationDate, digitizationDate, orientation, width, height, format, colorDepth, colorModel",
     "ImageMetadata": "make, model, lens, aperture, focalLength, focalLength35, exposureTime, exposureProgram, exposureMode, sensitivity, flash, "
                      "whiteBalance, whiteBalanceColorTemperature, meteringMode, subjectDistance, subjectDistanceCategory",
@@ -504,21 +485,21 @@ COPY_COLS = {  # digiKam's columns (core/data/database/dbconfig.xml.cmake.in), t
 
 
 def copy_attributes(con, src: int, dst: int):
-    """CoreDB::copyImageAttributes: a new file identical to a known one takes over its attributes."""
+    """A new file identical to a known one takes over its attributes."""
     for t, cols in COPY_COLS.items():
         con.execute(f"DELETE FROM {t} WHERE imageid = ?", (dst,))
         con.execute(f"INSERT INTO {t} (imageid, {cols}) SELECT ?, {cols} FROM {t} WHERE imageid = ?", (dst, src))
 
 
-def complete(ids: list, require_digikam_closed: bool = True) -> dict:
-    """Full rows for photos the viewer registered itself (modificationDate NULL). Returns {completed, copied, failed}."""
+def complete(ids: list) -> dict:
+    """Full rows for photos ioPix registered itself (modificationDate NULL). Returns {completed, copied, failed}."""
     ids = [int(i) for i in ids]
     if not ids:
         return {"completed": 0, "copied": 0, "failed": 0}
-    with dkdb.reader() as con:
-        roots = dkdb.root_paths(con)
+    with libdb.reader() as con:
+        roots = libdb.root_paths(con)
         version = hash_version(con)
-        rows = list(dkdb.in_chunks(con, "SELECT i.id, i.category, i.album, a.albumRoot, a.relativePath, i.name FROM Images i JOIN Albums a ON a.id = i.album WHERE i.id IN ({ids})", ids))
+        rows = list(libdb.in_chunks(con, "SELECT i.id, i.category, i.album, a.albumRoot, a.relativePath, i.name FROM Images i JOIN Albums a ON a.id = i.album WHERE i.id IN ({ids})", ids))
     items = []
     for iid, cat, album, root, rel, name in rows:
         if root in roots:
@@ -526,12 +507,11 @@ def complete(ids: list, require_digikam_closed: bool = True) -> dict:
     meta = read([p for *_x, p in items])
     hashes = {iid: unique_hash(p, version) for iid, _c, _a, p in items}
     done = copied = failed = 0
-    db_path = dkdb.sqlite_path()
-    with dbsync.write_transaction(db_path, require_digikam_closed) as con:
+    with writes.write_transaction() as con:
         tags = Tags(con)
         try:
             special = special_tags(con)
-        except SyncError:
+        except LibraryError:
             special = {}
         for iid, cat, album, path in items:
             try:
@@ -545,10 +525,10 @@ def complete(ids: list, require_digikam_closed: bool = True) -> dict:
                     copy_attributes(con, twin, iid)
                     copied += 1
                 elif not meta.get(path):
-                    raise SyncError("the file could not be read; tried again on the next pass")
+                    raise LibraryError("the file could not be read; tried again on the next pass")
                 else:
                     write_rows(con, iid, rows_for(path, meta[path], cat), tags, special, full=True)
-                stamp = dkdb.file_stamp(path)
+                stamp = libdb.file_stamp(path)
                 con.execute("UPDATE Images SET uniqueHash = ?, fileSize = ?, modificationDate = ? WHERE id = ?", (uh, size, stamp[0] if stamp else None, iid))
                 done += 1
             except Exception as e:
@@ -567,12 +547,12 @@ def _sweep_temp(path: str):
         pass
 
 
-_nfc = lambda s: unicodedata.normalize("NFC", s)  # noqa: E731  (APFS/HFS+ list NFD names; digiKam stores NFC)
+_nfc = lambda s: unicodedata.normalize("NFC", s)  # noqa: E731  (APFS/HFS+ list NFD names; the library compares NFC)
 
 
 def _walk(root: Path):
     """{relative folder ('/' or '/a/b'): ({every file name there, NFC: as the folder spells it}; the photo and video names)} under root (hidden
-    folders, NAS housekeeping folders and the trash left out; symlinked folders followed, as digiKam does). A folder
+    folders, NAS housekeeping folders and the trash left out; symlinked folders followed). A folder
     that could not be listed is left out and named in `unreadable`: nothing in it may count as gone."""
     out, unreadable = {}, []
     for dirpath, dirnames, filenames in os.walk(root, followlinks=True, onerror=lambda e: unreadable.append(getattr(e, "filename", None) or str(e))):
@@ -589,7 +569,7 @@ def _walk(root: Path):
                 continue
             try:
                 folders.category(n.rsplit(".", 1)[-1].lower())
-            except SyncError:
+            except LibraryError:
                 continue
             files.append(n)
         out[rel] = (names, files)
@@ -598,7 +578,7 @@ def _walk(root: Path):
 
 
 def _same_time(a, b) -> bool:
-    """digiKam's s_modificationDateEquals: within a second."""
+    """The same moment, within a second."""
     if not a or not b:
         return False
     try:
@@ -608,9 +588,9 @@ def _same_time(a, b) -> bool:
 
 
 def _snapshot():
-    """What digiKam's database knows: the album roots, the albums, and every visible file keyed by (root, folder, name)."""
-    with dkdb.reader() as con:
-        roots = dkdb.root_paths(con)
+    """What the library knows: the album roots, the albums, and every visible file keyed by (root, folder, name)."""
+    with libdb.reader() as con:
+        roots = libdb.root_paths(con)
         version = hash_version(con)
         albums = {(r[1], r[2]): r[0] for r in con.execute("SELECT id, albumRoot, relativePath FROM Albums")}
         known = {}
@@ -676,27 +656,27 @@ def _discover(roots: dict, known: dict):
                     else:
                         incomplete.append(iid)
                     continue
-                st = dkdb.file_stamp(path)
+                st = libdb.file_stamp(path)
                 if st and (not _same_time(st[0], mdate) or st[1] != size):
                     modified.append((iid, path))
     return new_files, modified, vanished, incomplete, respelled
 
 
-def _add_folders(new_files: list, albums: dict, require_digikam_closed: bool) -> dict:
+def _add_folders(new_files: list, albums: dict) -> dict:
     """Album rows for the folders the new files are in (parents before children). Returns the ones made."""
     made = {}
     for root_id, rel, name, path in sorted(new_files):
         key = (root_id, rel)
         if key in albums or key in made:
             continue
-        root_row = importer.root_folder(root_id, require_digikam_closed)
-        made[key] = root_row["id"] if rel == "/" else importer.ensure_folder(rel, root_row, require_digikam_closed)
+        root_row = importer.root_folder(root_id)
+        made[key] = root_row["id"] if rel == "/" else importer.ensure_folder(rel, root_row)
     albums.update(made)
     return made
 
 
-def _add_files(new_files: list, albums: dict, require_digikam_closed: bool) -> list:
-    """Register the new files with digiKam, album by album, and read their metadata. Returns their ids."""
+def _add_files(new_files: list, albums: dict) -> list:
+    """Register the new files, album by album, and read their metadata. Returns their ids."""
     added_ids = []
     by_album = {}
     for root_id, rel, name, path in new_files:
@@ -706,39 +686,39 @@ def _add_files(new_files: list, albums: dict, require_digikam_closed: bool) -> l
         for p in paths:
             try:
                 staged.append(folders.staged_entry(p))
-            except (SyncError, OSError) as e:
+            except (LibraryError, OSError) as e:
                 log.warning("scanner: skipped %s (%s)", p, e)
         if staged:
-            regs = folders.register(album_id, staged, require_digikam_closed)
+            regs = folders.register(album_id, staged)
             added_ids += [a["id"] for a in regs]
     if added_ids:
-        complete(added_ids, require_digikam_closed)
+        complete(added_ids)
         history.record([{"photo_id": i, "action": "added", "summary": "Found by the file scanner"} for i in added_ids])
     return added_ids
 
 
-def _reread_modified(modified: list, version: int, require_digikam_closed: bool):
-    """Files changed on disk since digiKam last saw them: their metadata rows are read again."""
+def _reread_modified(modified: list, version: int):
+    """Files changed on disk since the last pass: their rows are read again."""
     meta = read([p for _i, p in modified])
-    with dbsync.write_transaction(dkdb.sqlite_path(), require_digikam_closed) as con:
-        cats = dict(dkdb.in_chunks(con, "SELECT id, category FROM Images WHERE id IN ({ids})", [i for i, _p in modified]))
+    with writes.write_transaction() as con:
+        cats = dict(libdb.in_chunks(con, "SELECT id, category FROM Images WHERE id IN ({ids})", [i for i, _p in modified]))
         for iid, path in modified:
             if not meta.get(path):  # unreadable right now: left as it is, tried again on the next pass
                 log.warning("scanner: %s could not be read; its rows are left as they are", path)
                 continue
             r = rows_for(path, meta[path], cats.get(iid, 1))
             write_rows(con, iid, r, None, {}, full=False)
-            st = dkdb.file_stamp(path)
+            st = libdb.file_stamp(path)
             con.execute("UPDATE Images SET uniqueHash = ?, fileSize = ?, modificationDate = ? WHERE id = ?",
                         (unique_hash(path, version), st[1] if st else None, st[0] if st else None, iid))
 
 
-def _respell(respelled: list, require_digikam_closed: bool) -> int:
+def _respell(respelled: list) -> int:
     """Rows whose file the folder spells with its accents composed the other way get the folder's spelling, so the
-    path the viewer and digiKam build from the row is the file's (on Linux the two spellings are different files).
+    path built from the row is the file's (on Linux the two spellings are different files).
     A row changed meanwhile (moved, renamed, trashed) is left alone."""
     done = []
-    with dbsync.write_transaction(dkdb.sqlite_path(), require_digikam_closed) as con:
+    with writes.write_transaction() as con:
         for iid, album, old, new in respelled:
             if con.execute("SELECT 1 FROM Images WHERE album = ? AND name = ?", (album, new)).fetchone():
                 continue
@@ -750,12 +730,11 @@ def _respell(respelled: list, require_digikam_closed: bool) -> int:
     return len(done)
 
 
-def _remove_vanished(vanished: list, require_digikam_closed: bool) -> list:
-    """Files no longer on disk (CoreDB::removeItems: status Trashed, no album; digiKam's own cleanup later marks
-    them obsolete). The walk took a while: a photo moved, renamed or trashed meanwhile (its row changed) or whose
+def _remove_vanished(vanished: list) -> list:
+    """Files no longer on disk: status 3, no album. The walk took a while: a photo moved, renamed or trashed meanwhile (its row changed) or whose
     file is back is left alone; only a row still as snapshotted, with nothing on disk, is marked."""
     still = []
-    with dbsync.write_transaction(dkdb.sqlite_path(), require_digikam_closed) as con:
+    with writes.write_transaction() as con:
         for iid, album, name, path in vanished:
             row = con.execute("SELECT album, name FROM Images WHERE id = ? AND status = 1", (iid,)).fetchone()
             if not row or row[0] != album or row[1] != name or os.path.exists(path):
@@ -766,32 +745,29 @@ def _remove_vanished(vanished: list, require_digikam_closed: bool) -> list:
     return still
 
 
-def scan(require_digikam_closed: bool = True) -> dict:
+def scan() -> dict:
     """One pass over every album root: snapshot the database, walk the disk, then add, reread and remove.
     Returns the summary (also kept in progress)."""
     if not _lock.acquire(blocking=False):
-        raise SyncError("A scan is already running")
+        raise LibraryError("A scan is already running")
     progress.start(added=0, modified=0, removed=0, respelled=0, folders=0, skipped=[])
     try:
-        if require_digikam_closed and dbsync.digikam_running():
-            progress["skipped"].append("digiKam is running; it scans the collection itself")
-            return progress
         roots, version, albums, known = _snapshot()
         new_files, modified, vanished, incomplete, respelled = _discover(roots, known)
         if respelled:
-            progress["respelled"] = _respell(respelled, require_digikam_closed)
-        made = _add_folders(new_files, albums, require_digikam_closed)
-        with dkdb.reader() as con:
+            progress["respelled"] = _respell(respelled)
+        made = _add_folders(new_files, albums)
+        with libdb.reader() as con:
             progress["folders"] = con.execute("SELECT count(*) FROM Albums").fetchone()[0] - (len(albums) - len(made))
-        added_ids = _add_files(new_files, albums, require_digikam_closed)
+        added_ids = _add_files(new_files, albums)
         progress["added"] = len(added_ids)
         if modified:
-            _reread_modified(modified, version, require_digikam_closed)
+            _reread_modified(modified, version)
             progress["modified"] = len(modified)
         if vanished:
-            progress["removed"] = len(_remove_vanished(vanished, require_digikam_closed))
+            progress["removed"] = len(_remove_vanished(vanished))
         if incomplete:  # registered by the viewer, and the completion then failed (a file that could not be read)
-            progress["added"] += complete(incomplete, require_digikam_closed)["completed"]
+            progress["added"] += complete(incomplete)["completed"]
         if added_ids or modified or vanished or made or respelled:
             log.info("scanner: %d added, %d modified, %d removed, %d respelled, %d folders", len(added_ids), len(modified), progress["removed"], progress["respelled"], progress["folders"])
     except Exception as e:
@@ -815,8 +791,7 @@ _job = {"job": None, "last": 0.0}   # the copy's job while the app runs, and whe
 
 
 def start(after_change):
-    """The scanner as one of the copy's jobs (iosuite_shared.jobs): a pass every interval() minutes while the setting
-    is on, or when asked. A heavy job: it waits for the copy's other heavy work (a backup) and that waits for it.
+    """The scanner as one of the copy's jobs (iosuite_shared.jobs): a pass every interval() minutes, or when asked. A heavy job: it waits for the copy's other heavy work (a backup) and that waits for it.
     SCANNER_LOOP=0 (the test suite) leaves it out: passes then run only when scan() is called. Returns the job."""
     from iosuite_shared import chores
     if not config.SCANNER_LOOP:
@@ -827,12 +802,12 @@ def start(after_change):
         """The job's look, every minute: is a pass due, or asked for?"""
         asked = _wake.is_set()
         _wake.clear()
-        if not asked and (not enabled() or time.time() - _job["last"] < interval() * 60):
+        if not asked and time.time() - _job["last"] < interval() * 60:
             return ""
         _job["last"] = time.time()
         try:
             s = scan()
-        except SyncError as e:  # a pass that could not start (one is running already) is tried again next time
+        except LibraryError as e:  # a pass that could not start (one is running already) is tried again next time
             log.warning("scanner: pass skipped: %s", e)
             return ""
         if s.get("added") or s.get("modified") or s.get("removed") or s.get("respelled"):

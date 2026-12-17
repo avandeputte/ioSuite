@@ -2,6 +2,7 @@
 import time
 
 from iopix.faces.facequality import folder_date
+from helpers import undo_edits
 
 
 def test_folder_date_parsing():
@@ -36,7 +37,7 @@ def test_date_outside_its_folder_is_listed_accepted_and_cleared(client, lib):
         assert q2["count"] == q["count"] - 1 and q2["accepted"] == q["accepted"] + 1
         client.post("/api/quality/accept", json={"photos": [pid], "check": "wrongfolder", "on": False})
     finally:
-        client.post("/api/edit/revert", json={"ids": [pid]})
+        undo_edits(client, [pid])
     for _ in range(60):
         if pid not in {x["photo"] for x in client.get("/api/quality/items?check=wrongfolder&limit=500").json()["items"]}:
             break

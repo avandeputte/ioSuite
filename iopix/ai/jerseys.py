@@ -6,7 +6,7 @@ numbers. A number read on a person whose face is named teaches which player wear
 season's or a game's photos) and in that year. A number read on a person without a named face, from behind
 or too small for a face, then suggests the player: "probably Sam (number 10, as in 14 photos of this folder)".
 
-The suggestion adds the person's tag to the photo when the user clicks it (no face region: digiKam's own
+The suggestion adds the person's tag to the photo when the user clicks it (no face region: the
 "person in this photo without a face" tag), and is written nowhere before that. Numbers are kept in the
 viewer database (pix_ai_jerseys, keyed by the person box) and searchable as "jersey:10".
 
@@ -22,7 +22,7 @@ from iopix import jobs, thumbs
 from iopix.ai import analysis, detector  # analysis as a module, not its names: it is still loading when the index imports this (a cycle)
 from iopix.ai.scanjob import ScanJob
 from iopix.data import index, appdb
-from iopix.digikam.dkdb import chunked, in_chunks
+from iopix.library.db import chunked, in_chunks
 
 log = logging.getLogger(__name__)
 MIN_BOX = 0.02        # of the frame: smaller people carry no readable number

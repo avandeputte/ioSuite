@@ -25,7 +25,7 @@ from iosuite_shared.errors import Invalid
 log = logging.getLogger("iopix.photos.history")
 SNAP_DIR = config.DATA_DIR / "history"
 user = contextvars.ContextVar("history_user", default=None)  # set per request by the server
-FIELD_LABEL = {"rating": "Rating", "pick": "Pick label", "color": "Colour label", "title": "Title", "caption": "Caption", "taken": "Date",
+FIELD_LABEL = {"rating": "Rating", "title": "Title", "caption": "Caption", "taken": "Date",
                "gps": "Location", "template": "Metadata template", "add_tags": "Tags added", "remove_tags": "Tags removed",
                "date_precision": "Date known"}
 PRECISION_TEXT = {"exact": "exactly", "month": "month and year", "year": "year only", "unknown": "unknown"}
@@ -188,8 +188,8 @@ def _paths(ids: list) -> dict:
     if not ids:
         return {}
     try:
-        from iopix.digikam import dbsync  # lazy: digikam.dbsync -> photos.history would be an import cycle
-        return dict(dbsync.photo_paths(list(set(ids))))
+        from iopix.library import writes  # lazy: library.writes -> photos.history would be an import cycle
+        return dict(writes.photo_paths(list(set(ids))))
     except Exception:
         return {}
 
@@ -232,7 +232,7 @@ def restore(entry_id: int, kind: str) -> dict:
     if kind == "undo" and e["action"] == "moved" and (e["undo"] or {}).get("move"):
         from iopix.photos import organize  # lazy: photos.organize -> photos.history would be an import cycle
         back = e["undo"]["move"]
-        r = organize.move_photos([pid], int(back["album"]), True, back.get("name"))
+        r = organize.move_photos([pid], int(back["album"]), back.get("name"))
         if r["failed"]:
             raise Invalid(r["failed"][0]["error"])
         return {"undone": 1}
@@ -270,14 +270,14 @@ def restore(entry_id: int, kind: str) -> dict:
         mine = snapshot(pid, side)
         edits.ensure_backup(side, photo["path"])
         shutil.copy2(e["sidecar"], side)
-        _pending_from_sidecar(photo)
+        _library_from_sidecar(photo)
         record([{"photo_id": pid, "action": "restore", "summary": f"Sidecar put back as it was before change #{entry_id}", "sidecar": mine, "path": photo["path"]}])
         return {"restored": "sidecar"}
     if kind == "original":
         b = Path(e["file_copy"]) if e.get("file_copy") and os.path.isfile(e["file_copy"]) else edits.file_backup_path(photo["path"])
         if not b.exists():
             raise FileNotFoundError("The original of this file is no longer in file-backups")
-        with appdb.reader() as vcon:  # a rotate, crop or repair from this entry on changed the size, orientation and face regions in digiKam too:
+        with appdb.reader() as vcon:  # a rotate, crop or repair from this entry on changed the size, orientation and face regions in the library too:
             edits_since = [r[0] for r in vcon.execute("SELECT id FROM pix_photo_history WHERE photo_id = ? AND action IN ('lossless', 'filerepair') AND id >= ?",
                                                       (pid, entry_id))]
             undone = {(_json(r[0]) or {}).get("undid") for r in vcon.execute("SELECT details FROM pix_photo_history WHERE photo_id = ? AND action = 'restore' AND id > ?",
@@ -286,18 +286,15 @@ def restore(entry_id: int, kind: str) -> dict:
         if later:  # putting the old pixels back under those rows would leave them wrong: those edits are undone first, each restoring its rows
             raise Invalid(f"Undo the {later} rotate/crop/repair {'edit' if later == 1 else 'edits'} of this photo from here on first (each puts its size and face regions back), then restore the original")
         from iopix.photos import lossless  # lazy: photos.lossless -> photos.history would be an import cycle
-        from iopix.digikam import dbsync, dkdb  # lazy: digikam.dbsync -> photos.history would be an import cycle
-        db_path = dkdb.sqlite_path()
-        dbsync.preflight(db_path, True, "the photo")  # the row changes too: refused while digiKam runs, before the file is touched
+        from iopix.library import writes  # lazy: library.writes -> photos.history would be an import cycle
         keep = lossless.copy_before(photo["path"])  # what the file is now (rotations and crops since), kept with this entry
         shutil.copy2(b, photo["path"])
-        # the row says "look at this file again": digiKam (and the scanner) read its size, dimensions and orientation back
-        with dbsync.write_transaction(db_path, True) as con:
-            con.execute("UPDATE Images SET fileSize = ?, modificationDate = NULL WHERE id = ?", (os.stat(photo["path"]).st_size, pid))
+        # the row says "look at this file again": the scanner reads its dimensions and orientation back
+        writes.file_rewritten(pid, photo["path"])
         lossless.forget_checksum(pid)
-        record([{"photo_id": pid, "action": "restore", "summary": "Image file put back as it was before the viewer first wrote into it", "path": photo["path"],
+        record([{"photo_id": pid, "action": "restore", "summary": "Image file put back as it was before ioPix first wrote into it", "path": photo["path"],
                  "file_copy": keep, "details": {"kept": keep}}])
-        index.build()  # digiKam rescans the file on its own (its time and size changed) and reads it back
+        index.build()
         return {"restored": "original"}
     raise Invalid("Unknown kind of restore")
 
@@ -319,12 +316,22 @@ def _photo(pid: int):
     return {"id": r[0], "path": r[1]} if r else None
 
 
-def _pending_from_sidecar(photo: dict):
-    """After a sidecar was put back: what it says about rating, title, caption and keyword tags becomes the photo's
-    pending edit (merged into any edit already pending; a field the sidecar does not hold is left alone). People are
-    not taken from it: faces live in digiKam's database, and the sidecar's regions and tag list are written again
-    from there, so an old sidecar can never take a person or a face box off the photo."""
+def _existing_tags(paths) -> list:
+    """Those of these tag paths the library has (an old sidecar or deletion record may name a tag deleted since)."""
+    from iopix.library import db as libdb  # lazy: library.db -> ... -> photos.history would be an import cycle
+    with libdb.reader() as con:
+        tree = libdb.tag_tree(con)
+        have = {libdb.tag_path(tree, t) for t in tree}
+    return sorted(t for t in paths if t in have)
+
+
+def _library_from_sidecar(photo: dict):
+    """After a sidecar was put back: what it says about rating, title, caption and keyword tags goes into the
+    library (a field the sidecar does not hold is left alone). People are not taken from it: faces live in the
+    library, and the sidecar's regions and tag list are written again from there, so an old sidecar can never
+    take a person or a face box off the photo."""
     from iopix.faces import facemgr  # lazy: faces.facemgr -> photos.history would be an import cycle
+    from iopix.library import writes  # lazy: library.writes -> photos.history would be an import cycle
     side = edits.sidecar_path(photo["path"])
     vals = consistency.exif_read([side]).get(side) or {}
     con = index.open_index()
@@ -333,8 +340,8 @@ def _pending_from_sidecar(photo: dict):
     finally:
         con.close()
     with edits.lock:
-        db_tags = set(edits.digikam_tag_paths([photo["id"]]).get(photo["id"], []))
-        ch = dict(edits.pending().get(photo["id"], {}))
+        db_tags = set(index.tag_paths([photo["id"]]).get(photo["id"], []))
+        ch = {}
         if vals.get("_present"):
             if vals.get("rating") is not None:
                 ch["rating"] = int(vals.get("rating") or 0)
@@ -343,20 +350,17 @@ def _pending_from_sidecar(photo: dict):
                     ch[f] = consistency.norm(f, vals.get(f)) or ""
             want = {t for t in consistency.norm("tags", vals.get("tags")) if t not in people and not t.startswith("People/")}
             have = {t for t in db_tags if t not in people and not t.startswith("People/")}
-            ch["add_tags"], ch["remove_tags"] = sorted(want - have), sorted(have - want)
-            if not ch["add_tags"]:
-                ch.pop("add_tags")
-            if not ch["remove_tags"]:
-                ch.pop("remove_tags")
+            ch["add_tags"], ch["remove_tags"] = _existing_tags(want - have), sorted(have - want)
         if ch:
-            edits.save_pending([(photo["id"], ch)])
-    facemgr.write_regions_many([photo["id"]])  # people and face boxes back in, from the database
+            writes.apply_edits({photo["id"]: ch})
+    facemgr.write_regions_many([photo["id"]])  # people and face boxes back in, from the library
 
 
 def _restore_deleted(e: dict) -> dict:
     """Put a deleted photo's files back where they were and add it to the library again, with its
-    rating, title, caption and tags (they are in the restored sidecar, and queued as edits)."""
-    from iopix.photos import deletion, edits, folders  # lazy: photos.deletion -> photos.history would be an import cycle
+    rating, title, caption and tags (they are in the restored sidecar, and in the record of the deletion)."""
+    from iopix.photos import folders  # lazy: photos.folders -> photos.history would be an import cycle
+    from iopix.library import writes  # lazy: library.writes -> photos.history would be an import cycle
     d = e["details"] or {}
     backup = Path(d.get("backup") or "")
     files = d.get("files") or []
@@ -379,9 +383,6 @@ def _restore_deleted(e: dict) -> dict:
     con = appdb.connect()
     try:  # the photo's history continues under its new id
         con.execute("UPDATE pix_photo_history SET photo_id = ? WHERE photo_id = ?", (new_id, e["photo"]))
-        # and its identity, so the next index build does not take the restored file (same fingerprint) for a
-        # renumbered photo and move (or drop) its rows a second time
-        con.execute("UPDATE pix_photo_identity SET dk_id = ? WHERE dk_id = ?", (new_id, e["photo"]))
         con.commit()
     finally:
         con.close()
@@ -389,10 +390,10 @@ def _restore_deleted(e: dict) -> dict:
     from iopix.photos import scanner  # lazy: photos.scanner -> photos.history would be an import cycle
     scanner.complete([new_id])  # its full rows, as for an upload: dates, position, tags and faces from the file and sidecar
     ch = {k: d.get(k) for k in ("rating", "title", "caption") if d.get(k) not in (None, "")}
+    if "rating" in ch:
+        ch["rating"] = max(int(ch["rating"] or 0), 0)
     if d.get("tags"):
-        ch["add_tags"] = d["tags"]
+        ch["add_tags"] = _existing_tags(d["tags"])
     if ch:
-        state_ch = {"rating": max(int(ch.get("rating") or 0), 0), **{k: v for k, v in ch.items() if k != "rating"}}
-        edits.save_pending([(new_id, state_ch)])
-    _ = deletion, edits
+        writes.apply_edits({new_id: ch})
     return {"restored": "deleted", "id": new_id}

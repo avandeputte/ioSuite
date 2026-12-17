@@ -1,16 +1,16 @@
 """The metadata editor: every field listed, XMP edits in the sidecar, EXIF edits only with file writing on, the
-database read again afterwards; and versions: an adjusted copy beside an untouched original, linked as digiKam links them."""
+database read again afterwards; and versions: an adjusted copy beside an untouched original, linked to it as a version."""
 import os
-import sqlite3
 from pathlib import Path
 
 from PIL import Image
 
 from iopix.data import index
+from helpers import library
 
 
 def _jpeg(lib):
-    con = sqlite3.connect(lib["db"])
+    con = library(lib)
     try:
         for iid, rel, name in con.execute("SELECT i.id, a.relativePath, i.name FROM Images i JOIN Albums a ON a.id = i.album WHERE i.status = 1 AND i.category = 1 "
                                           "AND (i.name LIKE '%.jpg' OR i.name LIKE '%.JPG') ORDER BY i.id DESC"):
@@ -32,7 +32,7 @@ def test_metadata_lists_fields_and_writes_xmp_to_the_sidecar(client, lib):
     assert r.status_code == 200, r.text
     side = Path(str(path) + ".xmp").read_text(errors="replace")
     assert "A title from the editor" in side and "Editor headline" in side
-    con = sqlite3.connect(lib["db"])
+    con = library(lib)
     comments = dict(con.execute("SELECT type, comment FROM ImageComments WHERE imageid = ?", (pid,)).fetchall())
     con.close()
     assert comments.get(3) == "A title from the editor" and comments.get(2) == "Editor headline", "the database reads the metadata again"
@@ -58,27 +58,22 @@ def test_adjust_saves_a_linked_version_and_leaves_the_original(client, lib):
         assert v["name"].endswith("_v1.jpg") and new.exists()
         with Image.open(new) as im:
             assert im.format == "JPEG" and im.size == (v["w"], v["h"])
-        con = sqlite3.connect(lib["db"])
+        con = library(lib)
         assert con.execute("SELECT subject, object, type FROM ImageRelations WHERE subject = ?", (v["id"],)).fetchone() == (v["id"], pid, 1)
         tags = lambda i: {n for (n,) in con.execute("SELECT t.name FROM ImageTags it JOIN Tags t ON t.id = it.tagid WHERE it.imageid = ?", (i,))}
-        assert "Current Version" in tags(v["id"]) and "Original Version" in tags(pid)
-        kw = lambda i: {n for n in tags(i) if "Version" not in n}
-        assert kw(v["id"]) >= {n for n in kw(pid)} - {"Unknown", "Unconfirmed"}
+        assert tags(v["id"]) >= tags(pid) - {"Unknown", "Unconfirmed"}, "the version carries the original's tags, and no tag marks it as a version"
         assert con.execute("SELECT width, height, orientation FROM ImageInformation WHERE imageid = ?", (v["id"],)).fetchone() == (v["w"], v["h"], 1)
         con.close()
         d = client.get(f"/api/photo/{pid}").json()
         assert {x["id"] for x in d["versions"]} == {pid, v["id"]}
         assert client.post("/api/photos/adjust", json={"id": pid}).status_code == 400, "nothing to adjust"
     finally:
-        con = sqlite3.connect(lib["db"])
+        con = library(lib)
         con.execute("DELETE FROM ImageRelations WHERE subject = ?", (v["id"],))
         for t in ("ImageInformation", "ImageMetadata", "ImagePositions", "ImageComments", "ImageCopyright", "ImageTags", "ImageTagProperties", "ImageProperties"):
             con.execute(f"DELETE FROM {t} WHERE imageid = ?", (v["id"],))
         con.execute("DELETE FROM Images WHERE id = ?", (v["id"],))
-        con.execute("DELETE FROM ImageTags WHERE imageid = ? AND tagid IN (SELECT id FROM Tags WHERE name LIKE '% Version')", (pid,))
         con.commit(); con.close()
-        from helpers import forget_identity
-        forget_identity([v["id"]])
         new.unlink(missing_ok=True); Path(str(new) + ".xmp").unlink(missing_ok=True)
         index.build()
     assert os.path.exists(path)

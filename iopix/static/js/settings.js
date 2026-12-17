@@ -4,11 +4,10 @@ import { PREF, UNITS, act, api, dfDayLocal, errorBox, fill, fmtBytes, fmtWhen, h
 import { S, THEMES, applyBadgePref, applyTheme, avatarOf, faceUrl, hashFor, infoPrefsEditor, photosWith, pollSoon, themeChoice, toast, toastError } from './state.js';
 import { confirmDialog } from './actions.js';
 import { appSettings } from '../../api/auth/frame.js';
-import { dbDialog, tagPicker, templatesSection } from './editing.js';
+import { tagPicker, templatesSection } from './editing.js';
 import { pageTitle } from './pages.js';
 import { renderUserMenu, setupDialog, suiteSection } from './users.js';
 import { personPicker } from './faces.js';
-import { placeTagsDialog } from './admin.js';
 
 
 /** Settings › AI: one table, a row per feature, with the model it runs on (download,
@@ -19,7 +18,7 @@ function aiSection(view) {
   let timer = 0;
   const checkBtn = h('button', { class: 'pillbtn', onclick: async () => { checkBtn.disabled = true; checkBtn.textContent = 'Checking…'; await act(() => post('api/models/check', {})); draw(); } }, icon('spark'), 'Check models for updates');
   const wrap = h('div', { class: 'sbox' }, h('h2', null, 'AI analysis and models'),
-    h('div', { class: 'muted', style: 'max-width:860px' }, `Everything runs here; nothing is written to digiKam. New photos are picked up automatically. The default model is the small, fast one; models never update on their own.`),
+    h('div', { class: 'muted', style: 'max-width:860px' }, `Everything runs on this server. New photos are picked up automatically. The default model is the small, fast one; models never update on their own.`),
     h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin:14px 0' },
       h('button', { class: 'pillbtn on', onclick: async () => { await act(() => post('api/analysis/run', { job: 'all' }), { toast: 'Checking for new and changed photos…' }); draw(); } }, icon('spark'), 'Check new and changed photos'), checkBtn),
     body);
@@ -134,9 +133,9 @@ function aiSection(view) {
         w ? h('span', { class: 'warn' }, ` The next job waits for memory to come free (since ${fmtWhen(w.since)}).`) : null,
         s ? ` Last stopped: ${labelOf(s.job)}, ${fmtWhen(s.at)}: ${s.reason}.` : '');
     };
-    // face detection writes to digiKam's database, so it never starts by itself: a Run link for the photos not looked at yet
+    // face detection adds faces to the library, so it does not start by itself: a Run link for the photos not looked at yet
     const runNow = (j) => j && j.key === 'facedetect' && j.enabled && !j.running && j.done < j.total ? h('button', { type: 'button', class: 'lnk mrerun', style: 'margin-right:12px', title: 'Look for faces in every photo not looked at yet', onclick: async () => {
-      if (!await confirmDialog(`Look for faces in the ${nf.format(j.total - j.done)} photos not checked yet? New faces are added to digiKam’s database as unnamed faces; faces already marked are kept as they are.`)) return;
+      if (!await confirmDialog(`Look for faces in the ${nf.format(j.total - j.done)} photos not checked yet? New faces are added as unnamed faces; faces already marked are kept as they are.`)) return;
       try { const r = await post('api/analysis/run', { job: 'facedetect' }); toast(`Looking for faces in ${nf.format(r.queued)} photos.`); } catch (e) { toastError(e); }
       draw();
     } }, 'Run') : null;
@@ -183,19 +182,18 @@ function aiSection(view) {
   return wrap;
 }
 export async function showSettings() { return settingsPage('settings'); }
-/** Settings › Library › File scanner: on or off, how often, Scan now, and what the last pass found. */
+/** Settings › Library › File scanner: how often, Scan now, and what the last pass found. */
 function scannerRow(c) {
-  const { m, row, btn, again, switchField } = c;
+  const { m, row, btn, again } = c;
   const sc = m.scanner || {};
   const last = sc.last;
   const said = last ? `Last pass ${fmtWhen(last.finished)}: ${[last.added && plural(last.added, 'new file'), last.modified && plural(last.modified, 'changed file'), last.removed && plural(last.removed, 'file') + ' gone', last.folders && plural(last.folders, 'new folder')].filter(Boolean).join(', ') || 'nothing new'}.${last.skipped?.length ? ' ' + last.skipped.join(' ') : ''}${last.error ? ' Error: ' + last.error : ''}` : 'No pass yet.';
-  const on = switchField('file_scanner', !!sc.enabled, { on: 'File scanner on: a first pass starts now.', off: 'File scanner off.', cls: 'chk' });
   const every = h('select', { class: 'sharepick', onchange: async (e) => { await act(() => post('api/settings', { scan_interval: +e.target.value }), { toast: 'Saved' }); } },
     [[5, 'every 5 minutes'], [15, 'every 15 minutes'], [60, 'every hour'], [360, 'every 6 hours'], [1440, 'once a day']].map(([v, l]) => h('option', { value: v, selected: v === sc.interval }, l)));
   return row('File scanner',
-    h('span', null, `Finds photos added, changed or removed outside ${S.APP_NAME}. ${S.NO_DK ? 'Without digiKam, this is how copied photos get in.' : 'Not needed if everything comes in through Upload or Import.'} `, h('span', { class: 'muted' }, sc.running ? 'Scanning now…' : said)),
-    h('span', { class: 'toolbar' }, on, every,
-      btn('Scan now', async () => { try { await post('api/scan', {}); toast('Scanning the album folders…'); setTimeout(again, 4000); } catch (e) { toastError(e); } })));
+    h('span', null, `Finds photos added, changed or removed outside ${S.APP_NAME}, such as files copied into the library’s folders. `, h('span', { class: 'muted' }, sc.running ? 'Scanning now…' : said)),
+    h('span', { class: 'toolbar' }, every,
+      btn('Scan now', async () => { try { await post('api/scan', {}); toast('Scanning the library’s folders…'); setTimeout(again, 4000); } catch (e) { toastError(e); } })));
 }
 const OPEN_COMPARE = new Set();  // model groups whose "Compare the models" fold is open on the AI tab
 // Settings is split into tabs, in the order every io app uses: each stab() marks where one begins; what comes before
@@ -355,35 +353,13 @@ function memoriesSection(c) {
   ];
 }
 
-/** Settings › Library: the two databases, album roots, sync with digiKam and the file scanner. */
+/** Settings › Library: where the library's folders are, ioPix's database, the file scanner and the backup. */
 function libraryTab(c) {
-  const { m, row, btn, again, switchField } = c;
+  const { m, row, btn } = c;
   return [
     stab('library'),
     h('h2', null, 'Library'),
     h('div', { class: 'muted intro' }, m.paths ? `${m.paths.library} (${nf.format(m.photos)} photos and videos). ${S.APP_NAME}'s own files are in ${m.paths.data}.` : `${nf.format(m.photos)} photos in the library.`),
-    (() => {
-      const d = m.database || {};
-      const inp = (k, ph, type = 'text', w = 160) => h('input', { class: 'einput', type, placeholder: ph, value: type === 'password' ? '' : (d[k] ?? ''), autocomplete: 'off', style: `margin:0;width:${w}px`, onkeydown: (e) => e.stopPropagation() });
-      const type = h('select', null, h('option', { value: 'sqlite', selected: d.type === 'sqlite' }, 'SQLite (digikam4.db file)'), h('option', { value: 'mysql', selected: d.type === 'mysql' }, 'MySQL / MariaDB'), h('option', { value: 'none', selected: d.type === 'none' }, 'None: I don’t use digiKam'));
-      const f = { sqlite_dir: inp('sqlite_dir', 'folder with digikam4.db', 'text', 320), host: inp('host', 'host'), port: inp('port', 'port', 'text', 70), database: inp('database', 'database'), user: inp('user', 'user'),
-        password: inp('password', d.password_set ? 'password (stored; leave empty to keep)' : 'password', 'password', 220) };
-      const backup = h('select', null, [['auto', 'full backup only before deleting photos or a tag, or a merge'], ['skip', 'never (the server is backed up elsewhere)']].map(([v, l]) => h('option', { value: v, selected: (d.backup === 'skip' ? 'skip' : 'auto') === v }, l)));
-      const sq = h('div', { class: 'toolbar tight mt6' }, f.sqlite_dir), my = h('div', { class: 'toolbar tight mt6' }, f.host, f.port, f.database, f.user, f.password);
-      const show = () => { sq.hidden = type.value !== 'sqlite'; my.hidden = type.value !== 'mysql'; backup.hidden = test.hidden = type.value === 'none'; }; type.onchange = show;
-      const payload = () => ({ type: type.value, sqlite_dir: f.sqlite_dir.value, host: f.host.value, port: f.port.value, database: f.database.value, user: f.user.value, password: f.password.value, backup: backup.value });
-      const result = h('div', { class: 'muted', style: 'font-size:12.5px;margin-top:6px' });
-      const test = btn('Test connection', async () => { fill(result, 'Testing…'); try { const r = await post('api/db/test', payload()); fill(result, `OK: ${nf.format(r.images)} photos, ${nf.format(r.tags)} tags, DBVersion ${r.dbVersion}, album root ${r.roots.join(', ')}`); } catch (e) { fill(result, e.message); } });
-      show();
-      return row('digiKam database', d.type === 'none'
-        ? `None: ${S.APP_NAME} keeps the library itself and the file scanner finds the photos. To start using digiKam later, let it read the folder first, then choose its database here.`
-        : `Currently ${d.type === 'mysql' ? `MySQL ${d.user}@${d.host}:${d.port}/${d.database}` : `SQLite in ${d.sqlite_dir}`}. Changing it rebuilds the index; ${S.APP_NAME}'s own data stays.`,
-        h('div', null, h('div', { class: 'toolbar tight' }, type, backup), sq, my,
-          h('div', { style: 'display:flex;gap:6px;margin-top:8px' },
-            test,
-            btn('Save and switch', async () => { if (!await confirmDialog(type.value === 'none' ? `Stop using digiKam’s database? ${S.APP_NAME} keeps working from its own copy of the library.` : `Switch ${S.APP_NAME} to this digiKam database now?`)) return; try { await post('api/settings', { database: payload() }); toast('Database settings saved; the index is rebuilding.'); } catch (e) { toastError(e); return; } setTimeout(again, 2500); }, true)),
-          result));
-    })(),
     (() => {
       const body = h('div', { class: 'muted small' }, 'Loading…');
       const draw = async () => {
@@ -391,54 +367,32 @@ function libraryTab(c) {
         const inputs = new Map();
         fill(body, h('div', { class: 'stack' }, d.roots.map((r) => {
           const inp = h('input', { class: 'einput', placeholder: r.localPath, value: r.overridden ? r.localPath : '', style: 'width:340px', onkeydown: (e) => e.stopPropagation() });
-          inputs.set(r.digikamPath, inp);
-          return h('div', null, h('div', null, h('b', null, r.label || 'Album root'), ' ', h('span', { class: 'muted' }, `digiKam: ${r.digikamPath}`)),
+          inputs.set(r.recordedPath, inp);
+          return h('div', null, h('div', null, h('b', null, r.label || 'Library folder'), ' ', h('span', { class: 'muted' }, `recorded as ${r.recordedPath}`)),
             h('div', { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px' }, inp,
               h('span', { class: 'muted smaller' }, r.exists ? `found: ${r.localPath} (${r.sample >= 2000 ? '2,000+' : nf.format(r.sample)} files)` : `not found: ${r.localPath}`)));
         }), h('div', { style: 'display:flex;gap:6px' },
           btn('Check', draw),
-          btn('Save', async () => { const m = {}; inputs.forEach((inp, k) => { m[k] = inp.value.trim(); }); try { await post('api/settings', { album_roots: m }); toast('Album roots saved; the index is rebuilding.'); } catch (e) { toastError(e); return; } setTimeout(draw, 2500); }, true))));
+          btn('Save', async () => { const m = {}; inputs.forEach((inp, k) => { m[k] = inp.value.trim(); }); try { await post('api/settings', { album_roots: m }); toast('Library folders saved; the index is rebuilding.'); } catch (e) { toastError(e); return; } setTimeout(draw, 2500); }, true))));
       };
       draw();
-      return row('Album roots', 'Where each digiKam album root is on this machine. Empty: the default. Changing it rebuilds the index.', body);
+      return row('Library folders', 'Where each of the library’s folders is on this server. Empty: where it was recorded. Changing it rebuilds the index.', body);
     })(),
-    row(`${S.APP_NAME} database`, `Where ${S.APP_NAME} keeps its own data (albums, favorites, the edit log, AI results): a database on the suite’s database server, under its one login.`, viewerDbPanel()),
-    (() => {
-      const d = m.digikam || {};
-      if (d.none) return null;  // no digiKam at all: nothing to sync with
-      if (d.conflict) {
-        const planEl = h('div', { class: 'muted note mt6' }, 'Working out what changed…');
-        api('api/library/merge').then((p) => fill(planEl, p.total ? 'To merge: ' + p.summary.join(', ') + '.' : 'Nothing to merge.')).catch((e) => fill(planEl, e.message));
-        const wrap = row('Sync with digiKam', `On, but ${plural(d.localChanges, 'change')} made while it was off ${d.localChanges === 1 ? 'is' : 'are'} not in digiKam yet. Merge writes them into digiKam after a backup; Replace drops them and copies digiKam’s library again.`,
-          h('span', { style: 'display:flex;gap:6px;flex-wrap:wrap' },
-            btn('Merge into digiKam', async () => { if (!await confirmDialog('Write the changes made while sync was off into digiKam’s database? digiKam must be closed; its database is backed up first.')) return; try { const r = await post('api/library/merge', {}); toast(`Merged: ${Object.entries(r.applied).map(([k, v]) => `${v} ${k.replace('_', ' ')}`).join(', ') || 'nothing to do'}${r.conflicts ? `; ${r.conflicts} rows digiKam had also changed (the viewer’s values won)` : ''}.`, null, null, 12000); } catch (e) { toastError(e, 10000); } setTimeout(again, 2500); }, true),
-            btn('Replace with digiKam’s', async () => { if (!await confirmDialog(`Drop the ${plural(d.localChanges, 'change')} made while sync was off and copy the library from digiKam again? Edits in sidecars are kept.`)) return; await act(() => post('api/settings', { library_replace: true }), { toast: 'Copying the library from digiKam…' }); setTimeout(again, 2500); }),
-            btn('Turn sync off', async () => { await act(() => post('api/settings', { digikam_sync: false })); again(); })));
-        wrap.firstChild.append(planEl);
-        return wrap;
-      }
-      return row('Sync with digiKam', `On: ${S.APP_NAME} reads digiKam’s database when digiKam saves, and writes edits back while digiKam is closed. Off: ${S.APP_NAME} works on its own copy.${d.sync && !d.reachable ? ' digiKam’s database is unreachable right now; the copy is in use.' : ''}`,
-        switchField('digikam_sync', !!d.sync, { on: 'Sync with digiKam on.', off: 'Sync with digiKam off.', after: () => setTimeout(again, 1500) }));
-    })(),
+    row(`${S.APP_NAME} database`, `Where ${S.APP_NAME} keeps the library and everything else it knows (albums, favorites, the change log, AI results): a database on the suite’s database server, under its one login.`, viewerDbPanel()),
     scannerRow(c),
     h('h2', null, 'Backups'),
-    row('Download a backup', S.NO_DK ? `${S.APP_NAME}’s database and search index, as a zip.` : `digiKam’s database as it is now, and ${S.APP_NAME}’s database and search index as a zip.`,
-      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, S.NO_DK ? null : backupButton('digikam', 'digiKam database'),
-        backupButton('app', `${S.APP_NAME} data (zip)`))),
+    row('Download a backup', `${S.APP_NAME}’s database, with the library in it, and its search index, as a zip.`, backupButton()),
   ];
 }
 
-/** Settings › Editing: where metadata is written, sidecar names and the metadata templates. */
+/** Settings › Editing: where metadata is written and the metadata templates. */
 function editingTab(c) {
-  const { m, row, switchField, save } = c;
+  const { m, row, switchField } = c;
   return [
     stab('editing'),
     h('h2', null, 'Editing'),
     row('Write metadata into image files', 'Off: sidecars only. On: JPEG, PNG, TIFF and WebP files too.',
       switchField('write_files', !!m.writeFiles, { on: 'Edits go into image files too.', off: 'Edits go into sidecars only.' })),
-    row('Sidecar file names', 'For new sidecars; existing ones are read either way. Pick what your digiKam uses.',
-      h('select', { onchange: (e) => save({ sidecar_compat: e.target.value === '1' }) },
-        h('option', { value: '0', selected: !m.sidecarCompat }, 'photo.jpg.xmp (digiKam’s default)'), h('option', { value: '1', selected: !!m.sidecarCompat }, 'photo.xmp'))),
     templatesSection(m),
   ];
 }
@@ -464,14 +418,14 @@ export async function showTools() {
     h('h2', null, 'Checks'),
     toolRow('Metadata consistency', 'api/consistency?limit=1', (d) => d.progress.running ? `Checking… ${nf.format(d.progress.done)} / ${nf.format(d.progress.total)} photos. `
       : !d.summary.scanned ? 'Not checked yet. ' : `${d.summary.mismatched ? plural(d.summary.mismatched, 'photo disagrees', 'photos disagree') : 'Everything agrees'}${d.summary.scanned_at ? ` (checked ${fmtWhen(d.summary.scanned_at)})` : ''}. `,
-      'Rating, title, caption and tags in digiKam, the sidecars and the files.', 'consistency'),
+      'Rating, title, caption and tags in the library, the sidecars and the files.', 'consistency'),
     toolRow('Metadata quality', 'api/quality', (q) => (q.near.extra ? `${plural(q.near.extra, 'face is', 'faces are')} stored twice. ` : '')
       + (q.separate.count ? `${plural(q.separate.count, 'photo has', 'photos have')} the same person twice. ` : '')
       + (q.unnamed.count ? `${plural(q.unnamed.count, 'photo has', 'photos have')} faces but no names. ` : '')
       + (q.invalid.count ? `${plural(q.invalid.count, 'box is', 'boxes are')} outside the photo. ` : ''),
       'Missing locations, odd dates, duplicate faces and boxes outside the photo.', 'quality'),
     toolRow('Duplicate files', 'api/duplicates', (d) => d.groups.length ? `${plural(d.groups.length, 'set')} of identical files, ${fmtBytes(d.wasted)} that could be freed. ` : 'No identical copies. ',
-      'From digiKam’s fingerprints; remove the extras in digiKam.', 'duplicates'),
+      'Files with the same fingerprint.', 'duplicates'),
     toolRow('Damaged files', 'api/filecheck', (d) => d.progress.running ? `Checking… ${nf.format(d.progress.done)} / ${nf.format(d.progress.total)} files. `
       : !d.checked ? 'Not checked yet. ' : d.found.length ? `${plural(d.found.length, 'damaged file')} (${nf.format(d.found.filter((x) => x.fixable).length)} repairable). ` : 'Nothing damaged. ',
       'Files that stop early or cannot be decoded, with a safe repair where there is one.', 'damaged'),
@@ -482,29 +436,8 @@ export async function showTools() {
       ['clothing', 'Clothing matches', 'People recognised by what they wear at the same event.', 'suggestion'],
       ['rotation', 'Wrongly rotated', 'Photos on their side or upside down.', 'photo']].map(([view, label, what, noun]) =>
       toolRow(label, `api/${view}?limit=1`, (d) => d.ready === false ? 'Not analysed yet. ' : `${d.total ? plural(d.total, noun) : `No ${noun}s`}. `, what, view)),
-    S.EDITING ? row('Place tags', 'Places/Country/Region/Town tags from each photo’s GPS position.', h('button', { class: 'pillbtn', onclick: placeTagsDialog }, icon('place'), 'Review and run')) : null,
     h('h2', null, 'Library'),
-    row('Rescan the library', `The index is rebuilt whenever digiKam saves (last saved ${when(m.digikamSaved)}, index built ${when(m.indexBuilt)}).`, btn('Rescan now', () => maint('reindex', 'Rescanning the library…'), true)),
-    S.EDITING ? row('Edits waiting for digiKam', m.pendingEdits ? `${plural(m.pendingEdits, 'photo has', 'photos have')} edits in sidecars that digiKam’s database does not have yet${m.digikamRunning ? '; close digiKam to apply them' : ''}.` : 'None.',
-      m.pendingEdits ? btn('Apply to digiKam database…', dbDialog, !m.digikamRunning) : null) : null,
-    S.CAN_MANAGE ? (() => {  // digiKam's pick labels, which iopix does not use: counted, and cleared on request
-      const line = h('span', null, '');
-      const boxes = { 1: h('input', { type: 'checkbox', checked: true }), 2: h('input', { type: 'checkbox' }), 3: h('input', { type: 'checkbox' }) };
-      const names = { 1: 'Rejected', 2: 'Pending', 3: 'Accepted' };
-      const wrap = h('span', { class: 'toolbar' });
-      api('api/picklabels').then((d) => {
-        const cnt = d.counts, p = d.progress;
-        fill(line, p.running ? `Clearing… sidecars ${nf.format(p.done)} / ${nf.format(p.total)}. ` : `${['Rejected', 'Pending', 'Accepted'].map((n, i) => `${n}: ${nf.format(cnt[i + 1])}`).join(', ')}. `);
-        fill(wrap, [1, 2, 3].map((k) => h('label', { class: 'chk' }, boxes[k], names[k])), btn('Clear…', async () => {
-          const ks = [1, 2, 3].filter((k) => boxes[k].checked), n = ks.reduce((a, k) => a + cnt[k], 0);
-          if (!ks.length || !n) { toast('No photo carries the chosen labels.'); return; }
-          if (!await confirmDialog(`Take the ${ks.map((k) => names[k]).join(', ')} pick label off ${plural(n, 'photo')}? digiKam’s database is backed up first, sidecars that carry the label are cleaned too (each backed up), and every photo’s change is in the edit log with undo.`, { ok: 'Clear', danger: true })) return;
-          try { const r = await post('api/picklabels/clear', { levels: ks }); toast(`Pick label cleared from ${plural(r.cleared, 'photo')}.`); } catch (e) { toastError(e); }
-          again();
-        }, true));
-      }).catch(() => fill(line, ''));
-      return row('Pick labels', h('span', null, line, `digiKam’s pick labels, which ${S.APP_NAME} never sets.`), wrap);
-    })() : null,
+    row('Rescan the library', `The search index follows the library by itself (library last changed ${when(m.libraryChanged)}, index built ${when(m.indexBuilt)}); this builds it again from scratch.`, btn('Rescan now', () => maint('reindex', 'Rescanning the library…'), true)),
     row('Tag cover photos', 'Picked by the content model; pick again after big tagging changes.', btn('Pick again', () => maint('covers', 'Choosing tag covers in the background.'))),
   );
   main.replaceChildren(page);
@@ -513,9 +446,9 @@ export async function showTools() {
 
 /** A backup is made by a POST (it writes a large dump, so no link on another site may start one): a form, whose
  * answer the browser saves as a download. */
-function backupButton(which, label) {
-  return h('form', { method: 'post', action: `api/backup/${which}`, style: 'display:contents' },
-    h('button', { class: 'pillbtn', type: 'submit' }, icon('download'), h('span', null, label)));
+function backupButton() {
+  return h('form', { method: 'post', action: 'api/backup', style: 'display:contents' },
+    h('button', { class: 'pillbtn', type: 'submit' }, icon('download'), h('span', null, `${S.APP_NAME} data (zip)`)));
 }
 
 /** Settings › This app (its admins): every setting ioPix declares, in the suite's one home for them. The same block

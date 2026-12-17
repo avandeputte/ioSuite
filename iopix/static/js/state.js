@@ -17,8 +17,8 @@ import { pollStatus } from './main.js';
  *  assigned from outside). Each group of fields has one writer; the rest only read:
  *  - the session (users.js loadUser, after a sign-in or sign-out): USER, IS_ADMIN, USERS_EXIST, REQUIRE_LOGIN, VIA_PROXY;
  *  - the server's status (main.js pollStatus, from /api/status and /api/meta): META, tagById, albumById, SEM, APP_STAMP,
- *    APP_VERSION, APP_COMMIT, APP_NAME, LOSSLESS, EDITING, WRITE_FILES, CAN_MANAGE, FACE_DETECT, SYNC_OFF, NO_DK, AUTO_DB,
- *    DIGIKAM_CHECK, PENDING, BOOTED, RELOAD_PENDING, STALE_VIEW, liveRedraw, quietUntil, pollTimer;
+ *    APP_VERSION, APP_COMMIT, APP_NAME, LOSSLESS, EDITING, WRITE_FILES, FACE_DETECT, BOOTED, RELOAD_PENDING,
+ *    STALE_VIEW, liveRedraw, quietUntil, pollTimer;
  *  - the route and what is drawn (state.js onRoute and go): route, viewKey, drawnKey, lastHash, keepView, facetToken, placeRows;
  *  - editing helpers loaded on first use (editing.js): TEMPLATES, RECENT_TAGS, CONCEPTS (loadConcepts below), dragTag, manageTags;
  *  - the maps (map.js): MAPS, mapsLoaded, leafletP, clusterP; the search box (search.js): sgItems, sgSel, scrollRaf.
@@ -45,19 +45,14 @@ export const S = {
   USERS_EXIST: false,
   REQUIRE_LOGIN: false,
   BOOTED: false,
-  DIGIKAM_CHECK: 'pgrep',
   APP_VERSION: '',
   APP_COMMIT: '',
   APP_NAME: 'ioPix',
   LOSSLESS: null,
   EDITING: false,
   WRITE_FILES: false,
-  CAN_MANAGE: false,
   FACE_DETECT: false,
-  SYNC_OFF: false,
-  NO_DK: false,  // no digiKam database at all: the library lives only in iopix's own database
   manageTags: false,
-  PENDING: 0,
   pollTimer: 0,
   keepView: false,
   sgItems: [],
@@ -76,7 +71,7 @@ export const S = {
   quietUntil: 0,  // until then (a minute after a move to the trash) the library's catching up redraws no page: the page already shows it
 };
 
-/** A person's badge picture; the version key busts the cache when digiKam's tag icon changes. */
+/** A person's badge picture; the version key busts the cache when the tag's icon changes. */
 export const faceUrl = (tagId) => `face/${tagId}?v=${S.tagById.get(tagId)?.icon || 0}`;
 // an account's avatar: the linked person's face badge from People, else the first letter
 export const avatarOf = (u, big) => u.person ? h('img', { class: 'avatar' + (big ? ' big' : ''), src: faceUrl(u.person), alt: '' }) : h('span', { class: 'avatar' + (big ? ' big' : '') }, u.name[0].toUpperCase());
@@ -103,7 +98,7 @@ export const VIEW_FNS = { photos: showPhotos, explore: showExplore, people: show
   detected: showDetected, events: showEvents, history: showHistory, settings: showSettings, tools: showTools, consistency: showConsistency, quality: showQuality, trash: showTrash, import: showImport, faces: showFaces, datesuggest: showDateSuggest, placesuggest: showPlaceSuggest, jerseys: showJerseys, clothing: showClothing, rotation: showRotation, damaged: showDamaged };
 const VIEWS = Object.keys(VIEW_FNS);
 const PARAM_VIEWS = ['places', 'faces', 'history', 'import'];  // views whose own query parameters (not photo filters) pick what they show
-// favorites and app albums (stored by the app, not in digiKam)
+// favorites and app albums
 export const ST = { rev: -1, fav: new Set(), albums: [], searches: [] };
 
 

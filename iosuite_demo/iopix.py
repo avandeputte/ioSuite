@@ -6,8 +6,7 @@ download fails (no internet), or DEMO_PHOTOS_URL is set empty: drawn pictures (a
 faces) in folders of days out, made here. Either way the file scanner adds them to the library like any photo put in
 the folder, and each account is linked to its person (the family's faces in every app).
 
-Only when ioPix keeps its own library (no digiKam database, as in a Docker stack): a real digiKam library is never
-added to. The photos go in "Calloway family (demo)" in the photos folder; delete that folder to remove them."""
+The photos go in "Calloway family (demo)" in the photos folder; delete that folder to remove them."""
 import datetime as dt
 import logging
 import os
@@ -105,10 +104,9 @@ def _sidecar(tags: list, regions: list, rating: int, caption: str, w: int, h: in
         '<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>\n<x:xmpmeta xmlns:x="adobe:ns:meta/">\n'
         '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
         '<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" '
-        'xmlns:digiKam="http://www.digikam.org/ns/1.0/" xmlns:lr="http://ns.adobe.com/lightroom/1.0/" xmlns:mwg-rs="http://www.metadataworkinggroup.com/schemas/regions/" '
+        'xmlns:lr="http://ns.adobe.com/lightroom/1.0/" xmlns:mwg-rs="http://www.metadataworkinggroup.com/schemas/regions/" '
         'xmlns:stArea="http://ns.adobe.com/xmp/sType/Area#" xmlns:stDim="http://ns.adobe.com/xap/1.0/sType/Dimensions#"'
         + (f' xmp:Rating="{rating}"' if rating > 0 else "") + '>\n'
-        f'<digiKam:TagsList><rdf:Seq>{li(tags)}</rdf:Seq></digiKam:TagsList>\n'
         f'<lr:hierarchicalSubject><rdf:Bag>{li(t.replace("/", "|") for t in tags)}</rdf:Bag></lr:hierarchicalSubject>\n'
         f'<dc:subject><rdf:Bag>{li(t.rsplit("/", 1)[-1] for t in tags)}</rdf:Bag></dc:subject>\n'
         + (f'<dc:description><rdf:Alt><rdf:li xml:lang="x-default">{_esc(caption)}</rdf:li></rdf:Alt></dc:description>\n' if caption else "")
@@ -189,10 +187,6 @@ def download_photos(root: Path) -> int:
 
 
 def seed(people: dict) -> None:
-    from iopix.digikam import dkdb
-    if not dkdb.no_digikam():
-        log.info("demo: ioPix works on a digiKam library here; no demo photos are added to it")
-        return
     root = Path(config.PHOTOS_ROOT)
     root.mkdir(parents=True, exist_ok=True)
     try:
@@ -204,11 +198,11 @@ def seed(people: dict) -> None:
     if not n:
         n = write_photos(root)
     from iopix.photos import scanner
-    res = scanner.scan(require_digikam_closed=False)
+    res = scanner.scan()
     log.info("demo: %d photos written, the scanner added %s", n, res.get("added"))
     from iopix.hooks import set_person
-    from iopix.digikam import library
-    con = library.connect()
+    from iopix.library import tables
+    con = tables.connect()
     try:
         top = con.execute("SELECT id FROM Tags WHERE name = 'People' AND pid = 0").fetchone()
         tags = {r[1]: r[0] for r in con.execute("SELECT id, name FROM Tags WHERE pid = ?", (top[0],))} if top else {}

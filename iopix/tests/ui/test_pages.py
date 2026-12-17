@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers import need_tool
+from helpers import need_tool, library, undo_edits
 
 need_tool("playwright", module_level=True)
 from playwright.sync_api import TimeoutError as PWTimeout, expect  # noqa: E402
@@ -52,7 +52,7 @@ def test_the_settings_page(page, server):
         assert page.locator(f".mtable tr[data-model~={key}]").count() == 1, f"{key} is listed once"
     assert page.locator(".mtable thead th").all_inner_texts()[:3] == ["Feature", "Model", "Progress"]
     page.locator(".stabs button", has_text="Library").click()
-    assert page.locator(".srow b", has_text="digiKam database").count() == 1, "where the library is"
+    assert page.locator(".srow b", has_text="Library folders").count() == 1, "where the library is"
     assert page.locator(".srow b", has_text="Metadata consistency").count() == 0, "the tools have their own page"
     assert page.locator(".srow b", has_text="Download a backup").count() == 1, "the backups sit with the library"
     assert page.locator(".navfoot a[data-v=maintenance]").count() == 0 and page.locator(".navfoot a[data-v=settings]").count() == 1, "at the foot of the sidebar"
@@ -64,24 +64,16 @@ def test_the_tools_page(page, server):
         assert page.locator(".srow b", has_text=label).count() == 1, label
     assert page.locator(".navmanage a[data-v=tools]").count() == 1, "in the Manage group of the sidebar"
 
-def test_database_row_tests_a_connection(page, server, lib):
+def test_the_library_folders_row_says_where_the_photos_are(page, server, lib):
     page.goto(server + "/#/settings/library"); page.wait_for_selector("h1:has-text('Settings')", timeout=10000)
-    row = page.locator(".srow", has=page.locator("b", has_text="digiKam database"))
+    row = page.locator(".srow", has=page.locator("b", has_text="Library folders"))
     assert row.count() == 1
-    assert row.locator("select").first.input_value() == "sqlite"
-    from pathlib import Path
-    assert Path(row.locator("input[placeholder='folder with digikam4.db']").input_value()).resolve() == lib["db"].parent.resolve()
-    row.locator("button", has_text="Test connection").click()
-    page.wait_for_selector(".srow .muted:has-text('OK:')", timeout=10000)
-    assert f"{len(lib['ids'])} photos" in row.locator(".muted", has_text="OK:").inner_text()
-    row.locator("select").first.select_option("mysql")
-    assert row.locator("input[placeholder='host']").is_visible() and row.locator("input[placeholder='folder with digikam4.db']").is_hidden()
+    page.wait_for_selector(".srow .muted:has-text('found:')", timeout=10000)
+    assert str(lib["root"]) in row.inner_text(), "the folder in use, and that it is there"
+    assert row.locator("input.einput").count() == 1 and row.locator("button", has_text="Save").count() == 1
 
-def test_container_mode_writes_without_a_confirmation(page, server):
-    """DIGIKAM_CHECK=none (the browser tests' server runs that way): the viewer cannot see digiKam,
-    so a database write goes through without asking whether digiKam is closed."""
-    con = ui_db(); con.cursor().execute("REPLACE INTO pix_state (name, value) VALUES ('digikam_closed_until', '0')"); con.close()
-    assert _get(server, "/api/status")["digikamCheck"] == "none"
+def test_a_new_tag_is_created_without_further_questions(page, server):
+    """A new tag is written into the library at once: the name is asked for, and nothing else."""
     dialogs = []
     def on_dialog(d):
         dialogs.append(d.type + ":" + d.message[:40])
@@ -98,7 +90,7 @@ def test_container_mode_writes_without_a_confirmation(page, server):
     except PWTimeout:
         pass  # the assertions below say what stood in the way
     assert not dialogs, "no browser dialogs: " + str(dialogs)
-    assert page.locator(".modal").count() == 0, "no confirmation about digiKam"
+    assert page.locator(".modal").count() == 0, "nothing more is asked"
     assert _eventually(lambda: any(t["name"] == "zz-ui-vouch" for t in _get(server, "/api/meta")["tags"])), "after accepting, the tag is created"
 
 def test_explore_summary_cards_link_to_their_views(page, server, lib):
@@ -171,7 +163,7 @@ def test_set_location_for_a_selection(page, server, lib):
     page.keyboard.press("Escape")
 
 def test_folders_and_albums_are_separate_pages(page, server, lib):
-    """Folders are digiKam's folders on disk (with New folder and Upload for editors); Albums are
+    """Folders are the library's folders on disk (with New folder and Upload for editors); Albums are
     the viewer's own groupings. An upload through the page lands in the folder."""
     page.goto(server + "/#/folders")
     page.wait_for_selector("h1:has-text('Folders')", timeout=10000)
@@ -195,7 +187,6 @@ def test_folders_and_albums_are_separate_pages(page, server, lib):
         assert page.locator(".tree .trow").count() > before or "open" in (node.get_attribute("class") or "")
     # upload one JPEG from the library into the first top-level folder
     src = next(p for p in lib["root"].rglob("*") if p.suffix.lower() in (".jpg", ".jpeg") and "zz-" not in str(p))
-    page.on("dialog", lambda d: d.accept())  # "is digiKam closed?" (the UI server runs with DIGIKAM_CHECK=none)
     first = page.locator(".tree .trow").first
     first.hover()  # the row's actions appear on hover
     with page.expect_file_chooser() as fc:
@@ -208,7 +199,7 @@ def test_folders_and_albums_are_separate_pages(page, server, lib):
     page.goto(server + "/#/albums")
     page.wait_for_selector("h1:has-text('Albums')", timeout=10000)
     assert page.locator(".card .nm", has_text="New album").count() == 1
-    assert page.locator(".tree").count() == 0, "no digiKam folders on the Albums page"
+    assert page.locator(".tree").count() == 0, "no folder tree on the Albums page"
     assert page.locator("a.lnk", has_text="Folders").count() == 1
 
 def test_multi_edit_offers_title_caption_and_deselect_all(page, server, lib):
@@ -306,27 +297,6 @@ def test_timeline_rail_ribbon_marker_and_preview(page, server, lib):
     page.wait_for_function("document.querySelector('#main').scrollTop > 0", timeout=5000)
     assert page.locator("#main").evaluate("m => m.scrollTop") > 0
     assert page.locator("#scrub .pos").count() == 1  # the position label is still there after the jump
-
-def test_digikam_offline_banner_and_sync_setting(page, server):
-    """Admins see a card when digiKam's database is unreachable (the viewer works from its copy); Settings has the
-    Sync with digiKam switch."""
-    import json as _json
-    def fake_status(route):
-        r = route.fetch()
-        body = r.json()
-        body["digikam"] = {"sync": True, "reachable": False, "since": 1760000000, "error": "gone", "source": "library",
-                           "mirror": {"source": "x", "taken": 1759990000, "photos": 123}}
-        route.fulfill(response=r, body=_json.dumps(body), headers={**r.headers, "content-type": "application/json"})
-    page.route("**/api/status", fake_status)
-    page.goto(server + "/#/photos")
-    page.wait_for_selector("#dkbanner", timeout=10000)
-    assert "unreachable" in page.locator("#dkbanner").inner_text()
-    page.locator("#dkbanner button[title^='Hide']").click()
-    assert page.locator("#dkbanner").count() == 0
-    page.unroute("**/api/status")
-    page.goto(server + "/#/settings/library")
-    page.wait_for_selector(".srow:has-text('Sync with digiKam')", timeout=10000)
-    assert page.locator(".srow", has_text="Sync with digiKam").locator("input[type=checkbox]").is_checked()
 
 def test_grid_header_stays_while_scrolling_and_delete_asks_first(page, server):
     page.set_viewport_size({"width": 1300, "height": 800})
@@ -496,8 +466,7 @@ def test_face_quality_page_and_adjusting_a_box(page, server):
 
 def test_accept_as_it_is_removes_only_that_entry(page, server, lib):
     """Accepting one photo folds its entry away in place: the page is not redrawn, so the spot is kept."""
-    import sqlite3 as _s
-    dk = _s.connect(lib["db"])
+    dk = library(lib)
     unknown = dk.execute("SELECT tagid FROM TagProperties WHERE property = 'unknownPerson'").fetchone()[0]
     pids = [i for i in lib["ids"][30:] if i not in lib["with_faces"]][:2]
     saved = {p: dk.execute("SELECT imageid, tagid, property, value FROM ImageTagProperties WHERE imageid = ?", (p,)).fetchall() for p in pids}
@@ -518,7 +487,7 @@ def test_accept_as_it_is_removes_only_that_entry(page, server, lib):
         assert sec.locator(".hrow").count() == before - 1
         assert page.evaluate("document.querySelector('.qsec').dataset.mark") == "kept", "the page was not redrawn"
     finally:
-        dk = _s.connect(lib["db"])
+        dk = library(lib)
         for p in pids:
             dk.execute("DELETE FROM ImageTagProperties WHERE imageid = ?", (p,))
             dk.executemany("INSERT INTO ImageTagProperties VALUES (?,?,?,?)", saved[p])
@@ -676,7 +645,8 @@ def test_settings_have_the_file_scanner(page, server):
     page.goto(server + "/#/settings/library")
     page.wait_for_selector(".srow b:has-text('File scanner')", timeout=10000)
     r = page.locator(".srow", has=page.locator("b", has_text="File scanner"))
-    assert r.locator("input[type=checkbox]").count() == 1 and r.locator("select option").count() == 5 and r.locator("button", has_text="Scan now").count() == 1
+    assert r.locator("input[type=checkbox]").count() == 0, "always on: there is no switch"
+    assert r.locator("select option").count() == 5 and r.locator("button", has_text="Scan now").count() == 1
 
 def test_folder_properties_dialog(page, server):
     page.goto(server + "/#/folders")
@@ -718,7 +688,7 @@ def test_map_place_mode_shows_the_tray(page, server):
             return d if d.get("extra", {}).get("gpsAccuracy") else None
         d = _eventually(placed) or _get(server, f"/api/photo/{pid}")
         assert d["extra"]["gpsAccuracy"] == 5000 and d["alt"] is None, d.get("extra")
-        _post(server, "/api/edit/revert", {"ids": [pid]})
+        undo_edits(server, [pid])
     page.locator(".mapbar button:has-text('Done placing')").click()
     page.wait_for_selector(".mapbar button:has-text('Place photos')", timeout=10000)
     assert page.locator(".maptray").count() == 0
@@ -744,7 +714,7 @@ def test_copy_metadata_dialog_from_a_selection(page, server):
     page.wait_for_selector("#selbar button[title='Copy metadata']", timeout=5000)
     page.locator("#selbar button[title='Copy metadata']").click()
     page.wait_for_selector(".modal h3:has-text('Copy metadata')", timeout=5000)
-    assert page.locator(".modal .fcov").count() == 2 and page.locator(".modal input[type=checkbox]").count() == 8
+    assert page.locator(".modal .fcov").count() == 2 and page.locator(".modal input[type=checkbox]").count() == 7
     page.locator(".modal button:has-text('Cancel')").click()
 
 def test_metadata_quality_lists_photos_without_a_location(page, server):
@@ -810,7 +780,7 @@ def test_several_unlocated_photos_get_one_location_together(page, server, lib):
         for i in ids:
             assert _eventually(lambda: abs((_get(server, f"/api/photo/{i}").get("lat") or 0) - 40.3834) < 1e-4), "saved on the server"
     finally:
-        _post(server, "/api/edit/revert", {"ids": ids})
+        undo_edits(server, ids)
 
 def test_quality_page_keeps_its_place_after_an_edit_in_the_viewer(page, server, lib):
     """A photo opened from the No location report and given a place in the viewer: closing the viewer must not draw the
@@ -846,7 +816,7 @@ def test_quality_page_keeps_its_place_after_an_edit_in_the_viewer(page, server, 
         page.wait_for_timeout(800)  # a fixed wait on purpose: the report must NOT be drawn again, and nothing marks a redraw that does not happen
         assert page.evaluate("document.querySelector('.qsec[data-check=nolocation]')?.dataset.mark") == "kept", "closing the viewer drew the report again"
     finally:
-        _post(server, "/api/edit/revert", {"ids": [pid]})
+        undo_edits(server, [pid])
 
 def test_badges_on_thumbnails_outside_the_photos_grid(page, server):
     """The favorite, face-tag and GPS badges of the Photos grid also mark the thumbnails of Explore › Rediscover
@@ -896,7 +866,7 @@ _WHAT_IS_THERE = """() => { const m = document.querySelector('#main').getBoundin
 
 @pytest.mark.parametrize("view", ["photos", "folders", "tags", "people"])
 def test_a_library_change_does_not_redraw_the_page_being_looked_at(browser, server, view):
-    """A change from elsewhere (here: an edit through the API, as digiKam or a job would make) leaves the page as it is,
+    """A change from elsewhere (here: an edit through the API, as a job would make) leaves the page as it is,
     scroll position and all, and offers a note; Show changes draws it again in the same place."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 420}, bypass_csp=True)
     page = ctx.new_page()
@@ -934,7 +904,7 @@ def test_a_library_change_does_not_redraw_the_page_being_looked_at(browser, serv
         now = page.evaluate(_WHAT_IS_THERE)
         assert now == seen, f"{view}: Show changes moved the page (scroll {top} -> {page.locator('#main').evaluate('m => m.scrollTop')}): {seen} / {now}"
     finally:
-        call("/api/edit/revert", {"ids": [pid]})
+        undo_edits(server, [pid])
         ctx.close()
     assert not errors, "uncaught JS errors: " + "; ".join(errors)[:500]
 
@@ -1030,7 +1000,7 @@ def test_suggestion_cards_tag_all_and_not_them(page, server, lib):
     page.goto(server + "/#/rotation")
     page.wait_for_selector(".sugg-item .tile img[title^='Shown the way']", timeout=10000)
     assert "2 marked as fine are left out" in page.inner_text(".intro")
-    assert page.locator(".sugg-item button", has_text="It’s fine").count() == page.evaluate("import('/static/js/state.js').then((m) => m.S.CAN_MANAGE ? 1 : 0)")
+    assert page.locator(".sugg-item button", has_text="It’s fine").count() == page.evaluate("import('/static/js/state.js').then((m) => m.S.EDITING ? 1 : 0)")
 
 
 # --- the suggestion pages, with the models' answers mocked --------------------------------------------------------
@@ -1094,7 +1064,7 @@ def test_date_suggestions_use_saves_the_year_only(page, server, lib):
         expect(_cards(page)).to_have_count(1, timeout=10000)
         assert _cards(page).locator(f".tile[data-id='{other}']").count() == 1, "only the undated photo is suggested now"
     finally:
-        _post(server, "/api/edit/revert", {"ids": [pid]})
+        undo_edits(server, [pid])
 
 
 def test_place_suggestions_use_saves_an_approximate_position(page, server, lib):
@@ -1124,7 +1094,7 @@ def test_place_suggestions_use_saves_an_approximate_position(page, server, lib):
         expect(_cards(page)).to_have_count(1, timeout=10000)
         assert _cards(page).locator(f".tile[data-id='{other}']").count() == 1, "only the photo without a position is suggested now"
     finally:
-        _post(server, "/api/edit/revert", {"ids": [pid]})
+        undo_edits(server, [pid])
 
 
 def _person_and_photos(server, lib, n):

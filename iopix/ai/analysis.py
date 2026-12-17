@@ -3,7 +3,7 @@
   quality   sharpness and exposure, measured on a ~1000 px decode of each photo
   vision    text in the picture (OCR) and face quality. Portable engine: RapidOCR
             (onnxruntime) for text, and face quality measured as the sharpness of
-            each face region digiKam knows, so it runs anywhere, Docker included.
+            each face region the library holds, so it runs anywhere, Docker included.
   objects   everyday objects with boxes (see detector.py), when that model is installed
   captions  a one-sentence description of each photo from a local captioning model
             (BLIP base, see caption.py), so "boy holding a soccer ball" is searchable
@@ -12,7 +12,7 @@
 
 Everything is computed from the original files, which are only read, and is
 keyed by a stamp of the file so a changed photo is analysed again. The index
-build folds the results into the search index; nothing goes to digiKam.
+build folds the results into the search index; nothing goes into the photos' metadata.
 
 Each analysis is one job in the shared background queue (jobs.py), with its own
 Progress. The five are started and reset together, so start() and reset() cancel
@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 from iopix import config, jobs, thumbs
-from iopix.digikam.dkdb import chunked, in_chunks
+from iopix.library.db import chunked, in_chunks
 from iopix.data import appdb
 from iopix.ai import caption, detector as det, looks
 
@@ -318,7 +318,7 @@ def _load_ocr():
 
 
 def face_regions(photo_ids: list) -> dict:
-    """{photo id: [(x, y, w, h)]} from the index: the faces digiKam has placed, upright pixels."""
+    """{photo id: [(x, y, w, h)]} from the index: the faces the library holds, upright pixels."""
     out = {}
     if not photo_ids or not config.INDEX_DB.exists():
         return out
@@ -332,7 +332,7 @@ def face_regions(photo_ids: list) -> dict:
 
 
 def _portable_batch(batch: list) -> list:
-    """OCR with RapidOCR and face quality from the sharpness of digiKam's face regions."""
+    """OCR with RapidOCR and face quality from the sharpness of the face regions."""
     ocr = ocr_engine()
     regions = face_regions([p["id"] for p in batch])
     rows = []

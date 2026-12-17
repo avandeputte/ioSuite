@@ -19,7 +19,7 @@ is missing.
 - **a MariaDB administrator**, optional, who creates the databases and the login for you;
 - **the first admin**: a name and a password (or none: the first account is then made in the browser);
 - **the suite's address** behind your reverse proxy, if you have one (`https://home.example.com`);
-- what an app cannot guess: ioPix asks for the folder with the photos, and for digiKam's database folder if you use digiKam.
+- what an app cannot guess: ioPix asks for the folder with the photos.
 
 Then it installs the Python packages the chosen apps need and the system packages some of them use (exiftool and
 ffmpeg for ioPix, tesseract for ioDocs and ioRecipe), writes `config.env` (readable by its owner only), creates the

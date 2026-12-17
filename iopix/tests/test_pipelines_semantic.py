@@ -101,9 +101,6 @@ def test_pruning_a_file_that_is_not_loaded_keeps_its_revision(tmp_path, monkeypa
     semantic.remove_ids([1, 2])
     ids, vecs, rev = semantic._read(g.file)
     assert ids.tolist() == [0, 3] and vecs.shape == (2, 512) and rev == "rev-A" and g.ids is None
-    semantic.remap_ids({3: 9})
-    ids, _, rev = semantic._read(g.file)
-    assert ids.tolist() == [0, 9] and rev == "rev-A"
 
 
 # ---- generations from the saved file, not an in-memory counter

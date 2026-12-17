@@ -24,7 +24,7 @@ export async function downloadDialog(p, selected) {
       h('label', null, h('span', { class: 'muted' }, 'File names'), sel[PREF.expName])),
     h('label', { class: 'mt10',}, nogps, ' Remove the location (GPS and place names) from the copies'),
     h('label', { class: 'mt6',}, flat, ' All files in one folder (no album folders)'),
-    h('label', { class: 'mt6',}, side, ' Include digiKam XMP sidecar files'),
+    h('label', { class: 'mt6',}, side, ' Include the XMP sidecar files'),
     h('label', { class: 'mt8',}, 'Split into zip files of at most ', size),
     h('p', { class: 'muted', style: 'font-size:12.5px;margin:8px 0 0' }, 'Copies are made for the download; the photos in the library are not changed. Resized and converted copies keep their dates, camera details, keywords and captions. Videos keep their size and format.'),
     { buttons: ['Close'] });

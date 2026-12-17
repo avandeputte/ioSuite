@@ -1,18 +1,17 @@
-"""Deleting photos: from the disk, from digiKam's database (or the viewer's library with Sync with digiKam
-off) and from everything the viewer keeps about them, with a backup first.
+"""Deleting photos for good: from the disk, from the library and from everything ioPix keeps about them, with a
+copy of the files first.
 
-The backup, before anything is removed:
-- the image file and its sidecar(s) are copied to data/deleted-photos/<time>/, under their folder path,
-  with manifest.json listing what was deleted (path, digiKam id, hash, date, rating, title, caption, tags);
-- digiKam's database gets a fresh backup (db-backups), as for any bulk write.
+The copy, before anything is removed: the image file and its sidecar(s) go to data/deleted-photos/<time>/, under
+their folder path, with manifest.json listing what was deleted (path, id, hash, date, rating, title, caption,
+tags).
 
-Then, in this order, so a failure never leaves a photo half deleted in the database:
+Then, in this order, so a failure never leaves a photo half deleted in the library:
 1. one transaction removes the Images row and every row about the photo (information, metadata,
    position, video, captions, copyright, properties, tags, faces) and clears it as a tag's or folder's
-   picture. digiKam's own triggers would do the same; the viewer's library tables have none;
+   picture;
 2. the file and its sidecars are removed from the disk: "photo.jpg.xmp" always, and "photo.xmp" when no
-   other file in the folder shares that base name (digiKam's other naming);
-3. the viewer forgets the photo: favorites, albums, edits, AI results, face vectors, look-alike pairs,
+   other file in the folder shares that base name;
+3. ioPix forgets the photo: favorites, albums, AI results, face vectors, look-alike pairs,
    the consistency report, search embeddings, thumbnails.
 """
 import json
@@ -23,9 +22,9 @@ import time
 from pathlib import Path
 
 from iopix import config
-from iopix.digikam import dbsync, dkdb
+from iopix.library import db as libdb, writes
 from iopix.data import appdb
-from iopix.digikam.dkdb import chunked
+from iopix.library.db import chunked
 from iopix.photos import history
 from iopix.photos.paths import sidecars
 from iopix.ai import semantic
@@ -34,7 +33,7 @@ log = logging.getLogger("iopix.photos.deletion")
 BACKUP_DIR = config.DATA_DIR / "deleted-photos"
 PHOTO_TABLES = ("ImageInformation", "ImageMetadata", "ImagePositions", "VideoMetadata", "ImageComments", "ImageCopyright",
                 "ImageProperties", "ImageTags", "ImageTagProperties")
-VIEWER_TABLES = (("pix_favorite_photos", "photo_id"), ("pix_album_photos", "photo_id"), ("pix_pending_edits", "photo_id"), ("pix_ai_scans", "photo_id"), ("pix_ai_quality", "photo_id"),
+VIEWER_TABLES = (("pix_favorite_photos", "photo_id"), ("pix_album_photos", "photo_id"), ("pix_ai_scans", "photo_id"), ("pix_ai_quality", "photo_id"),
                  ("pix_ai_text", "photo_id"), ("pix_ai_face_count", "photo_id"), ("pix_ai_objects", "photo_id"), ("pix_ai_descriptions", "photo_id"), ("pix_ai_looks", "photo_id"), ("pix_ai_face_ages", "photo_id"),
                  ("pix_ai_face_embeddings", "photo_id"), ("pix_ai_person_references", "photo_id"), ("pix_metadata_check", "photo_id"), ("pix_image_data_checksums", "photo_id"), ("pix_quality_accepted", "photo_id"),
                  ("pix_ai_similar_photos", "photo_id"), ("pix_ai_similar_photos", "similar_photo_id"))
@@ -42,8 +41,8 @@ VIEWER_TABLES = (("pix_favorite_photos", "photo_id"), ("pix_album_photos", "phot
 
 def _roots() -> list:
     try:
-        with dkdb.reader() as con:
-            return [Path(v) for v in dkdb.root_paths(con).values()]
+        with libdb.reader() as con:
+            return [Path(v) for v in libdb.root_paths(con).values()]
     except Exception:
         return [Path(str(config.PHOTOS_ROOT))]
 
@@ -68,24 +67,22 @@ def _rel(path: str) -> Path:
         return Path(*p.parts[1:]) if p.is_absolute() else p
 
 
-def delete(photos: list, require_digikam_closed: bool = True) -> dict:
+def delete(photos: list) -> dict:
     """photos: index rows (id, path, name, hash, size, taken, rating, title, caption, tags). Returns
     {deleted, failed: [{id, error}], backup}."""
     if not photos:
         return {"deleted": 0, "failed": [], "backup": None}
-    db_path = Path(dkdb.sqlite_path())
-    dbsync.preflight(db_path, require_digikam_closed, "the photos")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     dest = BACKUP_DIR / stamp
     dest.mkdir(parents=True, exist_ok=True)
     free = shutil.disk_usage(str(dest)).free
     need = sum(int(p.get("size") or 0) for p in photos) * 1.2 + 50 * 1024 ** 2
     if free < need:
-        raise dbsync.SyncError(f"Not enough free disk space for the backup of these photos ({need / 1e9:.1f} GB needed); nothing was deleted.")
-    # the index may be behind digiKam (a photo moved or renamed there since the last build): the row decides where the
-    # file is, so the right file is backed up and removed, never a stale path left behind for digiKam to re-add
+        raise writes.LibraryError(f"Not enough free disk space for the backup of these photos ({need / 1e9:.1f} GB needed); nothing was deleted.")
+    # the index may be behind the library (a photo moved or renamed a moment ago): the row decides where the
+    # file is, so the right file is copied and removed, never a stale path left behind for the scanner to add again
     from iopix.photos import organize  # lazy: photos.organize -> photos.deletion would be an import cycle
-    with dkdb.reader() as rcon:
+    with libdb.reader() as rcon:
         where = {r["id"]: r["path"] for r in organize._rows(rcon, [int(p["id"]) for p in photos])}
     manifest, ok, failed = [], [], []
     copied = {}  # where each copy in the backup came from: two album roots can hold the same relative path
@@ -97,7 +94,7 @@ def delete(photos: list, require_digikam_closed: bool = True) -> dict:
                 p = dict(p, path=now)
         moved.append(p)
     photos = moved
-    # 1. the backup: files, sidecars, a manifest; and digiKam's database
+    # 1. the copy: files, sidecars, a manifest
     for p in photos:
         try:
             files = [p["path"]] + sidecars(p["path"]) if os.path.exists(p["path"]) else sidecars(p["path"])
@@ -116,10 +113,9 @@ def delete(photos: list, require_digikam_closed: bool = True) -> dict:
     (dest / "manifest.json").write_text(json.dumps({"deleted": stamp, "photos": manifest}, indent=1))
     if not ok:
         return {"deleted": 0, "failed": failed, "backup": str(dest)}
-    db_backup = dkdb.backup(db_path, force=True)
-    # 2. the database rows, in one transaction
+    # 2. the library's rows, in one transaction
     ids = [int(p["id"]) for p in ok]
-    with dbsync.write_transaction(db_path, require_digikam_closed) as con:
+    with writes.write_transaction() as con:
         drop_rows(con, ids)
     # 3. the files
     done = []
@@ -137,19 +133,18 @@ def delete(photos: list, require_digikam_closed: bool = True) -> dict:
                                  **{k: man.get(pid, {}).get(k) for k in ("name", "taken", "rating", "title", "caption", "tags", "files")}},
                      "path": next((p["path"] for p in ok if p["id"] == pid), None)} for pid in done])
     forget(done)
-    log.info("deleted %d photos (backup in %s%s)", len(done), dest, f", database backup {db_backup}" if db_backup else "")
-    return {"deleted": len(done), "failed": failed, "backup": str(dest), "database_backup": str(db_backup) if db_backup else None}
+    log.info("deleted %d photos (copies in %s)", len(done), dest)
+    return {"deleted": len(done), "failed": failed, "backup": str(dest)}
 
 
 def drop_rows(con, ids: list):
-    """Every row of these photos in digiKam's database, inside the caller's transaction: the Images row and its
-    child rows (digiKam's SQLite schema has triggers that cascade; MariaDB and the viewer's own library tables do
-    not, so the children are deleted here for every database)."""
+    """Every row of these photos in the library, inside the caller's transaction: the Images row and its child rows."""
     ids = [int(i) for i in ids]
     for part in chunked(ids, 300):
         chunk = ",".join(map(str, part))
         for t in PHOTO_TABLES:
             con.execute(f"DELETE FROM {t} WHERE imageid IN ({chunk})")
+        con.execute(f"DELETE FROM ImageRelations WHERE subject IN ({chunk}) OR object IN ({chunk})")  # the links to its versions
         con.execute(f"UPDATE Tags SET icon = NULL WHERE icon IN ({chunk})")
         con.execute(f"UPDATE Albums SET icon = NULL WHERE icon IN ({chunk})")
         con.execute(f"DELETE FROM Images WHERE id IN ({chunk})")

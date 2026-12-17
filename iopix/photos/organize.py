@@ -1,21 +1,18 @@
-"""Moving, renaming and trashing photos and folders, the way digiKam does it, so both programs agree.
+"""Moving, renaming and trashing photos and folders.
 
-Trash: digiKam keeps a trash per album root (DTrash): the file goes to <root>/.dtrash/files/<name>.<ext> and a
-record <root>/.dtrash/info/<name>.dtrashinfo holds {"path": the file's full original path, "deletiontimestamp":
-ISO time, "imageid": "<Images.id>"}; the Images row stays, with status 3 (Trashed) and album NULL
-(CoreDB::removeItems). digiKam's Trash view lists what is there and restores by moving the file back and making
-the row visible again. The viewer writes and reads exactly that, so a photo trashed here shows in digiKam's
-trash and the other way round. Restoring puts the file back where it was (a folder created again if needed)
-and the row back to status 1 in that folder. Emptying deletes the files, their records and the rows.
+Trash: one per library folder: the file goes to <root>/.dtrash/files/<name>.<ext> and a record
+<root>/.dtrash/info/<name>.dtrashinfo holds {"path": the file's full original path, "deletiontimestamp":
+ISO time, "imageid": "<Images.id>"}; the Images row stays, with status 3 (Trashed) and album NULL. Restoring
+puts the file back where it was (a folder created again if needed) and the row back to status 1 in that
+folder. Emptying deletes the files, their records and the rows.
 
-Moving a photo: the file and its sidecar(s) move on disk, then the row's album and name follow
-(CoreDB::moveItem); the id is kept, so favorites, albums, edits and the change log stay attached. Renaming a
-photo is the same with the folder unchanged. Renaming or moving a folder renames the directory and updates
-relativePath for the folder and every folder below it (AlbumManager::renamePAlbum). Sidecars named photo.xmp
-(digiKam's other style) move along when no other file shares the base name.
+Moving a photo: the file and its sidecar(s) move on disk, then the row's album and name follow; the id is
+kept, so favorites, albums, edits and the change log stay attached. Renaming a photo is the same with the
+folder unchanged. Renaming or moving a folder renames the directory and updates relativePath for the folder
+and every folder below it. Sidecars named photo.xmp move along when no other file shares the base name.
 
-Every operation is one guarded transaction (dbsync.write_transaction) after the files moved, and each photo
-gets a change-log entry. With Sync with digiKam off the same statements go to the viewer's library tables.
+Every operation is one guarded transaction (writes.write_transaction) after the files moved, and each photo
+gets a change-log entry.
 """
 import json
 import logging
@@ -24,11 +21,11 @@ import shutil
 import time
 from pathlib import Path
 
-from iopix.digikam import dbsync, dkdb
-from iopix.digikam.dbsync import SyncError
+from iopix.library import db as libdb, writes
+from iopix.library.db import LibraryError
 from iopix.photos import deletion, edits, export, folders, history, scanner
 from iopix.photos.paths import on_disk, sidecar_beside, sidecars
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import in_chunks
 from iopix.photos.folders import album_of, clean_name
 from iopix.data import index
 
@@ -38,7 +35,7 @@ TRASHED, VISIBLE = 3, 1
 
 def _rows(con, ids: list) -> list:
     """[{id, album, name, root, rel, dir, path}] for these Images ids (status 1), with their folder on disk."""
-    roots = dkdb.root_paths(con)
+    roots = libdb.root_paths(con)
     out = []
     for iid, album, name, root, rel in in_chunks(con, "SELECT i.id, i.album, i.name, a.albumRoot, a.relativePath FROM Images i JOIN Albums a ON a.id = i.album WHERE i.id IN ({ids}) AND i.status = 1", map(int, ids)):
         if root not in roots:
@@ -59,7 +56,7 @@ def _free(d: Path, name: str) -> str:
         cand = f"{stem} ({i}){ext}"
         if not (d / cand).exists():
             return cand
-    raise SyncError("Too many files with that name already.")
+    raise LibraryError("Too many files with that name already.")
 
 
 def _clean(name: str) -> str:
@@ -76,7 +73,7 @@ def _trash_dirs(root_path: str) -> tuple:
 
 
 def _trash_base(info_dir: Path, name: str) -> str:
-    """digiKam's naming: the file's base name, then base1, base2... when taken (getAvialableJsonFilePathInTrash)."""
+    """A record's name: the file's base name, then base1, base2... when taken."""
     stem = Path(name).stem if "." in name else name
     base, n = stem, 0
     while (info_dir / f"{base}.dtrashinfo").exists():
@@ -85,13 +82,11 @@ def _trash_base(info_dir: Path, name: str) -> str:
     return base
 
 
-def trash(ids: list, require_digikam_closed: bool = True) -> dict:
-    """Move these photos to their album root's trash, as digiKam does. Returns {trashed, infos, gone, failed}.
+def trash(ids: list) -> dict:
+    """Move these photos to their library folder's trash. Returns {trashed, infos, gone, failed}.
     A photo whose file is no longer on disk has nothing to move: its row is taken out of the library the way the
     file scanner does it for a vanished file (status Trashed, no album, no trash record), and it is listed in gone."""
-    db_path = dkdb.sqlite_path()
-    dbsync.preflight(db_path, require_digikam_closed, "the photos")
-    with dkdb.reader() as con:
+    with libdb.reader() as con:
         rows = _rows(con, ids)
     moved, gone, failed = [], [], []
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
@@ -114,7 +109,7 @@ def trash(ids: list, require_digikam_closed: bool = True) -> dict:
                 shutil.move(s, sdst)
                 done_moves.append((str(sdst), s))
                 side_moves.append(str(sdst)); side_from.append(s)
-            # the record last, once the files are in the trash: a record without its file would show digiKam a ghost
+            # the record last, once the files are in the trash: a record without its file would show a ghost in the trash
             rec = info_dir / f"{base}.dtrashinfo"
             rec.write_text(json.dumps({"path": r["path"], "deletiontimestamp": now, "imageid": str(r["id"])}, indent=4) + "\n")
             try:
@@ -122,13 +117,13 @@ def trash(ids: list, require_digikam_closed: bool = True) -> dict:
             except OSError:
                 pass
             moved.append({**r, "trash": str(dst), "info": str(rec), "sides": side_moves, "sides_from": side_from})
-        except (OSError, SyncError) as e:
+        except (OSError, LibraryError) as e:
             if done_moves:  # half moved: the file and its sidecars go back, the record (if it got written) goes
                 _move_back(done_moves, str(rec) if rec else None)
             failed.append({"id": r["id"], "error": str(e)})
     if moved or gone:
         try:
-            with dbsync.write_transaction(db_path, require_digikam_closed) as con:
+            with writes.write_transaction() as con:
                 for r in moved + gone:
                     con.execute("UPDATE Images SET status = ?, album = NULL WHERE id = ?", (TRASHED, r["id"]))
         except BaseException:  # the database refused: the files go back where they were
@@ -144,8 +139,8 @@ def trash(ids: list, require_digikam_closed: bool = True) -> dict:
 
 def listing() -> list:
     """What is in the trash of every album root: [{id, name, path, when, trash, info, root, size, exists}], newest first."""
-    with dkdb.reader() as con:
-        roots = dkdb.root_paths(con)
+    with libdb.reader() as con:
+        roots = libdb.root_paths(con)
         status = {r[0]: r[1] for r in con.execute("SELECT id, status FROM Images WHERE status = ?", (TRASHED,)).fetchall()}
     out = []
     for rid, rpath in roots.items():
@@ -192,8 +187,8 @@ def item_for(info: str):
         real = rec.resolve(strict=True)
     except OSError:
         return None
-    with dkdb.reader() as con:
-        roots = dkdb.root_paths(con)
+    with libdb.reader() as con:
+        roots = libdb.root_paths(con)
     for rid, rpath in roots.items():
         info_dir = (Path(rpath) / ".dtrash" / "info")
         try:
@@ -209,24 +204,22 @@ def _by_info(infos: list) -> list:
     return [t for t in listing() if t["info"] in want]
 
 
-def restore(infos: list, require_digikam_closed: bool = True) -> dict:
+def restore(infos: list) -> dict:
     """Put trashed photos back where they were (their record names the path). Returns {restored: [ids], failed}."""
-    db_path = dkdb.sqlite_path()
-    dbsync.preflight(db_path, require_digikam_closed, "the photos")
     items = _by_info(infos)
     done, failed = [], []
     for t in items:
         try:
             if not t["exists"]:
-                raise SyncError("the file is no longer in the trash")
+                raise LibraryError("the file is no longer in the trash")
             dest = Path(t["path"])
             dest.parent.mkdir(parents=True, exist_ok=True)
             album = folders.album_for_dir(dest.parent)
             if album is None:  # the folder was removed meanwhile: make it known again
                 parent = folders.album_for_dir(dest.parent.parent)
                 if parent is None:
-                    raise SyncError(f"the folder {dest.parent} is not in the library any more")
-                album = folders.create(parent, dest.parent.name, require_digikam_closed)["id"]
+                    raise LibraryError(f"the folder {dest.parent} is not in the library any more")
+                album = folders.create(parent, dest.parent.name)["id"]
             if dest.exists():
                 dest = dest.parent / _free(dest.parent, dest.name)
             shutil.move(t["trash"], dest)
@@ -237,17 +230,17 @@ def restore(infos: list, require_digikam_closed: bool = True) -> dict:
                 shutil.move(s, sdst)
                 moves.append((str(s), sdst))
             done.append({**t, "album": album, "dest": dest, "moves": moves})
-        except (OSError, SyncError) as e:
+        except (OSError, LibraryError) as e:
             failed.append({"info": t["info"], "error": str(e)})
     ids = []
     if done:
         try:
-            _restore_rows(done, ids, db_path, require_digikam_closed)
+            _restore_rows(done, ids)
         except BaseException:  # the database refused: back into the trash, records kept
             for t in done:
                 _move_back([(dst, src) for src, dst in t["moves"]], None)
             raise
-        _restore_new(done, ids, require_digikam_closed)
+        _restore_new(done, ids)
         for t in done:  # the trash records go only now that the rows are back
             try:
                 os.remove(t["info"])
@@ -283,29 +276,29 @@ def _trash_sidecars(tf: Path) -> list:
     return [Path(x) for x in out]
 
 
-def _restore_rows(done: list, ids: list, db_path, require_digikam_closed: bool):
+def _restore_rows(done: list, ids: list):
     """The one database write of a restore: rows marked visible again (a refusal leaves nothing half done).
     Only a row that is in the trash (status 3) is revived: SQLite reuses ids, so the number may since belong to a
     new photo, which is then left alone and the file registered anew."""
-    with dbsync.write_transaction(db_path, require_digikam_closed) as con:
+    with writes.write_transaction() as con:
         for t in done:
             row = con.execute("SELECT status FROM Images WHERE id = ?", (t["id"],)).fetchone() if t["id"] else None
             if row and row[0] == TRASHED:
                 con.execute("UPDATE Images SET status = ?, album = ?, name = ? WHERE id = ?", (VISIBLE, t["album"], t["dest"].name, t["id"]))
                 ids.append(t["id"])
-            else:  # trashed by digiKam before this row was known here, or the row is gone: register the file anew
+            else:  # the row is gone (the file was put in the trash by hand, say): register the file anew
                 t["new"] = True
 
 
-def _restore_new(done: list, ids: list, require_digikam_closed: bool):
+def _restore_new(done: list, ids: list):
     """After the rows are back: photos with no row any more are registered anew, and the edit log gets its lines."""
     if done:
         fresh = [t for t in done if t.get("new")]
         if fresh:
             for t in fresh:
-                added = folders.register(t["album"], [folders.staged_entry(t["dest"])], require_digikam_closed)
+                added = folders.register(t["album"], [folders.staged_entry(t["dest"])])
                 ids += [a["id"] for a in added]
-                scanner.complete([a["id"] for a in added], require_digikam_closed)  # dates, position, tags, faces from file and sidecar
+                scanner.complete([a["id"] for a in added])  # dates, position, tags, faces from file and sidecar
         history.record([{"photo_id": t["id"], "action": "restore", "summary": "Restored from the trash", "path": str(t["dest"])} for t in done if t["id"] and not t.get("new")])
     return ids
 
@@ -315,23 +308,20 @@ def _in_trash(con, ids: list) -> list:
     """Those of these rows that are in the trash (status 3). A trash record names its photo by number, and SQLite
     reuses numbers: a record left from long ago may name a photo that was added since, whose row must stay."""
     out = []
-    for part in dkdb.chunked(sorted({int(i) for i in ids}), 300):
+    for part in libdb.chunked(sorted({int(i) for i in ids}), 300):
         marks = ",".join(map(str, part))
         out += [r[0] for r in con.execute(f"SELECT id FROM Images WHERE id IN ({marks}) AND status = ?", (TRASHED,)).fetchall()]
     return out
 
 
-def empty(infos: list = None, require_digikam_closed: bool = True) -> dict:
+def empty(infos: list = None) -> dict:
     """Delete these trash entries for good (all of them when infos is None): files, records and database rows."""
-    db_path = dkdb.sqlite_path()
-    dbsync.preflight(db_path, require_digikam_closed, "the photos")
     items = _by_info(infos) if infos is not None else listing()
     # destructive and final: the database is backed up and its rows go first (a refused write then changes
     # nothing), the files only after the rows are gone
     ids = [t["id"] for t in items if t["id"]]
     if ids:
-        dkdb.backup(db_path, force=True)
-        with dbsync.write_transaction(db_path, require_digikam_closed) as con:
+        with writes.write_transaction() as con:
             ids = _in_trash(con, ids)
             deletion.drop_rows(con, ids)
     gone, failed = [], []
@@ -353,20 +343,18 @@ def empty(infos: list = None, require_digikam_closed: bool = True) -> dict:
 
 
 # ---- moving and renaming photos
-def move_photos(ids: list, album_id, require_digikam_closed: bool = True, new_name: str = None, names: dict = None) -> dict:
+def move_photos(ids: list, album_id, new_name: str = None, names: dict = None) -> dict:
     """Move these photos into the folder album_id (their sidecars too); with new_name (one photo) rename it as well.
     album_id None keeps each photo in its own folder: a rename, with `names` {id: new name} naming several at once
     (one preflight, one transaction, one change-log batch). Returns {moved: [{id, name, path}], failed}."""
-    db_path = dkdb.sqlite_path()
-    dbsync.preflight(db_path, require_digikam_closed, "the photos")
-    with dkdb.reader() as con:
+    with libdb.reader() as con:
         rows = _rows(con, ids)
         folders = {a: album_of(con, a) for a in ({int(album_id)} if album_id is not None else {r["album"] for r in rows})}
     for f in folders.values():
         if not f["dir"].is_dir():
-            raise SyncError(f"The folder is not on disk here: {f['dir']}")
+            raise LibraryError(f"The folder is not on disk here: {f['dir']}")
     if new_name is not None and len(rows) != 1:
-        raise SyncError("A new name goes with one photo at a time.")
+        raise LibraryError("A new name goes with one photo at a time.")
     names = dict(names or {})
     if new_name is not None:
         names[rows[0]["id"]] = new_name
@@ -384,7 +372,7 @@ def move_photos(ids: list, album_id, require_digikam_closed: bool = True, new_na
             if folder["id"] == r["album"] and name == r["name"]:
                 continue
             if not os.path.exists(r["path"]):
-                raise SyncError("the file is not on disk")
+                raise LibraryError("the file is not on disk")
             final = name if (folder["dir"] / name) == Path(r["path"]) else _free(folder["dir"], name)
             dst = folder["dir"] / final
             sides = sidecars(r["path"])
@@ -397,15 +385,15 @@ def move_photos(ids: list, album_id, require_digikam_closed: bool = True, new_na
             if str(dst) != r["path"]:
                 edits.move_backups(r["path"], str(dst))
             moved.append({**r, "dst": str(dst), "final": final, "to_album": folder["id"], "to_rel": folder["rel"], "moves": moves})
-        except (OSError, SyncError) as e:
+        except (OSError, LibraryError) as e:
             if moves:  # half moved (a sidecar could not follow): the file and what went with it go back
                 _move_back([(dst, src) for src, dst in reversed(moves)], None)
             failed.append({"id": r["id"], "error": str(e)})
     if moved:
         try:
-            with dbsync.write_transaction(db_path, require_digikam_closed) as con:
+            with writes.write_transaction() as con:
                 for r in moved:
-                    # a stale row at the destination (a file deleted outside digiKam, say): it goes with its child rows
+                    # a stale row at the destination (a file deleted by hand, say): it goes with its child rows
                     stale = [x[0] for x in con.execute("SELECT id FROM Images WHERE album = ? AND name = ? AND id != ?", (r["to_album"], r["final"], r["id"]))]
                     if stale:
                         deletion.drop_rows(con, stale)
@@ -421,12 +409,12 @@ def move_photos(ids: list, album_id, require_digikam_closed: bool = True, new_na
     return {"moved": [{"id": r["id"], "name": r["final"], "path": r["dst"]} for r in moved], "failed": failed}
 
 
-def rename_photo(photo_id: int, new_name: str, require_digikam_closed: bool = True) -> dict:
-    with dkdb.reader() as con:
+def rename_photo(photo_id: int, new_name: str) -> dict:
+    with libdb.reader() as con:
         rows = _rows(con, [int(photo_id)])
     if not rows:
-        raise SyncError("That photo is not in the library.")
-    return move_photos([int(photo_id)], rows[0]["album"], require_digikam_closed, new_name)
+        raise LibraryError("That photo is not in the library.")
+    return move_photos([int(photo_id)], rows[0]["album"], new_name)
 
 
 # ---- folders
@@ -434,12 +422,12 @@ def _folder(con, album_id: int) -> dict:
     return album_of(con, int(album_id))
 
 
-def rename_by_pattern(ids: list, pattern: str, require_digikam_closed: bool = True) -> dict:
+def rename_by_pattern(ids: list, pattern: str) -> dict:
     """Rename library files by a date pattern (export.name_for): the ids stay, sidecars move along, every one is in
     the change log with undo. The new names are worked out first, then every file is renamed in one batch (one
     preflight, one database transaction). Returns {renamed: [{id, name, was}], unchanged, failed}."""
     if pattern not in ("date", "date-name", "date-seq"):
-        raise SyncError("Unknown naming pattern")
+        raise LibraryError("Unknown naming pattern")
     con = index.open_index()
     try:
         rows = {r[0]: r for r in in_chunks(con, "SELECT id, album_id, name, ts FROM photos WHERE id IN ({ids})", map(int, ids))}
@@ -461,50 +449,48 @@ def rename_by_pattern(ids: list, pattern: str, require_digikam_closed: bool = Tr
             continue
         names[iid], was[iid] = new, name
     if names:
-        r = move_photos(list(names), None, require_digikam_closed, names=names)
+        r = move_photos(list(names), None, names=names)
         out["renamed"] = [{"id": m["id"], "name": m["name"], "was": was.get(m["id"])} for m in r["moved"]]
         out["failed"] = r["failed"]
     return out
 
 
-def rename_folder(album_id: int, new_name: str, require_digikam_closed: bool = True) -> dict:
+def rename_folder(album_id: int, new_name: str) -> dict:
     """Rename a folder on disk and in the database (its subfolders' paths follow)."""
-    return move_folder(album_id, None, require_digikam_closed, new_name)
+    return move_folder(album_id, None, new_name)
 
 
-def move_folder(album_id: int, new_parent_id, require_digikam_closed: bool = True, new_name: str = None) -> dict:
+def move_folder(album_id: int, new_parent_id, new_name: str = None) -> dict:
     """Move a folder under another (new_parent_id; None keeps its parent), optionally with a new name."""
-    db_path = dkdb.sqlite_path()
-    dbsync.preflight(db_path, require_digikam_closed, "folders")
-    with dkdb.reader() as con:
+    with libdb.reader() as con:
         src = _folder(con, album_id)
         if src["rel"] == "/":
-            raise SyncError("The root folder cannot be moved or renamed.")
+            raise LibraryError("The root folder cannot be moved or renamed.")
         if new_parent_id is None:
             parent_rel = src["rel"].rsplit("/", 1)[0] or "/"
             parent = {"root": src["root"], "rel": parent_rel, "dir": src["dir"].parent}
         else:
             parent = _folder(con, new_parent_id)
             if parent["root"] != src["root"]:
-                raise SyncError("Folders can be moved within one album root only.")
+                raise LibraryError("Folders can be moved within one album root only.")
             if parent["rel"] == src["rel"] or parent["rel"].startswith(src["rel"].rstrip("/") + "/"):
-                raise SyncError("A folder cannot be moved into itself.")
+                raise LibraryError("A folder cannot be moved into itself.")
         name = clean_name(new_name, "folder") if new_name is not None else src["dir"].name
         new_rel = (parent["rel"].rstrip("/") + "/" + name) if parent["rel"] != "/" else "/" + name
         if new_rel == src["rel"]:
             return {"id": src["id"], "path": src["rel"]}
         if con.execute("SELECT 1 FROM Albums WHERE albumRoot = ? AND relativePath = ?", (src["root"], new_rel)).fetchone() or (parent["dir"] / name).exists():
-            raise SyncError("A folder with that name is already there.")
+            raise LibraryError("A folder with that name is already there.")
         children = con.execute("SELECT id, relativePath FROM Albums WHERE albumRoot = ? AND (relativePath = ? OR relativePath LIKE ?)",
                                (src["root"], src["rel"], src["rel"].rstrip("/") + "/%")).fetchall()
         prefix = src["rel"].rstrip("/") + "/"
         children = [(aid, rel) for aid, rel in children if rel == src["rel"] or rel.startswith(prefix)]  # LIKE treats _ and % in names as wildcards
     if not src["dir"].is_dir():
-        raise SyncError(f"The folder is not on disk here: {src['dir']}")
+        raise LibraryError(f"The folder is not on disk here: {src['dir']}")
     new_dir = parent["dir"] / name
     shutil.move(str(src["dir"]), str(new_dir))
     try:
-        with dbsync.write_transaction(db_path, require_digikam_closed) as con:
+        with writes.write_transaction() as con:
             for aid, rel in children:
                 con.execute("UPDATE Albums SET relativePath = ? WHERE id = ?", (new_rel + rel[len(src["rel"]):] if rel != src["rel"] else new_rel, aid))
     except BaseException:

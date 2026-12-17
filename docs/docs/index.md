@@ -11,7 +11,7 @@ or all thirteen, each in a folder of the suite's address.
 | App | What it is | Where | Source |
 | --- | --- | --- | --- |
 | [ioStart](apps/iostart.md) | The start page: a tile per app, search, weather, bookmarks | `/` | [iostart](https://github.com/avandeputte/iosuite/tree/main/iostart) |
-| [ioPix](apps/iopix.md) | Photos: a web app for a photo library, with or without digiKam | `/pix/` | [iopix](https://github.com/avandeputte/iosuite/tree/main/iopix) |
+| [ioPix](apps/iopix.md) | Photos: a web app for a photo library | `/pix/` | [iopix](https://github.com/avandeputte/iosuite/tree/main/iopix) |
 | [ioNote](apps/ionote.md) | Notes, clipboard snippets and screenshots, with Mac and iPhone apps | `/notes/` | [ionote](https://github.com/avandeputte/iosuite/tree/main/ionote) |
 | [ioCalendar](apps/iocalendar.md) | The family calendar, over CalDAV on every phone | `/calendar/` | [iocalendar](https://github.com/avandeputte/iosuite/tree/main/iocalendar) |
 | [ioTask](apps/iotask.md) | The family's task lists, in Apple Reminders and every tasks app over CalDAV | `/tasks/` | [iotask](https://github.com/avandeputte/iosuite/tree/main/iotask) |

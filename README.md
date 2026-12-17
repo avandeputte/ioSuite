@@ -40,7 +40,7 @@ Cloudflare, AI assistants (MCP), updates, configuration, and a page for each app
 | [`iomoney/`](iomoney/) | ioMoney | household finances | `/money/` |
 | [`iodocs/`](iodocs/) | ioDocs | family papers: passports, licenses, policies, certificates | `/docs/` |
 | [`iohealth/`](iohealth/) | ioHealth | health data from the iPhone | `/health/` |
-| [`iopix/`](iopix/) | ioPix | the photo library, with or without digiKam | `/pix/` |
+| [`iopix/`](iopix/) | ioPix | the photo library | `/pix/` |
 | [`iodns/`](iodns/) | ioDNS | admin tool: the DNS console | `/dns/` |
 | [`iobackup/`](iobackup/) | ioBackup | admin tool: database backups | `/backup/` |
 | [`iosuite_shared/`](iosuite_shared/) | | what every app uses: accounts, sign-in, roles, settings, the host, the `iosuite` command | |

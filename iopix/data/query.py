@@ -222,7 +222,6 @@ FILTERS = [
     _each("burst", "burst = ?", cast=int),
     _each("obj", "objects LIKE ?", cast=lambda v: f"%,{v},%"),
     _people_count, _faces,
-    _flag("edited", {"1": "edited = 1"}),
     _flag("dupes", {"1": "(hash, size) IN (SELECT hash, size FROM photos WHERE hash IS NOT NULL AND hash != '' "
                          "GROUP BY hash, size HAVING count(*) > 1)"}),
     # every tag must match; child tags count
@@ -230,7 +229,7 @@ FILTERS = [
     _each("nottag", "id NOT IN (SELECT photo_id FROM photo_tags WHERE tag_id IN (SELECT tag FROM tag_closure WHERE anc = ?))", cast=int),
     _albums,
     *(_any_of_text(k, k) for k in ("camera", "lens", "fmt", "creator", "place", "region", "country")),
-    *(_any_of_int(k, k) for k in ("pick", "color", "year", "month")),
+    *(_any_of_int(k, k) for k in ("year", "month")),
     _date("from", "day >= ?"), _date("to", "day <= ?"), _date("md", "md = ?", re.compile(r"^\d\d-\d\d$")),
     _rating,
     _flag("type", {"video": "video = 1", "photo": "video = 0"}),

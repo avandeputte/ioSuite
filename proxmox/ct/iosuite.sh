@@ -2,8 +2,8 @@
 # ioSuite LXC for Proxmox VE, in the community-scripts (ProxmoxVE) framework layout: this is the ct/ script;
 # proxmox/install/iosuite-install.sh runs inside the container.
 #
-# After the framework's own questions (resources, network) it asks two things only the host knows: a folder of photos
-# on this host to hand to ioPix (bind-mounted; empty: none), and the folder with digiKam's digikam4.db (empty: none).
+# After the framework's own questions (resources, network) it asks the one thing only the host knows: a folder of
+# photos on this host to hand to ioPix (bind-mounted; empty: none).
 # It creates the container, then runs the suite's own installer inside it (install.sh), on this terminal: that asks what
 # a new machine is asked (the apps, the database server, the first admin) and starts the service.
 #
@@ -12,8 +12,8 @@
 #   bash -c "$(curl -fsSL https://raw.githubusercontent.com/avandeputte/iosuite/main/proxmox/ct/iosuite.sh)"
 #
 # Without questions: IOSUITE_INSTALL="--yes --mariadb --admin alex --apps iostart,iocalendar" holds the installer's
-# options (see the top of install.sh), IOSUITE_PHOTOS=/mnt/photos and IOSUITE_DIGIKAM=/mnt/digikamDB the two folders
-# ("" for none), and the passwords come from ADMIN_PASSWORD, IOSUITE_DB_PASSWORD and DB_ADMIN_PASSWORD in the
+# options (see the top of install.sh), IOSUITE_PHOTOS=/mnt/photos the photos folder ("" for none), and the
+# passwords come from ADMIN_PASSWORD, IOSUITE_DB_PASSWORD and DB_ADMIN_PASSWORD in the
 # environment: they go into the container in a file only root reads, removed once read, never as arguments.
 export COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/avandeputte/iosuite/main/proxmox}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
@@ -40,18 +40,13 @@ catch_errors
 REPO="${IOSUITE_REPO:-avandeputte/iosuite}"
 BRANCH="${IOSUITE_BRANCH:-main}"
 
-# ---- what only this host knows (whiptail; IOSUITE_PHOTOS and IOSUITE_DIGIKAM in the environment skip the questions)
-ask_host_folders() {
+# ---- what only this host knows (whiptail; IOSUITE_PHOTOS in the environment skips the question)
+ask_host_folder() {
   local bt="ioSuite"
   if [[ -z "${IOSUITE_PHOTOS+x}" ]]; then
     IOSUITE_PHOTOS=$(whiptail --backtitle "$bt" --inputbox "ioPix: a folder on this Proxmox host with your photos, bind-mounted into the container (empty: none, or you do not install ioPix)" 11 76 "" 3>&1 1>&2 2>&3) || exit 1
   fi
   [[ -z "$IOSUITE_PHOTOS" || -d "$IOSUITE_PHOTOS" ]] || { msg_error "Folder not found on this host: $IOSUITE_PHOTOS"; exit 1; }
-  if [[ -n "$IOSUITE_PHOTOS" && -z "${IOSUITE_DIGIKAM+x}" ]]; then
-    IOSUITE_DIGIKAM=$(whiptail --backtitle "$bt" --inputbox "ioPix: the folder on this host with digiKam's digikam4.db (empty: no digiKam, or its database is on a MySQL server: set that in Settings afterwards)" 11 76 "" 3>&1 1>&2 2>&3) || exit 1
-  fi
-  IOSUITE_DIGIKAM="${IOSUITE_DIGIKAM:-}"
-  [[ -z "$IOSUITE_DIGIKAM" || -f "$IOSUITE_DIGIKAM/digikam4.db" ]] || { msg_error "digikam4.db not found in $IOSUITE_DIGIKAM"; exit 1; }
   if [[ -n "$IOSUITE_PHOTOS" ]]; then  # ioPix reads a whole library: room for its thumbnails and models
     (( var_cpu < 4 )) && var_cpu=4; (( var_ram < 4096 )) && var_ram=4096; (( var_disk < 24 )) && var_disk=24
   fi
@@ -71,7 +66,7 @@ function update_script() {
   exit
 }
 
-if command -v pveversion >/dev/null 2>&1; then ask_host_folders; fi  # on the Proxmox host; inside the container `update` needs no answers
+if command -v pveversion >/dev/null 2>&1; then ask_host_folder; fi  # on the Proxmox host; inside the container `update` needs no answers
 start
 build_container
 description
@@ -81,10 +76,6 @@ if [[ -n "$IOSUITE_PHOTOS" ]]; then
   msg_info "Handing the photos to the container"
   pct set "$CTID" -mp0 "$IOSUITE_PHOTOS,mp=/mnt/photos" >/dev/null
   SET+=" --set iopix.PHOTOS_ROOT=/mnt/photos"
-  if [[ -n "$IOSUITE_DIGIKAM" ]]; then
-    pct set "$CTID" -mp1 "$IOSUITE_DIGIKAM,mp=/mnt/digikamDB" >/dev/null
-    SET+=" --set iopix.DIGIKAM_DB_DIR=/mnt/digikamDB --set iopix.DIGIKAM_DB_TYPE=sqlite"
-  fi
   pct reboot "$CTID" >/dev/null  # the mounts appear at the next start
   for _ in $(seq 1 30); do pct exec "$CTID" -- test -d /mnt/photos 2>/dev/null && break; sleep 1; done
   msg_ok "Photos at /mnt/photos in the container"

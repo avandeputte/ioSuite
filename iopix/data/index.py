@@ -1,11 +1,4 @@
-"""Builds the app's own search index from the library tables (library.py).
-
-The library tables in the viewer's database carry digiKam's columns. While Sync with digiKam is on
-they are copied from digiKam's database whenever it changed (refresh_library); with sync off, or
-when digiKam's database is unreachable, they are what the viewer has, and the index is built from
-them either way, with one code path. The build also keeps pix_photo_identity, the viewer's stable
-identity for a photo (digiKam's uniqueHash and size), through which favorites, albums, edits and
-analysis results follow a photo if digiKam ever renumbers it.
+"""Builds the search index from the library tables (library/tables.py).
 
 The result is a small denormalised SQLite file with a full-text table, stored in the app's data
 folder and swapped in atomically. Bump SCHEMA_VERSION whenever the tables, indexes or the meaning
@@ -26,32 +19,32 @@ from pathlib import Path
 from urllib.parse import quote
 
 from iopix.ai import analysis, jerseys, moments, ocrwords, smartcrop, videos
-from iopix import config, jobs
-from iopix.digikam import dkdb, library
-from iopix.photos import dateprecision, edits
+from iopix import config
+from iopix.library import db as libdb, tables
+from iopix.photos import dateprecision
 from iopix.geo import places
-from iopix.data import state as appstate, appdb
-from iopix.digikam.dkdb import chunked, in_chunks
+from iopix.data import appdb
+from iopix.library.db import chunked, in_chunks
 
 log = logging.getLogger("iopix.data.index")
-SOURCE_ERRORS = (*appdb.Error, OSError, dkdb.SyncError)  # digiKam's database cannot be read right now
+SOURCE_ERRORS = (*appdb.Error, OSError, libdb.LibraryError)  # the library cannot be read right now
 
 
 class Unavailable(Exception):
-    """Neither digiKam's database nor a copy of the library can be read."""
+    """The library cannot be read."""
 
 SCHEMA = """
 CREATE TABLE photos (
     id INTEGER PRIMARY KEY, album_id INTEGER, name TEXT, path TEXT,
     taken TEXT, ts INTEGER, day TEXT, year INTEGER, month INTEGER, md TEXT,
     w INTEGER, h INTEGER, fmt TEXT, video INTEGER, duration REAL,
-    size INTEGER, rating INTEGER, pick INTEGER, color INTEGER,
+    size INTEGER, rating INTEGER,
     camera TEXT, make TEXT, model TEXT, lens TEXT,
     aperture REAL, focal REAL, focal35 REAL, exposure REAL, iso INTEGER, flash INTEGER,
     lat REAL, lon REAL, alt REAL,
     title TEXT, caption TEXT, creator TEXT, copyright TEXT,
     place TEXT, region TEXT, country TEXT,
-    hash TEXT, modified TEXT, mts INTEGER, ntags INTEGER, extra TEXT, edited INTEGER,
+    hash TEXT, modified TEXT, mts INTEGER, ntags INTEGER, extra TEXT,
     sharp REAL, sharpn REAL, bright REAL, clip_lo REAL, clip_hi REAL, faceq REAL,
     npeople INTEGER, objects TEXT, ocr TEXT, burst INTEGER, burst_best INTEGER, caption_ai TEXT,
     dprec INTEGER, aesth REAL, aesthn REAL, focusn REAL, eyes_checked INTEGER, eyes_closed INTEGER, reject TEXT, jerseys TEXT, focus TEXT
@@ -73,99 +66,34 @@ CREATE INDEX faces_kind ON faces (kind);
 CREATE INDEX faces_photo ON faces (photo_id);
 CREATE INDEX faces_tag ON faces (tag_id);
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE pending_seen (photo_id INTEGER PRIMARY KEY, stamp INTEGER);
 CREATE VIRTUAL TABLE fts USING fts5(
     name, album, title, caption, tags, people, camera, misc, ocr, caption_ai, speech,
     tokenize = "unicode61 remove_diacritics 2", prefix = '1 2 3'
 );
 """
 
-PICK = {"Pick Label None": 0, "Pick Label Rejected": 1, "Pick Label Pending": 2, "Pick Label Accepted": 3}
-COLORS = ["None", "Red", "Orange", "Yellow", "Green", "Blue", "Magenta", "Gray", "Black", "White"]
-COLOR = {f"Color Label {n}": i for i, n in enumerate(COLORS)}
 MONTHS = ["", "January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
 SPECIAL_PERSON_PROPS = ("unknownPerson", "ignoredPerson", "unconfirmedPerson")
-SCHEMA_VERSION = "18"  # 10: folder date, category and chosen cover; 11: AI descriptions without filler; 12: dprec (approximate dates); 13: photo quality (aesthetic, focus, eyes, likely rejects); 14: text in photos kept to words (ocrwords); 15: jersey numbers; 16: focus point for cropped thumbnails; 17: speech in videos (fts column); 18: pending_seen (the remembered edits the index reflects) and the version's parts, for updates in place
+SCHEMA_VERSION = "19"  # 10: folder date, category and chosen cover; 11: AI descriptions without filler; 12: dprec (approximate dates); 13: photo quality (aesthetic, focus, eyes, likely rejects); 14: text in photos kept to words (ocrwords); 15: jersey numbers; 16: focus point for cropped thumbnails; 17: speech in videos (fts column); 18: the version's parts, for updates in place; 19: no pick or colour labels, no edits waiting
 RECT_RE = re.compile(r'x="(-?\d+)" y="(-?\d+)" width="(\d+)" height="(\d+)"')
 
 
-def source_version() -> str:
-    """Changes whenever digiKam writes to its database."""
-    return dkdb.source_version(quick=True)  # the watcher's 20-second poll: the cheap check first (dkdb)
-
-
-def sync_enabled() -> bool:
-    return dkdb.sync_enabled()
-
-
-# whether digiKam's database answered the last time it was needed, and what the index was last built from
-offline = {"since": None, "error": None, "checked": None}
-last_source = {"kind": None, "version": None}
-_offline_lock = threading.Lock()
-
-
-def _set_online():
-    with _offline_lock:
-        if offline["since"]:
-            log.info("digiKam's database is reachable again")
-        offline.update(since=None, error=None, checked=int(time.time()))
-
-
-def _set_offline(err):
-    with _offline_lock:
-        if not offline["since"]:
-            log.warning("digiKam's database is unreachable; working from the viewer's copy of the library: %s", err)
-            offline["since"] = int(time.time())
-        offline.update(error=str(err)[:jobs.ERROR_TEXT_MAX], checked=int(time.time()))
-
-
-def mirror_info() -> dict:
-    """{source, taken, photos, local_changes} of the library tables, or None when they were never filled."""
-    d = library.info()
-    if not d.get("taken"):
-        return None
-    return {"source": d.get("source"), "taken": int(d.get("taken") or 0), "photos": int(d.get("photos") or 0),
-            "local_changes": int(d.get("local_changes") or 0), "changed": int(d.get("changed") or 0) or None}
-
-
-conflict = {"digikam": None}  # digiKam's version while the library holds changes made with sync off
+last_source = {"kind": None, "version": None}  # what the index was last built from
 
 
 def probe() -> tuple:
-    """Where the next build reads from. ('digikam', its version): sync on, digiKam answers, and the library
-    holds nothing digiKam lacks; the library tables are refreshed from it first. ('library', their version):
-    sync off, digiKam unreachable, or changes made with sync off that a copy would overwrite. With no digiKam
-    at all, a library never filled is started fresh first."""
-    m = mirror_info()
-    if not m and dkdb.no_digikam() and library.start_new():
-        m = mirror_info()
-    if sync_enabled():
-        try:
-            v = dkdb.source_version()
-            _set_online()
-            if m and m["local_changes"]:
-                conflict["digikam"] = v
-                return "library", library.version()
-            conflict["digikam"] = None
-            return "digikam", v
-        except SOURCE_ERRORS as e:
-            _set_offline(e)
-    if not m:
-        raise Unavailable("digiKam's database cannot be read and the viewer has no copy of the library yet"
-                          + (f": {offline['error']}" if offline.get("error") and sync_enabled() else " (Sync with digiKam is off)"))
-    return "library", library.version()
+    """Where the next build reads from: ("library", its version). A library that does not exist yet is started
+    first, empty, on the photo folder."""
+    try:
+        if not tables.started():
+            tables.start_new()
+        return "library", tables.version()
+    except appdb.Error as e:
+        raise Unavailable(f"the library cannot be read: {e}") from e
 
 
-def status() -> dict:
-    """For /api/status and the banner."""
-    m = mirror_info()
-    return {"sync": sync_enabled(), "none": dkdb.no_digikam(), "reachable": offline["since"] is None, "since": offline["since"], "error": offline["error"],
-            "source": last_source["kind"], "mirror": m, "localChanges": (m or {}).get("local_changes", 0),
-            "conflict": bool(conflict["digikam"]) and sync_enabled()}
-
-
-# ---- the rows the index is built from, read with digiKam's table names (from the library tables)
+# ---- the rows the index is built from
 IMAGE_SQL = """
     SELECT i.id, i.album, i.name, i.fileSize, i.uniqueHash, i.modificationDate, i.category,
            ii.rating, ii.creationDate, ii.orientation, ii.width, ii.height, ii.format,
@@ -183,7 +111,7 @@ IMAGE_SQL = """
 
 
 def read_rows(src, ids=None) -> dict:
-    """One consistent snapshot of what the index needs, through a connection that speaks digiKam's names. With
+    """One consistent snapshot of what the index needs, from a connection to the library. With
     `ids`, the per-photo tables hold only those photos' rows (the index updated in place); the albums and the
     tags are small and always read whole."""
     src.begin_read()
@@ -206,8 +134,7 @@ def read_rows(src, ids=None) -> dict:
             "albums": [tuple(r) for r in q("SELECT id, albumRoot, relativePath, caption, date, collection, icon FROM Albums")],
             "tags": [tuple(r) for r in q("SELECT id, pid, name, icon FROM Tags")],
             "tagprops": [tuple(r) for r in q("SELECT tagid, property, value FROM TagProperties")],
-            # in one order whichever database answers (digiKam's or the copy): a photo's tags and faces are listed the same
-            # by a full build and by an update in place
+            # in one order: a photo's tags and faces are listed the same by a full build and by an update in place
             "imagetags": sorted(per_photo("SELECT imageid, tagid FROM ImageTags{only}")),
             "regions": sorted(per_photo("SELECT imageid, tagid, property, value FROM ImageTagProperties "
                                         "WHERE property IN ('tagRegion', 'autodetectedFace', 'ignoredFace'){also}"),
@@ -221,68 +148,19 @@ def read_rows(src, ids=None) -> dict:
         src.rollback()
 
 
-_copy_lock = threading.Lock()
-_copy_wanted = threading.Event()
-
-
-def refresh_library_soon():
-    """Bring the viewer's copy of the library up to date in the background, one copy at a time; changes that
-    arrive meanwhile are folded into one more copy. Skipped when sync was turned off since, or when the copy
-    holds changes made with sync off (those are merged, never overwritten)."""
-    _copy_wanted.set()
-    if _copy_lock.locked():
-        return
-
-    def run():
-        with _copy_lock:
-            while _copy_wanted.is_set():
-                _copy_wanted.clear()
-                try:
-                    m = mirror_info()
-                    if not sync_enabled() or (m and m["local_changes"]):
-                        return
-                    if m and m["source"] == dkdb.source_version():
-                        continue
-                    refresh_library()
-                except SOURCE_ERRORS as e:
-                    log.info("the library copy was not refreshed (digiKam unreachable): %s", e)
-                except Exception as e:
-                    log.warning("the library copy was not refreshed: %s", e, exc_info=True)
-    threading.Thread(target=run, name="library-copy", daemon=True).start()
-
-
-def refresh_library():
-    """Copy digiKam's tables into the library tables (one snapshot, one transaction)."""
-    src = dkdb.connect(write=False, real=True)
-    try:
-        src.begin_read()
-        library.copy_from_digikam(src)
-    finally:
-        src.rollback()
-        src.close()
-
-
-def mirror_tag_paths(photo_ids: list) -> dict:
-    """{photo id: [tag paths]} from the library tables (every tag but digiKam's internal ones)."""
+def tag_paths(photo_ids: list) -> dict:
+    """{photo id: [tag paths]} from the library: every tag a photo carries, the people on it among them."""
     ids = [int(x) for x in photo_ids]
-    con = library.connect()
+    con = tables.connect()
     try:
-        tags = dkdb.tag_tree(con)
-        internal = {r[0] for r in con.execute("SELECT tagid FROM TagProperties WHERE property = 'internalTag'").fetchall()}
+        tags = libdb.tag_tree(con)
         out = {}
         for iid, tid in in_chunks(con, "SELECT imageid, tagid FROM ImageTags WHERE imageid IN ({ids})", ids):
-            if tid in tags and tid not in internal:
-                out.setdefault(iid, []).append(dkdb.tag_path(tags, tid))
+            if tid in tags:
+                out.setdefault(iid, []).append(libdb.tag_path(tags, tid))
     finally:
         con.close()
     return {iid: out.get(iid, []) for iid in ids}
-
-
-# ---- photo_ids: the viewer's identity for a photo, and viewer data following a renumbered photo
-REKEY = [("pix_favorite_photos", "photo_id"), ("pix_album_photos", "photo_id"), ("pix_pending_edits", "photo_id"), ("pix_ai_scans", "photo_id"), ("pix_ai_quality", "photo_id"),
-         ("pix_ai_text", "photo_id"), ("pix_ai_face_count", "photo_id"), ("pix_ai_objects", "photo_id"), ("pix_ai_descriptions", "photo_id"), ("pix_ai_looks", "photo_id"), ("pix_ai_face_ages", "photo_id"), ("pix_ai_face_embeddings", "photo_id"),
-         ("pix_ai_person_references", "photo_id"), ("pix_metadata_check", "photo_id"), ("pix_image_data_checksums", "photo_id"), ("pix_photo_history", "photo_id"), ("pix_quality_accepted", "photo_id"),
-         ("pix_ai_similar_photos", "photo_id"), ("pix_ai_similar_photos", "similar_photo_id")]
 
 
 REJECT_REASONS = {"blur": "Blurry all over", "eyes": "Eyes closed", "burst": "A better frame of the same burst exists", "exposure": "Nearly black or blown out"}
@@ -312,108 +190,13 @@ def likely_rejects(con, bursts: dict) -> list:
     return out
 
 
-def sync_photo_ids(images: list, paths: dict) -> dict:
-    """images: the raw image rows just read from digiKam; paths: {digiKam id: full path}. Gives every
-    photo a viewer id once, and when a file (same uniqueHash and size) comes back under another digiKam
-    id, moves the viewer's rows about it to the new id. Returns {old digiKam id: new} for what moved."""
-    now = int(time.time())
-    current = {}
-    for r in images:
-        iid, name, size, uhash = r[0], r[2], r[3], r[4]
-        if uhash:
-            current[iid] = (uhash, size, paths.get(iid), name)
-    with appstate.lock:
-        con = appstate.connect()
-        try:
-            rows = con.execute("SELECT id, dk_id, hash, size, path, name, last_seen_at FROM pix_photo_identity").fetchall()
-            by_key, by_dk, stored = {}, {}, {}
-            for vid, dk, h, sz, pth, nm, seen in rows:
-                by_key.setdefault((h, sz), []).append((vid, dk))
-                stored[vid] = (dk, pth, nm, seen or 0)
-                if dk is not None:
-                    by_dk[dk] = (vid, h, sz)
-            inserts, updates, rewritten, touched, remap = [], [], [], [], {}
-            claimed = set()  # rows a renumbered photo has taken over: one photo each
-            # a file at its row's own path goes first, so that a renumbered photo keeps its row even when a copy of
-            # the same bytes appeared elsewhere in the same build (the copy is then a new photo, not the other way)
-            at_home = lambda item: any(stored[v][1] == item[1][2] for v, _d in by_key.get(item[1][:2], ()))  # noqa: E731
-            # only what changed is written: on MySQL every statement is a round trip, and a statement per photo
-            # on every build (30,000 of them) made each rebuild seconds slower. last_seen is refreshed daily.
-            for dk, (h, sz, path, name) in sorted(current.items(), key=lambda item: not at_home(item)):
-                known = by_key.get((h, sz))
-                match = next(((v, d) for v, d in known if d == dk), None) if known else None
-                if match is None and known:
-                    # the same bytes under another number: that photo's row follows it only when its old number is
-                    # gone (digiKam renumbered it); while both numbers exist they are two copies, each its own photo
-                    match = next(((v, d) for v, d in known if (d is None or d not in current) and v not in claimed), None)
-                    if match:
-                        claimed.add(match[0])
-                if match:
-                    vid, old = match
-                    if old != dk and old is not None and old not in current:
-                        remap[old] = dk  # the same file under a new number
-                    was = stored.get(vid)
-                    if not was or was[0] != dk or was[1] != path or was[2] != name:
-                        updates.append((dk, path, name, now, vid))
-                    elif now - was[3] > 7 * 86400:  # seen again: a weekly touch, in bulk (30,000 single UPDATEs took tens of seconds on MySQL)
-                        touched.append(vid)
-                elif dk in by_dk and stored[by_dk[dk][0]][1] == path:
-                    # the same file under the same number, rewritten in place (metadata written into it, a lossless
-                    # rotate or crop, digiKam's rescan after one): the photo keeps its viewer id
-                    rewritten.append((h, sz, name, now, by_dk[dk][0]))
-                else:  # new, or the number now stands for another file: that is a different photo
-                    inserts.append((dk, h, sz, path, name, now, now))
-            if remap:
-                rekey(con, remap)
-            # a number that now belongs to a different file is taken away from the row that had it
-            kept = {vid for _h, _s, _n, _t, vid in rewritten}
-            taken = [(vid,) for dk, (vid, h, sz) in by_dk.items() if dk in current and (h, sz) != current[dk][:2] and vid not in kept]
-            if rewritten:
-                con.executemany("UPDATE pix_photo_identity SET hash = ?, size = ?, name = ?, last_seen_at = ? WHERE id = ?", rewritten)
-            if taken:
-                con.executemany("UPDATE pix_photo_identity SET dk_id = NULL WHERE id = ?", taken)
-            if updates:
-                con.executemany("UPDATE pix_photo_identity SET dk_id = ?, path = ?, name = ?, last_seen_at = ? WHERE id = ?", updates)
-            for part in chunked(touched, 500):
-                con.execute(f"UPDATE pix_photo_identity SET last_seen_at = ? WHERE id IN ({','.join('?' * len(part))})", (now, *part))
-            if inserts:
-                con.executemany("INSERT INTO pix_photo_identity (dk_id, hash, size, path, name, first_seen_at, last_seen_at) VALUES (?,?,?,?,?,?,?)", inserts)
-            con.commit()
-        except BaseException:
-            con.rollback()
-            raise
-        finally:
-            con.close()
-    if remap:
-        log.warning("digiKam renumbered %d photos; the viewer's data about them follows: %s", len(remap),
-                    ", ".join(f"{a}->{b}" for a, b in list(remap.items())[:10]))
-        try:
-            from iopix.ai import semantic  # lazy: ai.semantic -> thumbs -> photos.edits -> data.index would be an import cycle
-            semantic.remap_ids(remap)
-        except Exception as e:  # the embeddings are recomputed for those photos instead
-            log.warning("content-search embeddings were not renumbered (%s); they are recomputed", e)
-    return remap
-
-
-def rekey(con, remap: dict):
-    """Move the viewer's rows about renumbered photos to their new ids, in two passes through negative
-    ids so a swap of two numbers cannot collide. A row already under a new id that belongs to a photo
-    which is gone for good is dropped first (its photo no longer exists under any id)."""
-    targets = set(remap.values()) - set(remap)
-    for table, col in REKEY:
-        if targets:
-            con.execute(f"DELETE FROM {table} WHERE {col} IN ({','.join(map(str, targets))})")
-        con.executemany(f"UPDATE {table} SET {col} = ? WHERE {col} = ?", [(-new, old) for old, new in remap.items()])
-        con.execute(f"UPDATE {table} SET {col} = -{col} WHERE {col} < 0")
-
-
 def open_index(path: Path = config.INDEX_DB) -> sqlite3.Connection:
     """A read-only connection to the index (plain tuples; callers wanting rows set row_factory)."""
     return sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True)
 
 
 def parse_dt(s):
-    """digiKam stores naive local 'YYYY-MM-DDTHH:MM:SS.mmm'. The timestamp we
+    """The library stores naive local 'YYYY-MM-DDTHH:MM:SS.mmm'. The timestamp we
     keep is that wall-clock time as if it were UTC, so it sorts and displays
     as the time on the camera."""
     if not s:
@@ -442,7 +225,7 @@ _build_lock = threading.Lock()  # one build at a time in this process: the watch
 class _Hidden:
     """Photos on their way to the trash: out of the index at once (drop_photos), and out of every build until a build
     that STARTED after their move finished has been swapped in. Letting go as soon as the move was done was a gap: a
-    build that had read digiKam's rows before the move, and finished after it, put the photo back until the next build.
+    build that had read the library's rows before the move, and finished after it, put the photo back until the next build.
     Behaves as the set it used to be (add, discard, update, difference_update, in, iteration) plus release() and let_go()."""
 
     def __init__(self):
@@ -488,7 +271,7 @@ def _drop(con, ids):
 
 def drop_photos(ids, dst_path: Path = config.INDEX_DB):
     """Take photos out of the live index now (moved to the trash in the background); builds leave them out
-    too until HIDDEN lets go of them, once digiKam's rows say where they are."""
+    too until HIDDEN lets go of them, once the library's rows say where they are."""
     if not dst_path.exists():
         raise RuntimeError("the index is not built yet")
     con = sqlite3.connect(str(dst_path), timeout=15)
@@ -504,76 +287,20 @@ def drop_photos(ids, dst_path: Path = config.INDEX_DB):
 
 
 def build(dst_path: Path = config.INDEX_DB, source: tuple = None) -> dict:
-    """Read everything the index needs, from digiKam's database (and refresh the viewer's copy of it)
-    or from that copy when digiKam cannot be read, then write a fresh index file and swap it in.
+    """Read everything the index needs from the library, then write a fresh index file and swap it in.
     Returns the stats also stored in the index's meta table."""
     with _build_lock:
-        stats = _build(dst_path, source)
-    if stats["resolved_edits"] and Path(dst_path) == config.INDEX_DB:  # digiKam now agrees with these edits; stop tracking them
-        _settle(Path(dst_path), stats)
-    return stats
-
-
-def _settle(dst_path: Path, stats: dict):
-    """After a build or an update in place that found edits digiKam has caught up with: they are forgotten, which
-    changes the edits' signature, a part of the version the index was just stamped with. The stamp and the edits
-    the index says it reflects (pending_seen) follow, or ensure_fresh would do the same work once more. Outside
-    the build lock: forgetting an edit takes the edits' lock, which a caller of build() may hold."""
-    edits.resolved(stats["resolved_edits"], stats.get("resolved_snapshot"))
-    stamps, now = stats["stamps"], edits.pending_stamps()
-    gone = [i for i, st in stamps.items() if now.get(i) != st]  # forgotten, or edited again meanwhile (then seen as changed)
-    parts = {**stats["parts"], "edits": edits.signature_of(now)}
-    try:
-        con = sqlite3.connect(str(dst_path), timeout=15, isolation_level=None)
-        try:
-            con.execute("PRAGMA journal_mode = MEMORY")
-            con.execute("BEGIN IMMEDIATE")
-            if con.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()[0] == stats["version"]:  # still the index this is about
-                con.executemany("DELETE FROM pending_seen WHERE photo_id = ?", [(i,) for i in gone])
-                if all(stamps.get(i) == st for i, st in now.items()):  # nothing new since: the index reflects exactly the edits there are now
-                    con.execute("UPDATE meta SET value = ? WHERE key = 'version'", (":".join(parts.values()),))
-                    con.execute("UPDATE meta SET value = ? WHERE key = 'parts'", (json.dumps(parts),))
-            con.execute("COMMIT")
-        finally:
-            con.close()
-    except sqlite3.Error as e:
-        log.warning("the index version was not restamped after resolving edits (%s); one more update follows", e)
+        return _build(dst_path, source)
 
 
 def _read_source(source: tuple):
-    """The rows the index is built from. Returns (kind, version, raw rows, {root id: path}, read straight from digiKam)."""
+    """The rows the index is built from. Returns (kind, version, raw rows, {root id: path})."""
     kind, ver = source or probe()
-    raw = root_path = None
-    if kind == "digikam":
-        m = mirror_info()
-        try:
-            if not m:  # the very first copy: taken now, and the index is read from it
-                refresh_library()
-            elif m["source"] != ver:
-                # digiKam changed (often a change made here a moment ago): the index is read from digiKam
-                # itself, and the viewer's copy of the library follows in the background. Copying first put
-                # several seconds (on MariaDB) between a change and its showing up.
-                src = dkdb.connect(write=False, real=True)
-                try:
-                    raw = read_rows(src)
-                    root_path = dkdb.root_paths(src)
-                finally:
-                    src.close()
-                refresh_library_soon()
-        except SOURCE_ERRORS as e:
-            _set_offline(e)
-            if not m:
-                raise Unavailable(f"digiKam's database cannot be read and the viewer has no copy of the library yet: {e}") from e
-            kind, ver, raw = "library", library.version(), None
-    direct = raw is not None  # read straight from digiKam (the copy follows), or from the copy
-    if raw is None:
-        con = library.connect()
-        try:
-            raw = read_rows(con)
-            root_path = dkdb.root_paths(con)
-        finally:
-            con.close()
-    return kind, ver, raw, root_path, direct
+    con = tables.connect()
+    try:
+        return kind, ver, read_rows(con), libdb.root_paths(con)
+    finally:
+        con.close()
 
 
 def _album_rows(raw: dict) -> dict:
@@ -598,11 +325,11 @@ def _album_rows(raw: dict) -> dict:
 
 
 def _tag_rows(raw: dict):
-    """Every tag with its ancestors, full path and person flag. Returns (tags, props, internal, special, hidden):
-    hidden tags (digiKam's internal ones and the special face tags) are kept out of the index."""
-    # icon: the photo digiKam shows for the tag ("Set as Tag Thumbnail"); for people it is the face on that photo
+    """Every tag with its ancestors, full path and person flag. Returns (tags, props, hidden): the special face
+    tags (unnamed, suggested and ignored faces hang on them) are hidden, kept out of the index."""
+    # icon: the photo chosen as the tag's picture; for people it is the face on that photo
     tags = {tid: {"id": tid, "pid": pid, "name": name, "icon": icon} for tid, pid, name, icon in raw["tags"]
-            if tid != 0}  # MySQL's "_Digikam_root_tag_" row; pid 0 means "no parent" on both backends
+            if tid != 0}  # pid 0 means "no parent"; a row with id 0 is no tag
     props = defaultdict(set)
     for tid, prop, _ in raw["tagprops"]:
         props[tid].add(prop)
@@ -616,37 +343,26 @@ def _tag_rows(raw: dict):
             cur = tags[cur]["pid"]
         return out
 
-    internal_roots = {tid for tid, t in tags.items()
-                      if t["name"] == "_Digikam_Internal_Tags_" and not t["pid"]}
-    internal = {tid for tid in tags if tid in internal_roots or internal_roots & set(ancestors(tid))
-                or "internalTag" in props[tid]}
     special = {tid for tid in tags if props[tid] & set(SPECIAL_PERSON_PROPS)}
-    hidden = internal | special
     for tid, t in tags.items():
         t["anc"] = ancestors(tid)
         t["full"] = "/".join(tags[x]["name"] for x in reversed([tid] + t["anc"]))
-        t["person"] = 1 if "person" in props[tid] and tid not in hidden else 0
-    return tags, props, internal, special, hidden
+        t["person"] = 1 if "person" in props[tid] and tid not in special else 0
+    return tags, props, special
 
 
-def _side_tables(raw: dict, tags: dict, props: dict, internal: set, special: set, hidden: set) -> dict:
-    """What digiKam keeps in side tables, keyed by image id: tags, pick and color labels, faces, title and caption,
-    copyright fields and the other properties."""
-    img_tags, pick, color = defaultdict(list), {}, {}
+def _side_tables(raw: dict, tags: dict, props: dict, hidden: set) -> dict:
+    """What the library keeps in side tables, keyed by photo id: tags, faces, title and caption, copyright fields
+    and the other properties. `hidden`: the special face tags."""
+    special = hidden
+    img_tags = defaultdict(list)
     for iid, tid in raw["imagetags"]:
-        t = tags.get(tid)
-        if not t:
-            continue
-        if t["name"] in PICK and tid in internal:
-            pick[iid] = PICK[t["name"]]
-        elif t["name"] in COLOR and tid in internal:
-            color[iid] = COLOR[t["name"]]
-        elif tid not in hidden:
+        if tid in tags and tid not in hidden:
             img_tags[iid].append(tid)
 
     faces = []
-    # every kind of face digiKam knows: confirmed regions, faces it found but could not name
-    # (on its "Unknown" tag), suggestions it is not sure about, and faces told to ignore
+    # every kind of face: confirmed regions, faces found but not named (on the "Unknown" tag), suggested names,
+    # and faces told to ignore
     unknown_tag = next((tid for tid in special if "unknownPerson" in props[tid]), None)
     ignored_tag = next((tid for tid in special if "ignoredPerson" in props[tid]), None)
     for iid, tid, prop, val in raw["regions"]:
@@ -666,8 +382,8 @@ def _side_tables(raw: dict, tags: dict, props: dict, internal: set, special: set
         elif prop == "ignoredFace" and tid == ignored_tag:
             faces.append((iid, tid, *rect, "ignored"))
 
-    # digiKam's caption is type 1 and its title type 3 (2 is a headline, not shown); the x-default entry (the one the
-    # viewer edits and digiKam shows first), the authorless one if there are several; other languages are not shown
+    # a caption is type 1 and a title type 3 (2 is a headline, not shown); the x-default entry (the one the
+    # viewer edits), the authorless one if there are several; other languages are not shown
     title, caption, rank = {}, {}, {}
     for row in raw["comments"]:
         _, iid, typ, text = row[:4]
@@ -687,39 +403,17 @@ def _side_tables(raw: dict, tags: dict, props: dict, internal: set, special: set
     for iid, prop, val in raw["props"]:
         if val and val.strip() and set(val) - set("?, "):
             iprops[iid][prop] = val.strip()
-    return {"img_tags": img_tags, "pick": pick, "color": color, "faces": faces, "title": title, "caption": caption,
-            "copyright": copyright_, "iprops": iprops}
-
-
-def _edit_done(e: dict, db: dict, add: list, rem: list, unknown_tags: bool) -> bool:
-    """Whether digiKam's database already holds everything a pending edit asked for (then the edit is resolved)."""
-    g = e.get("gps")
-    lat_db, lon_db, alt_db = db["lat"], db["lon"], db["alt"]
-    gps_same = ("gps" not in e or (g is None and lat_db is None)
-                or (g is not None and lat_db is not None and abs(g["lat"] - lat_db) < 1e-6 and abs(g["lon"] - lon_db) < 1e-6
-                    and ((g.get("alt") is None and alt_db is None)
-                         or (g.get("alt") is not None and alt_db is not None and abs(float(g["alt"]) - float(alt_db)) < 0.05))))
-    dbcr, tids = db["copyright"], db["tids"]
-    return (("rating" not in e or e["rating"] == db["rating"])
-            and ("taken" not in e or e["taken"] == (db["taken"] or "")[:19])
-            and gps_same
-            and ("template" not in e or all((dbcr.get(k) or "") == (v or "") for k, v in e["template"].items()))
-            and ("pick" not in e or e["pick"] == db["pick"]) and ("color" not in e or e["color"] == db["color"])
-            and ("title" not in e or (e["title"] or None) == db["title"])
-            and ("caption" not in e or (e["caption"] or None) == db["caption"])
-            and all(t in tids for t in add) and not any(t in tids for t in rem) and not unknown_tags)
+    return {"img_tags": img_tags, "faces": faces, "title": title, "caption": caption, "copyright": copyright_, "iprops": iprops}
 
 
 def _photo_rows(raw: dict, albums: dict, root_path: dict, tags: dict, hidden: set, side: dict, geo, phases: dict, ids=None):
-    """One row per photo for the photos, fts and photo_tags tables, with the viewer's pending edits overlaid
-    (edits made here live in sidecars; they show until digiKam's database catches up). Returns a namespace with
-    the rows, the per-tag and per-album counts, and the edits digiKam has caught up with. `ids`: the photos `raw`
-    was read for (an update in place), so the analysis results are read for those only."""
-    out = SimpleNamespace(photos=[], fts_rows=[], photo_tag_rows=[], burst_rows=[], resolved=[], resolved_snapshot={},
+    """One row per photo for the photos, fts and photo_tags tables. Returns a namespace with the rows and the
+    per-tag and per-album counts. `ids`: the photos `raw` was read for (an update in place), so the analysis
+    results are read for those only."""
+    out = SimpleNamespace(photos=[], fts_rows=[], photo_tag_rows=[], burst_rows=[],
                           tag_direct=defaultdict(set), tag_all=defaultdict(set), album_n=defaultdict(int))
-    img_tags, pick, color, title, caption, copyright_, iprops = (side[k] for k in ("img_tags", "pick", "color", "title", "caption", "copyright", "iprops"))
+    img_tags, title, caption, copyright_, iprops = (side[k] for k in ("img_tags", "title", "caption", "copyright", "iprops"))
     t1 = time.time()
-    pending = edits.pending()
     seen = analysis.results(ids)  # sharpness, OCR text, objects... from the app's own analysis
     for pid, nums in jerseys.results(ids).items():  # the numbers read on shirts, searchable as jersey=10
         seen.setdefault(pid, {})["jerseys"] = nums
@@ -739,13 +433,6 @@ def _photo_rows(raw: dict, albums: dict, root_path: dict, tags: dict, hidden: se
         album = albums.get(album_id)
         if not album:
             continue
-        created_db, lat_db, lon_db, alt_db = created, lat, lon, alt  # digiKam's own values, before any pending edit is overlaid
-        e0 = pending.get(iid)
-        if e0 and "taken" in e0:
-            created = e0["taken"]
-        if e0 and "gps" in e0:
-            lat, lon, alt = (e0["gps"]["lat"], e0["gps"]["lon"], e0["gps"].get("alt")) if e0["gps"] else (None, None, None)
-            gps_accuracy = (e0["gps"] or {}).get("accuracy")
         mdt = parse_dt(mod)
         ts, y, mo, d = parse_dt(created) or mdt or (0, 1970, 1, 1)
         if not w or not h:
@@ -764,33 +451,9 @@ def _photo_rows(raw: dict, albums: dict, root_path: dict, tags: dict, hidden: se
         lens = (lens or "").strip() or None
         tids = img_tags.get(iid, [])
         rating = rating if rating is not None else -1
-        p_pick, p_color, p_title, p_caption, edited = pick.get(iid, 0), color.get(iid, 0), title.get(iid), caption.get(iid), 0
-        e = pending.get(iid)
-        if e:
-            add = [tag_by_full[t] for t in e.get("add_tags", []) if t in tag_by_full]
-            rem = [tag_by_full[t] for t in e.get("remove_tags", []) if t in tag_by_full]
-            # a tag path digiKam does not have (yet): the edit is not done, whatever the rest says
-            unknown_tags = any(t not in tag_by_full for t in e.get("add_tags", []))  # (removing a tag digiKam lacks is done)
-            db = {"rating": rating, "taken": created_db, "lat": lat_db, "lon": lon_db, "alt": alt_db, "copyright": copyright_.get(iid, {}),
-                  "pick": p_pick, "color": p_color, "title": p_title, "caption": p_caption, "tids": tids}
-            if _edit_done(e, db, add, rem, unknown_tags):
-                out.resolved.append(iid)
-                out.resolved_snapshot[iid] = e
-            else:
-                edited = 1
-                rating = e.get("rating", rating)
-                p_pick, p_color = e.get("pick", p_pick), e.get("color", p_color)
-                p_title = (e["title"] or None) if "title" in e else p_title
-                p_caption = (e["caption"] or None) if "caption" in e else p_caption
-                tids = [t for t in tids if t not in rem] + [t for t in add if t not in tids]
+        p_title, p_caption = title.get(iid), caption.get(iid)
         dprec = max((prec_tags[t] for t in tids if t in prec_tags), default=None)
-        cr = dict(copyright_.get(iid, {}))
-        if e0 and "template" in e0:
-            for k, v in e0["template"].items():
-                if v:
-                    cr[k] = v
-                else:
-                    cr.pop(k, None)
+        cr = copyright_.get(iid, {})
         extra = {}
         if cr:
             extra["copyright"] = cr
@@ -815,11 +478,11 @@ def _photo_rows(raw: dict, albums: dict, root_path: dict, tags: dict, hidden: se
             # an approximate date has no day of the year to show On this day
             (created or mod or "")[:19], ts, f"{y:04d}-{mo:02d}-{d:02d}", y, mo, None if dprec else f"{mo:02d}-{d:02d}",
             w, h, fmt, video, dur, size, rating,
-            p_pick, p_color, cam, (make or "").strip() or None, (model or "").strip() or None,
+            cam, (make or "").strip() or None, (model or "").strip() or None,
             lens, aperture, focal, focal35, exposure, iso, flash, lat, lon, alt,
             p_title, p_caption, cr.get("creator"), cr.get("copyrightNotice"),
             *(loc or (None, None, None)),
-            uhash, (mod or "")[:19], mdt[0] if mdt else ts, len(tids), json.dumps(extra) if extra else None, edited,
+            uhash, (mod or "")[:19], mdt[0] if mdt else ts, len(tids), json.dumps(extra) if extra else None,
             an.get("sharp"), None, an.get("bright"), an.get("clip_lo"), an.get("clip_hi"), an.get("faceq"),
             an.get("npeople"), ("," + ",".join(sorted(an["objects"])) + ",") if an.get("objects") else None,
             an.get("ocr"), None, None, an.get("caption_ai"), dprec,
@@ -876,7 +539,7 @@ def _rank(dst, rows: SimpleNamespace, col: str, k: int):
 def _fill(dst, rows: SimpleNamespace, albums: dict, root_path: dict, tags: dict, hidden: set, faces: list):
     """Every table of a new index file, from the rows computed above."""
     dst.executescript("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;" + SCHEMA)
-    dst.executemany(f"INSERT INTO photos VALUES ({','.join('?' * 66)})", rows.photos)
+    dst.executemany(f"INSERT INTO photos VALUES ({','.join('?' * len(_COLS))})", rows.photos)
     dst.executemany("INSERT INTO fts (rowid, name, album, title, caption, tags, people, camera, misc, ocr, caption_ai, speech) "
                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows.fts_rows)
     _rank(dst, rows, "sharpn", 4)
@@ -918,9 +581,9 @@ def _fill(dst, rows: SimpleNamespace, albums: dict, root_path: dict, tags: dict,
           n_all  = (SELECT count(*) FROM photos p JOIN album_closure c ON c.album = p.album_id WHERE c.anc = albums.id),
           ts_min = (SELECT min(ts) FROM photos p JOIN album_closure c ON c.album = p.album_id WHERE c.anc = albums.id),
           ts_max = (SELECT max(ts) FROM photos p JOIN album_closure c ON c.album = p.album_id WHERE c.anc = albums.id),
-          cover  = coalesce((SELECT p.id FROM photos p WHERE p.id = albums.icon),  -- the cover chosen in digiKam or here
+          cover  = coalesce((SELECT p.id FROM photos p WHERE p.id = albums.icon),  -- the cover someone chose
                             (SELECT p.id FROM photos p JOIN album_closure c ON c.album = p.album_id WHERE c.anc = albums.id
-                             ORDER BY p.video, (p.pick = 1), p.rating DESC, p.ts LIMIT 1))
+                             ORDER BY p.video, p.rating DESC, p.ts LIMIT 1))
     """)
     dst.execute("DELETE FROM albums WHERE n_all = 0")
 
@@ -954,42 +617,30 @@ def _build(dst_path: Path, source: tuple) -> dict:
     geo = places.geocoder()
     with _own_lock:
         own = list(_own)  # the viewer's writes named so far (writing): what they wrote is in the rows read now
-    kind, ver, raw, root_path, direct = _read_source(source)
-    all_images = raw["images"]  # the renumbering check below sees every photo, hidden ones included (a photo queued for the trash is not "gone")
-    if HIDDEN:  # on their way to the trash: left out before anything is counted (digiKam's rows may not say so yet)
+    kind, ver, raw, root_path = _read_source(source)
+    if HIDDEN:  # on their way to the trash: left out before anything is counted (their rows may not say so yet)
         hidden_ids = set(HIDDEN)
-        raw["images"] = [r for r in all_images if r[0] not in hidden_ids]
-    stamps = edits.pending_stamps()  # before the edits themselves are read: one made meanwhile is seen as changed, never missed
-    parts = {**_parts(ver), "edits": edits.signature_of(stamps)}
+        raw["images"] = [r for r in raw["images"] if r[0] not in hidden_ids]
+    parts = _parts(ver)
     version = ":".join(parts.values())
     last_source.update(kind=kind, version=ver)
     phases = {"read": time.time() - t0}
 
     all_albums = _album_rows(raw)
-    if kind == "digikam":
-        full_paths = {r[0]: root_path[all_albums[r[1]]["root"]] + all_albums[r[1]]["rel"].rstrip("/") + "/" + r[2]
-                      for r in all_images if r[1] in all_albums and all_albums[r[1]]["root"] in root_path}
-        try:
-            sync_photo_ids(all_images, full_paths)
-        except Exception as e:  # bookkeeping only; the index must still be built
-            log.warning("photo_ids were not updated: %s", e)
     # sync tools' folders (GoodSync's _gsdata_ backups, a NAS's @eaDir...) are not the library: left out with their photos
     albums = {aid: a for aid, a in all_albums.items() if not config.is_system_folder(a["rel"])}
-    tags, props, internal, special, hidden = _tag_rows(raw)
-    side = _side_tables(raw, tags, props, internal, special, hidden)
+    tags, props, hidden = _tag_rows(raw)
+    side = _side_tables(raw, tags, props, hidden)
     rows = _photo_rows(raw, albums, root_path, tags, hidden, side, geo, phases)
 
     phases["compute"] = time.time() - t0 - sum(phases.values())
     t2 = time.time()
-    stats = {"version": version, "photos": len(rows.photos), "resolved_edits": rows.resolved, "resolved_snapshot": rows.resolved_snapshot,
-             "kind": kind, "parts": parts, "stamps": stamps}
+    stats = {"version": version, "photos": len(rows.photos), "kind": kind, "parts": parts}
 
     def fill(dst):
         _fill(dst, rows, albums, root_path, tags, hidden, side["faces"])
-        dst.executemany("INSERT INTO pending_seen VALUES (?,?)", list(stamps.items()))
         stats.update(built=int(time.time()), build_seconds=round(time.time() - t0, 2))
-        dst.executemany("INSERT INTO meta VALUES (?,?)", [(k, json.dumps(v) if k == "parts" else str(v)) for k, v in stats.items()
-                                                          if k not in ("resolved_snapshot", "stamps")])
+        dst.executemany("INSERT INTO meta VALUES (?,?)", [(k, json.dumps(v) if k == "parts" else str(v)) for k, v in stats.items()])
 
     _swap_in(Path(dst_path), fill)
     if Path(dst_path) == config.INDEX_DB:  # the index the app answers from: nothing updated in place is left to make up for
@@ -999,7 +650,7 @@ def _build(dst_path: Path, source: tuple) -> dict:
             _own[:] = [r for r in _own if not any(r is o for o in own)]
     HIDDEN.let_go(t0)  # this build read rows that know about every move finished before it started
     phases["write"] = time.time() - t2
-    log.info("index built from %s in %.1fs: %d photos (%s)", "digiKam's database" if direct else "the library copy", time.time() - t0, len(rows.photos),
+    log.info("index built in %.1fs: %d photos (%s)", time.time() - t0, len(rows.photos),
              ", ".join(f"{k} {v:.1f}s" for k, v in phases.items()))
     return stats
 
@@ -1040,18 +691,15 @@ _WHOLE = ("schema", "places", "analysis", "videos", "embed")  # the parts of the
 
 def _parts(source: str) -> dict:
     """What the index is made from, by name; joined, the version it is stamped with."""
-    return {"schema": SCHEMA_VERSION, "source": source, "places": places.signature(), "edits": edits.signature(),
+    return {"schema": SCHEMA_VERSION, "source": source, "places": places.signature(),
             "analysis": analysis.signature(), "videos": videos.signature(), "embed": _embed_signature()}
 
 
 # ---- the index updated in place -----------------------------------------------------------------------------------
-# A change to a few photos (a rating, a tag, a title, a face named, the edits written into digiKam's database) used to
-# rebuild the whole index: every row of the library read and written again, seconds on a large one, for each change.
-# Now the rows of those photos are rewritten in the index file as it stands, with the counts and covers of the tags
-# and folders they are or were in. Which photos, the index knows two ways: the remembered edits carry a stamp each
-# (pending_seen keeps the stamps the index reflects), and the viewer's own writers name the photos they write
-# (writing()). Anything else is a full build, as before: a change digiKam made, a tag or folder renamed, moved or
-# removed, new analysis results, more than PATCH_MAX photos. And a full build follows the last update in place once
+# A change to a few photos (a rating, a tag, a title, a face named) does not rebuild the whole index: the rows of those
+# photos are rewritten in the index file as it stands, with the counts and covers of the tags and folders they are or
+# were in. Which photos, the index knows from the writers, who name the photos they write (writing()). Anything else
+# is a full build: a tag or folder renamed, moved or removed, new analysis results, more than PATCH_MAX photos. And a full build follows the last update in place once
 # things are quiet (_full_build_due): what is ranked or grouped across the library (bursts, the sharpness ranks,
 # the words read in several photos) is carried over as it was for a photo updated in place, and made right then.
 PATCH_MAX = 500           # more photos than this: the full build is as quick, and simpler
@@ -1082,11 +730,10 @@ def _source_now():
 
 @contextlib.contextmanager
 def writing(ids):
-    """Around a write of the viewer's to digiKam's database (or the library tables) that changes rows of these
-    photos and nothing else. `ids` may be a list the caller fills while it writes. The index then rewrites those
-    photos' rows instead of everything, as long as the database's version went from the one the index was made
-    from to the one before this write, and is still the one after it: a change by anyone else in between (digiKam,
-    a writer that names no photos) means a full build."""
+    """Around a write to the library that changes rows of these photos and nothing else. `ids` may be a list the
+    caller fills while it writes. The index then rewrites those photos' rows instead of everything, as long as the
+    library's version went from the one the index was made from to the one before this write, and is still the
+    one after it: a change in between by a writer that names no photos means a full build."""
     before = _source_now()
     try:
         yield
@@ -1133,11 +780,7 @@ def _patch(src: tuple, parts: dict, dst_path: Path = config.INDEX_DB) -> bool:
     except Exception as e:  # a full build is always right: the index is never left as it is over a fault here
         log.warning("the index could not be updated in place (%s); building it", e, exc_info=True)
         return False
-    if not stats:
-        return False
-    if stats["resolved_edits"]:
-        _settle(Path(dst_path), stats)
-    return True
+    return bool(stats)
 
 
 def _patch_locked(src: tuple, parts: dict, dst_path: Path):
@@ -1152,7 +795,6 @@ def _patch_locked(src: tuple, parts: dict, dst_path: Path):
         stored = json.loads(meta["parts"]) if meta.get("parts") else None
         if not stored or meta.get("kind") != kind or any(stored.get(k) != parts[k] for k in _WHOLE):
             return None
-        seen = dict(con.execute("SELECT photo_id, stamp FROM pending_seen"))
         tags_idx = {r[0]: r[1:] for r in con.execute("SELECT id, pid, name, full, person, icon FROM tags")}
         albums_idx = {r[0]: r[1:] for r in con.execute("SELECT id, pid, path, name, root, caption, adate, category, icon FROM albums")}
     finally:
@@ -1165,25 +807,20 @@ def _patch_locked(src: tuple, parts: dict, dst_path: Path):
         chain = [stored["source"], *(v for r in own for v in (r["before"], r["after"])), ver]
         if not own or None in chain or any(chain[i] != chain[i + 1] for i in range(0, len(chain), 2)):
             return None
-    stamps = edits.pending_stamps()  # before the rows are read: an edit made meanwhile is seen as changed, never missed
-    ids = {i for r in own for i in r["ids"]} | {i for i in set(seen) | set(stamps) if seen.get(i) != stamps.get(i)}
+    ids = {i for r in own for i in r["ids"]}
     if len(ids) > PATCH_MAX:
         return None
-    m = mirror_info()
-    if kind == "digikam" and not m:
-        return None  # the first copy of the library is taken by a build
-    direct = kind == "digikam" and m["source"] != ver  # as in _read_source: digiKam itself, and the copy follows
-    con = dkdb.connect(write=False, real=True) if direct else library.connect()
+    con = tables.connect()
     try:
         raw = read_rows(con, ids)
-        root_path = dkdb.root_paths(con)
+        root_path = libdb.root_paths(con)
     finally:
         con.close()
     if HIDDEN:
         hidden_ids = set(HIDDEN)
         raw["images"] = [r for r in raw["images"] if r[0] not in hidden_ids]
     albums = {aid: a for aid, a in _album_rows(raw).items() if not config.is_system_folder(a["rel"])}
-    tags, props, internal, special, hidden = _tag_rows(raw)
+    tags, props, hidden = _tag_rows(raw)
 
     def parent(t):
         return t["pid"] if t["pid"] in tags and t["pid"] not in hidden else None
@@ -1199,15 +836,14 @@ def _patch_locked(src: tuple, parts: dict, dst_path: Path):
         a = albums.get(aid)
         if not a or (a["pid"], a["path"], a["name"], root_path.get(a["root"])) != (pid, path, name, root):
             return None
-    side = _side_tables(raw, tags, props, internal, special, hidden)
+    side = _side_tables(raw, tags, props, hidden)
     if any(tags[tid]["person"] != row[3] for tid, row in tags_idx.items()):
         return None  # a tag became a person: every photo carrying it lists it among the people from now on
     phases = {}
     rows = _photo_rows(raw, albums, root_path, tags, hidden, side, places.geocoder(), phases, ids=ids)
     present = {r[0] for r in rows.photos}
-    version = ":".join({**parts, "edits": edits.signature_of(stamps)}.values())
-    stats = {"version": version, "parts": {**parts, "edits": edits.signature_of(stamps)}, "stamps": stamps, "photos": len(present),
-             "resolved_edits": rows.resolved, "resolved_snapshot": rows.resolved_snapshot}
+    version = ":".join(parts.values())
+    stats = {"version": version, "parts": parts, "photos": len(present)}
     idl = sorted(ids)
 
     def chain_of(aid):
@@ -1264,7 +900,7 @@ def _patch_locked(src: tuple, parts: dict, dst_path: Path):
                   n_all = (SELECT count(DISTINCT pt.photo_id) FROM photo_tags pt JOIN tag_closure c ON c.tag = pt.tag_id WHERE c.anc = tags.id)
                 WHERE id IN (SELECT anc FROM tag_closure WHERE tag IN ({inlist(part)}))""")
 
-        # folders: the ones that were empty until now, what digiKam says about each, and the counts, dates and covers of
+        # folders: the ones that were empty until now, each one's properties, and the counts, dates and covers of
         # every folder these photos are or were in (and of what is above them)
         scope = set()
         for aid in {r[1] for r in old.values()} | {r[1] for r in photos}:
@@ -1289,13 +925,9 @@ def _patch_locked(src: tuple, parts: dict, dst_path: Path):
                   ts_max = (SELECT max(ts) FROM photos p JOIN album_closure c ON c.album = p.album_id WHERE c.anc = albums.id),
                   cover  = coalesce((SELECT p.id FROM photos p WHERE p.id = albums.icon),
                                     (SELECT p.id FROM photos p JOIN album_closure c ON c.album = p.album_id WHERE c.anc = albums.id
-                                     ORDER BY p.video, (p.pick = 1), p.rating DESC, p.ts LIMIT 1))
+                                     ORDER BY p.video, p.rating DESC, p.ts LIMIT 1))
                 WHERE id IN ({inlist(part)})""")
             dst.execute(f"DELETE FROM albums WHERE n_all = 0 AND id IN ({inlist(part)})")
-
-        for part in chunked(idl, 900):
-            dst.execute(f"DELETE FROM pending_seen WHERE photo_id IN ({inlist(part)})")
-        dst.executemany("INSERT INTO pending_seen VALUES (?,?)", [(i, stamps[i]) for i in idl if i in stamps])
 
         # what bursts are found from changed, or a photo came or went: the full build follows sooner
         keys = [_COLS.index(c) for c in _BURST_KEYS]
@@ -1321,23 +953,19 @@ def _patch_locked(src: tuple, parts: dict, dst_path: Path):
     _patched.update(n=done["patches"], at=now, first=first, soon=soon)
     with _own_lock:
         _own[:] = [r for r in _own if not any(r is o for o in own)]
-    if direct:
-        refresh_library_soon()
     log.info("index updated in place in %.2fs: %d photos", time.time() - t0, len(ids))
     return stats
 
 
 def ensure_fresh() -> bool:
-    """Bring the index up to date when anything it is made from changed: digiKam's database (or the viewer's copy
-    of it), the viewer's remembered edits, analysis results, embeddings, or this schema. A change to a few photos
-    is written into the index in place (_patch); anything else builds it anew. True if the index changed."""
+    """Bring the index up to date when anything it is made from changed: the library, analysis results,
+    embeddings, or this schema. A change to a few photos is written into the index in place (_patch); anything
+    else builds it anew. True if the index changed."""
     src = probe()
     parts = _parts(src[1])
     with _own_lock:
         own = bool(_own)
-    if (current_version() == ":".join(parts.values()) and not own and not _marker(config.INDEX_DB).exists()
-            and not (src[0] == "digikam" and not mirror_info())):
-        # (a readable digiKam with no copy taken yet, as right after this version's first start, builds once to take it)
+    if current_version() == ":".join(parts.values()) and not own and not _marker(config.INDEX_DB).exists():
         last_source.update(kind=src[0], version=src[1])
         if not _full_build_due():
             return False

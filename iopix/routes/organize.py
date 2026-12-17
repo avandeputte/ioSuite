@@ -12,20 +12,20 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from iopix import access, config, events, thumbs, users
-from iopix.digikam import dbsync, dkdb
+from iopix.library import writes
 from iopix.photos import deletion, edits, folders, importer, lossless, organize, versions
 from iopix.data import index
-from iopix.guards import organize_allowed, run_organize
+from iopix.guards import run_organize
 from iosuite_shared.http import json_body
 from iopix.http import IMG_CACHE
 from iopix.runtime import CACHES, DB_ERRORS, db
 import secrets
 import threading
-from iopix.digikam.dkdb import chunked
+from iopix.library.db import chunked
 
 
 def _rebuild_soon():
-    """The index catches up in the background: the answer goes out as soon as the files and digiKam's rows are
+    """The index catches up in the background: the answer goes out as soon as the files and the library's rows are
     done (a rebuild takes seconds on a large library), and the page shows the change at once on its own."""
     threading.Thread(target=events.after_write, name="rebuild-after-write", daemon=True).start()
 
@@ -36,7 +36,6 @@ router = APIRouter()
 async def api_photos_transform(request: Request):
     """Body {ids, op: right|left|180|fliph|flipv}: turn or flip photos without loss (JPEG pixels with jpegtran,
     otherwise the orientation flag); face regions turn with them; each is in the change log with Undo."""
-    organize_allowed()
     if not edits.available():
         raise HTTPException(403, "Editing is turned off (EDITING=0 or no exiftool)")
     body = await json_body(request)
@@ -46,7 +45,7 @@ async def api_photos_transform(request: Request):
         raise HTTPException(400, "ids and op (right, left, 180, fliph, flipv) are needed")
     try:
         r = await run_in_threadpool(lossless.transform, ids, op)
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     if r["done"]:
         await run_in_threadpool(events.after_write)
@@ -56,15 +55,14 @@ async def api_photos_transform(request: Request):
 @router.post("/api/photos/adjust", dependencies=[access.editor_write])
 async def api_photo_adjust(request: Request):
     """Body {id, exposure, contrast, saturation, warmth, angle, autolevel}: save an adjusted copy as a new version
-    (name_v1.jpg beside it, linked as digiKam links versions); the original is not changed."""
-    organize_allowed()
+    (name_v1.jpg beside it, linked to it as a version); the original is not changed."""
     if not edits.available():
         raise HTTPException(403, "Editing is turned off (EDITING=0 or no exiftool)")
     body = await json_body(request)
     try:
         r = await run_in_threadpool(versions.adjust, int(body.get("id") or 0), body)
-    except dbsync.SyncError as e:
-        raise HTTPException(409 if "digiKam is running" in str(e) else 400, str(e))
+    except writes.LibraryError as e:
+        raise HTTPException(400, str(e))
     except (OSError, ValueError) as e:
         raise HTTPException(500, f"The version could not be saved: {e}")
     await run_in_threadpool(events.after_write)
@@ -75,7 +73,6 @@ async def api_photo_adjust(request: Request):
 async def api_photos_crop(request: Request):
     """Body {id, rect: [x, y, w, h]} in upright pixels: crop the file (JPEG without loss via jpegtran; PNG, TIFF,
     WebP re-saved), faces shifted or dropped with it, a copy kept for Undo."""
-    organize_allowed()
     if not edits.available():
         raise HTTPException(403, "Editing is turned off (EDITING=0 or no exiftool)")
     body = await json_body(request)
@@ -84,8 +81,8 @@ async def api_photos_crop(request: Request):
         raise HTTPException(400, "id and rect [x, y, w, h] are needed")
     try:
         r = await run_in_threadpool(lossless.crop, int(body["id"]), rect)
-    except dbsync.SyncError as e:
-        raise HTTPException(409 if "digiKam is running" in str(e) else 400, str(e))
+    except writes.LibraryError as e:
+        raise HTTPException(400, str(e))
     except (*DB_ERRORS, ValueError) as e:
         raise HTTPException(500, f"The crop failed: {e}")
     await run_in_threadpool(events.after_write)
@@ -94,8 +91,7 @@ async def api_photos_crop(request: Request):
 
 @router.post("/api/photos/trash", dependencies=[access.editor_write])
 async def api_photos_trash(request: Request):
-    """Body {ids}: move the photos to the trash of their album root, digiKam's way (.dtrash); restorable."""
-    organize_allowed()
+    """Body {ids}: move the photos to the trash of their library folder; restorable."""
     body = await json_body(request)
     ids = [int(i) for i in body.get("ids") or []][:20000]
     if not ids:
@@ -112,9 +108,8 @@ TRASH_JOBS: dict = {}  # job -> {"done": Event, "result": {trashed, infos, faile
 
 def _trash_in_background(ids: list) -> dict:
     """{background: true}: the photos leave every page at once (out of the index and its caches) and the answer goes
-    out; moving the files and writing digiKam's rows happen after, then the index catches up. The result (for Undo,
+    out; moving the files and writing the library's rows happen after, then the index catches up. The result (for Undo,
     and any photo that could not be moved, which comes back) is GET /api/photos/trash/{job}."""
-    run_organize(dbsync.preflight, dkdb.sqlite_path(), True, "the photos")  # digiKam open, read-only...: refused now, not later
     index.drop_photos(ids)
     for c in CACHES:
         c.cache_clear()
@@ -194,7 +189,6 @@ def api_trash_thumb(request: Request, info: str):
 @router.post("/api/trash/restore", dependencies=[access.editor_write])
 async def api_trash_restore(request: Request):
     """Body {infos: [.dtrashinfo paths]}: put those photos back where they were."""
-    organize_allowed()
     infos = [str(i) for i in (await json_body(request)).get("infos") or []][:20000]
     r = await run_in_threadpool(run_organize, organize.restore, infos)
     await run_in_threadpool(events.after_write)
@@ -204,7 +198,6 @@ async def api_trash_restore(request: Request):
 @router.post("/api/trash/empty", dependencies=[access.editor_write])
 async def api_trash_empty(request: Request):
     """Body {infos: [...]} or {all: true}: delete those trash entries for good."""
-    organize_allowed()
     body = await json_body(request)
     infos = None if body.get("all") is True else [str(i) for i in body.get("infos") or []][:20000]
     if infos is not None and not infos:
@@ -217,7 +210,6 @@ async def api_trash_empty(request: Request):
 @router.post("/api/photos/move", dependencies=[access.editor_write])
 async def api_photos_move(request: Request):
     """Body {ids, album}: move the photos (and their sidecars) into that folder; ids and everything attached stay."""
-    organize_allowed()
     body = await json_body(request)
     ids = [int(i) for i in body.get("ids") or []][:20000]
     if not ids or body.get("album") is None:
@@ -230,7 +222,6 @@ async def api_photos_move(request: Request):
 @router.post("/api/photos/rename", dependencies=[access.editor_write])
 async def api_photos_rename(request: Request):
     """Body {id, name}: a new file name (the extension stays)."""
-    organize_allowed()
     body = await json_body(request)
     r = await run_in_threadpool(run_organize, organize.rename_photo, int(body.get("id") or 0), str(body.get("name") or ""))
     await run_in_threadpool(events.after_write)
@@ -239,13 +230,12 @@ async def api_photos_rename(request: Request):
 
 @router.post("/api/folders/{album_id}/properties", dependencies=[access.editor_write])
 async def api_folder_properties(album_id: int, request: Request):
-    """Body {caption?, date?, category?, icon?}: digiKam's folder properties (Albums caption, date, collection, icon)."""
-    organize_allowed()
+    """Body {caption?, date?, category?, icon?}: the folder's properties (Albums caption, date, collection, icon)."""
     body = await json_body(request)
     try:
         r = await run_in_threadpool(folders.set_properties, album_id, {k: body[k] for k in ("caption", "date", "category", "icon") if k in body})
-    except dbsync.SyncError as e:
-        raise HTTPException(409 if "digiKam is running" in str(e) else 400, str(e))
+    except writes.LibraryError as e:
+        raise HTTPException(400, str(e))
     await run_in_threadpool(events.after_write)
     return r
 
@@ -253,7 +243,6 @@ async def api_folder_properties(album_id: int, request: Request):
 @router.post("/api/photos/rename-pattern", dependencies=[access.editor_write])
 async def api_photos_rename_pattern(request: Request):
     """Body {ids, pattern: date|date-name|date-seq}: rename the files by the date they were taken (ids kept, undo per photo)."""
-    organize_allowed()
     body = await json_body(request)
     ids = [int(i) for i in (body.get("ids") or [])][:2000]
     if not ids:
@@ -266,7 +255,6 @@ async def api_photos_rename_pattern(request: Request):
 @router.post("/api/folders/{album_id}/rename", dependencies=[access.editor_write])
 async def api_folder_rename(album_id: int, request: Request):
     """Body {name}: rename the folder on disk and in the database (subfolders follow)."""
-    organize_allowed()
     body = await json_body(request)
     r = await run_in_threadpool(run_organize, organize.rename_folder, album_id, str(body.get("name") or ""))
     await run_in_threadpool(events.after_write)
@@ -276,7 +264,6 @@ async def api_folder_rename(album_id: int, request: Request):
 @router.post("/api/folders/{album_id}/move", dependencies=[access.editor_write])
 async def api_folder_move(album_id: int, request: Request):
     """Body {parent}: move the folder (with everything in it) under another folder of the same album root."""
-    organize_allowed()
     body = await json_body(request)
     r = await run_in_threadpool(run_organize, organize.move_folder, album_id, int(body.get("parent") or 0))
     await run_in_threadpool(events.after_write)
@@ -285,16 +272,12 @@ async def api_folder_move(album_id: int, request: Request):
 
 @router.post("/api/photos/delete", dependencies=[access.editor_write])
 async def api_photos_delete(request: Request):
-    """Body: {ids, confirm: true}. Deletes the photos for good: a backup of the files, sidecars and
-    database first (data/deleted-photos, db-backups), then the database rows, the files and sidecars,
-    and everything the viewer keeps about them. Editors and admins only; refused in read-only mode."""
+    """Body: {ids, confirm: true}. Deletes the photos for good: a copy of the files and sidecars
+    first (data/deleted-photos), then the library's rows, the files and sidecars,
+    and everything ioPix keeps about them. Editors and admins only; refused in read-only mode."""
     body = await json_body(request)
     if body.get("confirm") is not True:
         raise HTTPException(400, "Deleting needs confirmation")
-    if not config.DB_WRITE:
-        raise HTTPException(403, "Writing to digiKam's database is turned off (DB_WRITE=0)")
-    if index.sync_enabled() and index.offline["since"]:
-        raise HTTPException(409, "digiKam's database is unreachable: photos cannot be deleted from it right now")
     ids = [int(i) for i in body.get("ids") or []][:20000]
     if not ids:
         raise HTTPException(400, "Choose photos to delete")
@@ -312,7 +295,7 @@ async def api_photos_delete(request: Request):
         con.close()
     try:
         result = await run_in_threadpool(deletion.delete, photos)
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     except DB_ERRORS as e:
         raise HTTPException(500, f"The deletion failed and was rolled back: {e}")
@@ -323,11 +306,11 @@ async def api_photos_delete(request: Request):
 
 @router.get("/api/folders", dependencies=[access.public])
 def api_folders():
-    """Every digiKam folder as a tree, empty ones included, with the viewer's item counts where it has them."""
+    """Every folder as a tree, empty ones included, with the item counts where the index has them."""
     try:
         rows = folders.list_all()
     except Exception as e:
-        raise HTTPException(503, f"Could not read digiKam's folder list: {e}")
+        raise HTTPException(503, f"Could not read the folder list: {e}")
     con = db()
     try:
         counts = {r[0]: (r[1], r[2]) for r in con.execute("SELECT id, n, n_all FROM albums")}
@@ -335,19 +318,19 @@ def api_folders():
         con.close()
     for r in rows:
         r["n"], r["nAll"] = counts.get(r["id"], (0, 0))
-    return {"folders": rows, "canManage": config.DB_WRITE and edits.available()}
+    return {"folders": rows, "canManage": edits.available()}
 
 
 @router.post("/api/folders", dependencies=[access.editor_write])
 async def api_folder_create(request: Request):
-    """Body: {parent: folder id, name}. A new digiKam folder: the directory and its Albums row (digiKam closed)."""
-    if not (config.DB_WRITE and edits.available()):
-        raise HTTPException(403, "Creating folders is turned off (needs DB_WRITE and EDITING)")
+    """Body: {parent: folder id, name}. A new folder: the directory and its Albums row."""
+    if not (edits.available()):
+        raise HTTPException(403, "Creating folders is turned off (EDITING=0)")
     body = await json_body(request)
     try:
         result = await run_in_threadpool(folders.create, int(body.get("parent") or 0), str(body.get("name", "")))
-    except dbsync.SyncError as e:
-        raise HTTPException(409 if "digiKam is running" in str(e) else 400, str(e))
+    except writes.LibraryError as e:
+        raise HTTPException(400, str(e))
     except (*DB_ERRORS, ValueError) as e:
         raise HTTPException(500, f"The change failed and was rolled back: {e}")
     events.kick()
@@ -363,8 +346,8 @@ def api_import_layouts():
 
 async def _uploads(request: Request):
     """The multipart form of an upload and its `files` (the open upload files, spooled to disk by Starlette)."""
-    if not (config.DB_WRITE and edits.available()):
-        raise HTTPException(403, "Imports are turned off (needs DB_WRITE and EDITING)")
+    if not (edits.available()):
+        raise HTTPException(403, "Imports are turned off (EDITING=0)")
     form = await request.form()
     ups = [f for f in form.getlist("files") if hasattr(f, "filename")]
     if not ups:
@@ -385,13 +368,13 @@ async def api_import_now(request: Request):
         raise HTTPException(400, str(e))
     try:
         token = await run_in_threadpool(importer.stage, files, None)
-    except (dbsync.SyncError, ValueError) as e:
+    except (writes.LibraryError, ValueError) as e:
         raise HTTPException(400, str(e))
     try:
         r = await run_in_threadpool(importer.run, token, key, None, str(form.get("duplicates") or "") != "import")
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         await run_in_threadpool(importer.discard, token)  # nothing was imported: the app sends the files again
-        raise HTTPException(409 if "digiKam is running" in str(e) else 400, str(e))
+        raise HTTPException(400, str(e))
     except (*DB_ERRORS, ValueError) as e:
         raise HTTPException(500, f"The import failed and was rolled back: {e}")
     await run_in_threadpool(events.after_write)
@@ -422,7 +405,7 @@ async def api_import_stage(request: Request):
     try:
         token = await run_in_threadpool(importer.stage, files, token)
         return await run_in_threadpool(importer.plan, token, _layout_or_pattern(str(form.get("layout") or ""), str(form.get("pattern") or "")))
-    except (dbsync.SyncError, ValueError) as e:
+    except (writes.LibraryError, ValueError) as e:
         raise HTTPException(400, str(e))
 
 
@@ -443,7 +426,7 @@ def api_import_plan(token: str, layout: str = None, pattern: str = None):
         raise HTTPException(400, str(e))
     try:
         return importer.plan(token, key)
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         raise HTTPException(404, str(e))
 
 
@@ -451,8 +434,8 @@ def api_import_plan(token: str, layout: str = None, pattern: str = None):
 async def api_import_run(token: str, request: Request):
     """Body {layout?, pattern?, include?: [names], duplicates?: 'skip'|'import', remember?: bool}: import the staged
     files. `pattern` (apps): a folder pattern of their own instead of a layout, see importer.check_pattern."""
-    if not (config.DB_WRITE and edits.available()):
-        raise HTTPException(403, "Imports are turned off (needs DB_WRITE and EDITING)")
+    if not (edits.available()):
+        raise HTTPException(403, "Imports are turned off (EDITING=0)")
     body = await json_body(request) if (await request.body()) else {}
     try:
         key = _layout_or_pattern(str(body.get("layout") or ""), str(body.get("pattern") or ""))
@@ -462,8 +445,8 @@ async def api_import_run(token: str, request: Request):
         importer.set_layout(key)
     try:
         r = await run_in_threadpool(importer.run, token, key, body.get("include"), body.get("duplicates") != "import")
-    except dbsync.SyncError as e:
-        raise HTTPException(409 if "digiKam is running" in str(e) else 400, str(e))
+    except writes.LibraryError as e:
+        raise HTTPException(400, str(e))
     except (*DB_ERRORS, ValueError) as e:
         raise HTTPException(500, f"The import failed and was rolled back: {e}")
     await run_in_threadpool(events.after_write)
@@ -474,7 +457,7 @@ async def api_import_run(token: str, request: Request):
 def api_import_discard(token: str):
     try:
         importer.discard(token)
-    except dbsync.SyncError as e:  # not a token of ours
+    except writes.LibraryError as e:  # not a token of ours
         raise HTTPException(404, str(e))
     return {"ok": True}
 
@@ -485,7 +468,7 @@ async def share_target(request: Request):
     """The installed app as a share target (Android): files shared to it are staged, then the Import page opens."""
     if not users.can_write(request.state.user):  # the share sheet cannot show a JSON error: the page explains
         return RedirectResponse("./#/import?error=signin", status_code=303)
-    if not (config.DB_WRITE and edits.available()):
+    if not (edits.available()):
         return RedirectResponse("./#/import?error=off", status_code=303)
     form = await request.form()
     ups = [f for f in form.getlist("files") if hasattr(f, "filename")]
@@ -500,10 +483,9 @@ async def share_target(request: Request):
 
 @router.post("/api/folders/{album_id}/upload", dependencies=[access.editor_write])
 async def api_folder_upload(album_id: int, request: Request):
-    """Multipart: one or more `files`. Each is stored in the folder and registered in digiKam's
-    database for digiKam to scan fully on its next run."""
-    if not (config.DB_WRITE and edits.available()):
-        raise HTTPException(403, "Uploads are turned off (needs DB_WRITE and EDITING)")
+    """Multipart: one or more `files`. Each is stored in the folder and added to the library with its metadata."""
+    if not (edits.available()):
+        raise HTTPException(403, "Uploads are turned off (EDITING=0)")
     form = await request.form()
     ups = [f for f in form.getlist("files") if hasattr(f, "filename")]
     if not ups:
@@ -513,8 +495,8 @@ async def api_folder_upload(album_id: int, request: Request):
     files = [(f.filename, f.file) for f in ups[:500]]
     try:
         result = await run_in_threadpool(folders.upload, album_id, files)
-    except dbsync.SyncError as e:
-        raise HTTPException(409 if "digiKam is running" in str(e) else 400, str(e))
+    except writes.LibraryError as e:
+        raise HTTPException(400, str(e))
     except (*DB_ERRORS, ValueError) as e:
         raise HTTPException(500, f"The upload failed and was rolled back: {e}")
     events.kick()

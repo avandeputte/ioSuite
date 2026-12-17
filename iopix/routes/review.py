@@ -5,9 +5,9 @@ from fastapi import HTTPException
 from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
-from iopix import access, config, events
-from iopix.digikam import dbsync
-from iopix.photos import filecheck, history, picklabels
+from iopix import access, events
+from iopix.library import writes
+from iopix.photos import filecheck, history
 from iosuite_shared.http import json_body
 from iopix.runtime import DB_ERRORS
 from iopix.faces import facequality
@@ -21,7 +21,7 @@ def api_quality():
     """Settings › Library › Metadata quality: face regions stored twice, the same person in two places, broken rectangles."""
     try:
         return facequality.summary()
-    except (*DB_ERRORS, dbsync.SyncError) as e:
+    except (*DB_ERRORS, writes.LibraryError) as e:
         raise HTTPException(503, f"Could not read the face regions: {str(e)[:200]}")
 
 
@@ -73,12 +73,10 @@ def api_quality_accepted(check: str = "unnamed"):
 @router.post("/api/quality/ignore", dependencies=[access.admin_write])
 async def api_quality_ignore(request: Request):
     """Body {photos: [ids]}: every unnamed face on them becomes "not a face to name"."""
-    if not config.DB_WRITE:
-        raise HTTPException(403, "Writing to digiKam's database is turned off")
     body = await json_body(request)
     try:
         r = await run_in_threadpool(facequality.ignore_unnamed, [int(p) for p in body.get("photos") or []])
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     events.kick()
     return r
@@ -87,12 +85,10 @@ async def api_quality_ignore(request: Request):
 @router.post("/api/quality/fit", dependencies=[access.admin_write])
 async def api_quality_fit(request: Request):
     """Body {photos?: [ids]}: trim face rectangles that stick out of their photo to its edges, remove empty ones."""
-    if not config.DB_WRITE:
-        raise HTTPException(403, "Writing to digiKam's database is turned off")
     body = await json_body(request) if (await request.body()) else {}
     try:
         r = await run_in_threadpool(facequality.fit_inside, body.get("photos"))
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     events.kick()
     return r
@@ -102,12 +98,10 @@ async def api_quality_fit(request: Request):
 async def api_quality_fix(request: Request):
     """Body {files: false}: remove the near-duplicate face regions (one kept per group) and rewrite those sidecars;
     {files: true}: then the image files that still carry the duplicates. In the background."""
-    if not config.DB_WRITE:
-        raise HTTPException(403, "Writing to digiKam's database is turned off")
     files = bool((await json_body(request) if (await request.body()) else {}).get("files"))
     try:
         n = await run_in_threadpool(facequality.fix_files if files else facequality.fix_near_duplicates, events.after_write)
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     return {"photos": n}
 
@@ -128,12 +122,10 @@ async def api_filecheck_run(request: Request):
 @router.post("/api/filecheck/repair", dependencies=[access.admin_write])
 async def api_filecheck_repair(request: Request):
     """Body {ids: [...]}: add the missing end marker to those JPEGs (backed up first, undoable from the edit log)."""
-    if not config.DB_WRITE:
-        raise HTTPException(403, "Writing to the library is turned off")
     body = await json_body(request)
     try:
         r = await run_in_threadpool(filecheck.repair, [int(i) for i in body.get("ids") or []])
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     if r["repaired"]:
         await run_in_threadpool(events.after_write)
@@ -144,39 +136,14 @@ async def api_filecheck_repair(request: Request):
 async def api_filecheck_keep(request: Request):
     """Body {ids: [...]}: crop those damaged JPEGs losslessly to the part of the picture that is intact (backed up
     first, undoable from the edit log)."""
-    if not config.DB_WRITE:
-        raise HTTPException(403, "Writing to the library is turned off")
     body = await json_body(request)
     try:
         r = await run_in_threadpool(filecheck.keep_intact, [int(i) for i in body.get("ids") or []])
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     if r["cropped"]:
         await run_in_threadpool(events.after_write)
     return r
-
-
-@router.get("/api/picklabels", dependencies=[access.admin])
-def api_picklabels():
-    """Settings › Library › Pick labels: how many photos carry each of digiKam's pick labels, and the clearing's progress."""
-    return {"counts": picklabels.counts(), "progress": dict(picklabels.progress)}
-
-
-@router.post("/api/picklabels/clear", dependencies=[access.admin_write])
-async def api_picklabels_clear(request: Request):
-    """Body {levels: [1, 2, 3]}: take those pick labels (Rejected, Pending, Accepted) off every photo, in digiKam's
-    database now (after a full backup) and in the sidecars in the background; each photo's change is in the edit log."""
-    if not config.DB_WRITE:
-        raise HTTPException(403, "Writing to the library is turned off")
-    body = await json_body(request)
-    try:
-        n = await run_in_threadpool(picklabels.clear, body.get("levels") or [], True, events.kick)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    except dbsync.SyncError as e:
-        raise HTTPException(409, str(e))
-    await run_in_threadpool(events.after_write)
-    return {"cleared": n}
 
 
 @router.get("/api/history", dependencies=[access.editor])
@@ -198,9 +165,9 @@ async def api_history_restore(entry_id: int, request: Request):
         r = await run_in_threadpool(history.restore, entry_id, str(body.get("kind", "")))
     except (LookupError, FileNotFoundError, FileExistsError, ValueError) as e:
         raise HTTPException(409, str(e))
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     except DB_ERRORS as e:
         raise HTTPException(500, f"The restore failed and was rolled back: {e}")
-    await run_in_threadpool(events.after_write)
+    await run_in_threadpool(events.after_photo_write)  # an undone edit rewrites that photo's rows in the index; anything wider builds it
     return r

@@ -1,11 +1,9 @@
 """Import: staged files go into folders by the date they were taken, duplicates are left out, every new
 file gets a sidecar, and the installed app's share target lands on the Import page with the files ready."""
-import sqlite3
 from pathlib import Path
 
-from iopix.digikam import dkdb
 from iopix.data import index
-from helpers import forget_identity, _src, _dated, _cleanup
+from helpers import _src, _dated, _cleanup, library
 
 
 def test_import_sorts_by_date_leaves_duplicates_out_and_writes_sidecars(client, lib, tmp_path):
@@ -36,12 +34,12 @@ def test_import_sorts_by_date_leaves_duplicates_out_and_writes_sidecars(client, 
         assert side.exists(), "every imported file gets a sidecar"
         xmp = side.read_text(errors="replace")
         assert "1999-12-31" in xmp and "import probe" in xmp, "the sidecar holds the file's own metadata"
-        con = sqlite3.connect(lib["db"])
+        con = library(lib)
         rels = dict(con.execute("SELECT relativePath, id FROM Albums WHERE relativePath IN ('/', '/1999', '/1999/199912')").fetchall())
         img = con.execute("SELECT album, name, status, modificationDate IS NOT NULL, uniqueHash IS NOT NULL FROM Images WHERE id = ?", (res["added"][0]["id"],)).fetchone()
         con.close()
-        assert set(rels) == {"/", "/1999", "/1999/199912"}, "parents first, as digiKam lays them out"
-        assert img == (rels["/1999/199912"], "trip.jpg", 1, 1, 1), "scanned as digiKam would: its hash and time recorded"
+        assert set(rels) == {"/", "/1999", "/1999/199912"}, "parents first"
+        assert img == (rels["/1999/199912"], "trip.jpg", 1, 1, 1), "read in full: its hash and time recorded"
         e = client.get(f"/api/history?photo={res['added'][0]['id']}&limit=1").json()["entries"][0]
         assert e["action"] == "added" and "Imported into /1999/199912" in e["summary"]
         assert client.get(f"/api/photos?album={rels['/1999/199912']}").json()["count"] == 1, "in the viewer at once"
@@ -93,11 +91,9 @@ def test_uploads_get_a_sidecar_too(client, lib):
         e = client.get(f"/api/history?photo={r.json()['added'][0]['id']}&limit=1").json()["entries"][0]
         assert "sidecar created" in e["summary"]
     finally:
-        con = sqlite3.connect(lib["db"]); con.execute("DELETE FROM Images WHERE id = ?", (r.json()["added"][0]["id"],)); con.commit(); con.close()
-        forget_identity([r.json()["added"][0]["id"]])
+        con = library(lib); con.execute("DELETE FROM Images WHERE id = ?", (r.json()["added"][0]["id"],)); con.commit(); con.close()
         path.unlink(missing_ok=True); Path(str(path) + ".xmp").unlink(missing_ok=True)
         index.build()
-    assert dkdb  # imported for the reader: the rows above are digiKam's
 
 
 def test_an_app_can_name_its_own_folder_pattern():
@@ -114,7 +110,7 @@ def test_an_app_can_name_its_own_folder_pattern():
 
 
 def test_import_run_takes_a_pattern(client, lib, tmp_path):
-    import io, sqlite3
+    import io
     from PIL import Image
     assert client.get("/api/import/layouts").json().get("patterns") is True, "apps can tell the server takes patterns"
     buf = io.BytesIO(); Image.new("RGB", (40, 30), (10, 200, 30)).save(buf, "JPEG"); buf.seek(0)
@@ -129,19 +125,17 @@ def test_import_run_takes_a_pattern(client, lib, tmp_path):
     r = client.post(f"/api/import/{token}/run", json={"pattern": "{nope}"})
     assert r.status_code == 400 and "placeholder" in r.json()["detail"]
     r = client.post(f"/api/import/{token}/run", json={"pattern": "Uploads/{yyyy}"})
-    if r.status_code == 409:
-        import pytest; pytest.skip("digiKam is running")
     assert r.status_code == 200, r.text
     added = r.json()["added"]
     assert added, r.json()
     try:
-        dk = sqlite3.connect(lib["db"])
-        assert dk.execute("SELECT count(*) FROM Albums WHERE relativePath LIKE '/Uploads/%'").fetchone()[0] >= 1, "the folder rows reached digiKam's database"
-        dk.close()
+        con = library(lib)
+        assert con.execute("SELECT count(*) FROM Albums WHERE relativePath LIKE '/Uploads/%'").fetchone()[0] >= 1, "the folder rows are in the library"
+        con.close()
     finally:  # leave the scratch library as the other tests know it: no extra photo, no Uploads folder
         import os
         assert client.post("/api/photos/delete", json={"ids": [a["id"] for a in added], "confirm": True}).status_code == 200
-        dk = sqlite3.connect(lib["db"])
+        dk = library(lib)
         rels = [r[0] for r in dk.execute("SELECT relativePath FROM Albums WHERE relativePath = '/Uploads' OR relativePath LIKE '/Uploads/%'")]
         dk.execute("DELETE FROM Albums WHERE relativePath = '/Uploads' OR relativePath LIKE '/Uploads/%'"); dk.commit(); dk.close()
         for rel in sorted(rels, key=len, reverse=True):

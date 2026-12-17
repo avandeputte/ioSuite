@@ -1,4 +1,4 @@
-"""Favorites, app albums and saved searches (app-side state; digiKam is not touched)."""
+"""Favorites, app albums and saved searches."""
 
 from fastapi import APIRouter
 from fastapi import HTTPException
@@ -6,7 +6,7 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 from iopix.data import state as appstate
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import in_chunks
 from iopix import access, users
 from iosuite_shared.http import jresp, json_body
 from iopix.runtime import db
@@ -15,7 +15,7 @@ from iopix.runtime import db
 router = APIRouter()
 
 # --------------------------------------------------------------------------
-# Favorites and app albums (app-side state; digiKam is not touched)
+# Favorites and app albums
 # --------------------------------------------------------------------------
 
 def _with_hashes(ids) -> list:

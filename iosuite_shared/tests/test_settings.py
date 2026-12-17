@@ -56,20 +56,20 @@ def test_the_screen_lists_what_may_be_set_with_what_is_stored(two_copies):
     assert cal["HOLIDAYS_COUNTRY"]["value"] == "BE" and cal["PUBLIC_URL"]["label"] == "Its own address"
     assert "default_role" not in cal and "suite" not in cal["PUBLIC_URL"]  # an app's own address never falls back to the suite's
     pix = by_name(got["apps"][1]["settings"])
-    assert pix["DIGIKAM_DB_TYPE"]["choices"] == ["none", "sqlite", "mysql"] and pix["EDITING"]["type"] == "switch" and pix["EDITING"]["value"] == ""
+    assert [c[0] for c in pix["MAP_PROVIDER"]["choices"]] == ["osm", "google"] and pix["EDITING"]["type"] == "switch" and pix["EDITING"]["value"] == ""
 
 
 def test_a_setting_is_stored_as_the_apps_read_it(two_copies):
     assert admin.set_setting("iopix", "EDITING", False) == {"app": "iopix", "name": "EDITING", "value": "0"}
     assert admin.set_setting("iopix", "EDITING", "on")["value"] == "1"
     assert admin.set_setting("iopix", "THUMB_HEIGHT", " 480 ")["value"] == "480"
-    assert admin.set_setting("iopix", "DIGIKAM_DB_TYPE", "mysql")["value"] == "mysql"
+    assert admin.set_setting("iopix", "MAP_PROVIDER", "google")["value"] == "google"
     assert admin.set_setting("_suite", "COOKIE_DOMAIN", ".Example.COM")["value"] == "example.com"
     assert admin.set_setting("", "PUBLIC_URL", "https://home.example.com/")["value"] == "https://home.example.com"
     assert admin.set_setting("_suite", "SYNC_URL", "https://home.example.com:8443/sync")["value"] == "https://home.example.com:8443/sync"
     assert admin.set_setting("iocalendar", "PUBLIC_URL", "https://calendar.example.com/")["value"] == "https://calendar.example.com"
     assert admin.set_setting("iocalendar", "TZ", "Europe/Brussels")["value"] == "Europe/Brussels"  # one of the suite's, for this app alone
-    assert db.settings_of("iopix") == {"EDITING": "1", "THUMB_HEIGHT": "480", "DIGIKAM_DB_TYPE": "mysql"}
+    assert db.settings_of("iopix") == {"EDITING": "1", "THUMB_HEIGHT": "480", "MAP_PROVIDER": "google"}
     assert db.settings_of("")["COOKIE_DOMAIN"] == "example.com" and config.cookie_domain() == "example.com"
     assert admin.set_setting("iopix", "THUMB_HEIGHT", "") == {"app": "iopix", "name": "THUMB_HEIGHT", "value": ""}  # the default again
     assert "THUMB_HEIGHT" not in db.settings_of("iopix")
@@ -78,7 +78,7 @@ def test_a_setting_is_stored_as_the_apps_read_it(two_copies):
 @pytest.mark.parametrize("app,name,value,says", [
     ("iopix", "EDITING", "perhaps", "on or off"),
     ("iopix", "THUMB_HEIGHT", "tall", "whole number"),
-    ("iopix", "DIGIKAM_DB_TYPE", "postgres", "one of: none, sqlite, mysql"),
+    ("iopix", "MAP_PROVIDER", "bing", "one of: osm, google"),
     ("_suite", "PUBLIC_URL", "home.example.com", "is an address"),
     ("_suite", "PUBLIC_URL", "ftp://home.example.com", "is an address"),
     ("iocalendar", "PUBLIC_URL", "https://home.example.com/calendar", "has no folder"),

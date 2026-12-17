@@ -9,8 +9,8 @@
   --r-xs: 4px; --r-s: 8px; --r-m: 12px; --r-l: 16px; --r-pill: 999px;
   /* type scale: 11, 12, 13, 14 (base), 16, 18, 22 */
   --fs-xs: 11px; --fs-s: 12px; --fs-m: 13px; --fs-base: 14px; --fs-l: 16px; --fs-xl: 18px; --fs-xxl: 22px;
-  /* layers, lowest first: bars over content, panels over bars, the lightbox over the page, banners, dialogs, map parts, menus, toasts, the reload note */
-  --z-bar: 20; --z-selbar: 25; --z-panel: 30; --z-lightbox: 100; --z-banner: 120; --z-modal: 150; --z-map: 500; --z-tray: 900; --z-menu: 1000; --z-toast: 2000; --z-top: 3000;
+  /* layers, lowest first: bars over content, panels over bars, the lightbox over the page, dialogs, map parts, menus, toasts, the reload note */
+  --z-bar: 20; --z-selbar: 25; --z-panel: 30; --z-lightbox: 100; --z-modal: 150; --z-map: 500; --z-tray: 900; --z-menu: 1000; --z-toast: 2000; --z-top: 3000;
   --bg: #ffffff; --bg2: #f1f3f4; --bg3: #e8eaed; --fg: #202124; --fg2: #5f6368; --line: #dadce0;
   --brand: #4a5aa0; --brand-deep: #3b4a8c; --brand-ink: #3b4a8c;
   /* the name ioPix in two colours (as on the icon): "io" in the sun's gold, "Pix" in the sky's indigo; the gold is a shade deeper on white to stay readable */
@@ -636,16 +636,6 @@ body.nobadges .cbadges, body.nobadges .fbadge { display: none; }
 #filterbtn .ic { width: 20px; height: 20px; }
 #selbar .pillbtn { height: 34px; }
 
-/* the cards (digiKam's state, a new version to load) stack in one corner, bottom right, each as tall as its words need */
-#banners { position: fixed; right: 16px; bottom: 16px; z-index: var(--z-banner); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 520px; }
-#dkbanner { display: flex; gap: 12px; align-items: center; max-width: 100%; box-sizing: border-box; padding: 12px 10px 12px 14px;
-  background: var(--bg); border-radius: var(--r-l); box-shadow: var(--shadow); border: 1px solid color-mix(in srgb, var(--brand) 35%, transparent); font-size: var(--fs-m); }
-#dkbanner .ic-wrap { width: 34px; height: 34px; border-radius: var(--r-m); flex: none; display: inline-flex; align-items: center; justify-content: center; color: #fff;
-  background: var(--brand-deep); }
-#dkbanner .ic-wrap .ic { width: 20px; height: 20px; }
-#dkbanner .muted { font-size: var(--fs-s); margin-top: 2px; white-space: normal; }
-#dkbanner .pillbtn { height: 32px; }
-
 /* metadata consistency: the summary tiles are the filter; everything in one column */
 .cpage .ctools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 16px 0 4px; }
 .cpage .enote { margin: 10px 0 0; }
@@ -894,11 +884,6 @@ button.lnk:hover { text-decoration: underline; }
   .gbar .dlbtn span:last-child { display: none; }
   .gbar select { max-width: 120px; }
   #scrub .ribbon { width: 10px; } #scrub .pos { font-size: var(--fs-xs); padding: 0 5px; } #scrub .bubble .bth img { width: 44px; height: 44px; }
-  /* the cards wrap on phones: icon, words and the close on the first row, the buttons on their own row below */
-  #banners { left: 8px; right: 8px; bottom: calc(64px + env(safe-area-inset-bottom)); max-width: none; align-items: stretch; }
-  #dkbanner { flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 12px; }
-  #dkbanner > div { flex: 1 1 200px; min-width: 0; }
-  #dkbanner .pillbtn { order: 1; }
   #topbar { padding: env(safe-area-inset-top) 8px 0 8px; height: calc(var(--topbar) + env(safe-area-inset-top)); }
   #selbar { padding: env(safe-area-inset-top) 6px 0 6px; height: calc(var(--topbar) + env(safe-area-inset-top)); overflow-x: auto; scrollbar-width: none; }
   #selbar .pillbtn > span:not(.ic), #selbar .lnk { display: none; }  /* icons only: every action stays on screen */
@@ -967,7 +952,7 @@ button.lnk:hover { text-decoration: underline; }
 html.inapp #nav, html.inapp #sidebtn, html.inapp #menubtn, html.inapp #navscrim, html.inapp #suitebtn { display: none !important; }
 html.inapp body, html.inapp body.side-docked { --nav: 0px; }
 html.inapp #main, html.inapp #filters, html.inapp .cbulk { bottom: 0; }
-html.inapp #scrub { bottom: 8px; } html.inapp #toast, html.inapp #reloadnote { bottom: 16px; } html.inapp #banners { bottom: 16px; }
+html.inapp #scrub { bottom: 8px; } html.inapp #toast, html.inapp #reloadnote { bottom: 16px; }
 
 /* chapter thumbnails under a video (videos.py) */
 .lb-chapters { position: absolute; left: 0; right: 0; bottom: 64px; z-index: 5; display: flex; gap: 6px; justify-content: center; padding: 6px 10px; overflow-x: auto; pointer-events: auto; }

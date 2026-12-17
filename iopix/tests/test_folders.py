@@ -1,9 +1,9 @@
-"""digiKam folders: a new folder is a directory plus the Albums row digiKam's New Album adds;
-an upload puts the file in the folder and registers it for digiKam's full scan (null
-modificationDate) with the basics the viewer shows meanwhile. Writes go to the scratch copy."""
+"""Folders: a new folder is a directory plus its Albums row; an upload puts the file in the folder
+and adds it to the library with every row filled from its metadata. Writes go to the scratch copy."""
 import time
 
-from iopix.digikam import dkdb
+from iopix.library import db as libdb
+from helpers import library
 
 
 def _wait_meta_album(client, path, timeout=8):
@@ -19,14 +19,14 @@ def test_folder_list_includes_empty_folders_and_the_tree(client):
     r = client.get("/api/folders").json()
     assert r["folders"] and "canManage" in r
     tops = [f for f in r["folders"] if f["pid"] is None]
-    assert tops, "folders whose parent digiKam does not know are top-level"
+    assert tops, "folders whose parent the library does not know are top-level"
     assert all(f["pid"] is not None for f in r["folders"] if f not in tops)
 
 
 def _cleanup(disk):
     """Take the test folder and its rows out again, so the other tests see the library they expect."""
     import shutil
-    con = dkdb.connect(write=True)
+    con = libdb.connect(write=True)
     try:
         con.begin_write()
         ids = [r[0] for r in con.execute("SELECT id FROM Albums WHERE relativePath LIKE '%/zz-upload-test%'")]
@@ -63,26 +63,26 @@ def _wait_gone(client, path, timeout=10):
 
 
 def _create_and_upload(client, lib, root, base, disk):
-    # names digiKam would not accept either
+    # names no folder may have
     for bad in ("", "../x", "a/b", ".hidden"):
         assert client.post("/api/folders", json={"parent": root, "name": bad}).status_code == 400, bad
     r = client.post("/api/folders", json={"parent": root, "name": "zz-upload-test"})
     assert r.status_code == 200, r.text
     fid = r.json()["id"]
     assert (disk / "zz-upload-test").is_dir()
-    con = dkdb.connect()
+    con = library()
     row = con.execute("SELECT albumRoot, relativePath, date, modificationDate FROM Albums WHERE id = ?", (fid,)).fetchone()
     con.close()
-    assert row[1] == base + "/zz-upload-test" and row[2] == time.strftime("%Y-%m-%d") and row[3] is None, "digiKam scans a folder without a modification date"
+    assert row[1] == base + "/zz-upload-test" and row[2] == time.strftime("%Y-%m-%d") and row[3] is None, "a new folder has its date and no modification date"
     assert client.post("/api/folders", json={"parent": root, "name": "zz-upload-test"}).status_code == 400, "exists"
     assert any(f["id"] == fid and f["nAll"] == 0 for f in client.get("/api/folders").json()["folders"]), "listed while still empty"
     # a sub-folder
     r = client.post("/api/folders", json={"parent": fid, "name": "sub"})
     assert r.status_code == 200 and r.json()["path"] == base + "/zz-upload-test/sub"
-    # upload a JPEG from the library and a file digiKam would ignore
+    # upload a JPEG from the library and a file that is not a photo
     src = next(p for p in (lib["root"]).rglob("*") if p.suffix.lower() in (".jpg", ".jpeg") and "zz-upload" not in str(p))
     data = src.read_bytes()
-    con = dkdb.connect()
+    con = library()
     rel = "/" + str(src.parent.relative_to(lib["root"])).strip(".").strip("/")
     src_rating = con.execute("SELECT ii.rating FROM Images i JOIN Albums a ON a.id = i.album JOIN ImageInformation ii ON ii.imageid = i.id "
                              "WHERE a.relativePath = ? AND i.name = ?", (rel, src.name)).fetchone()[0]
@@ -94,13 +94,13 @@ def _create_and_upload(client, lib, root, base, disk):
     assert [a["name"] for a in res["added"]] == ["New Photo.JPG", "New Photo (2).JPG"]
     assert res["skipped"][0]["name"] == "notes.txt" and "not accepted" in res["skipped"][0]["reason"]
     assert (disk / "zz-upload-test" / "New Photo.JPG").read_bytes() == data
-    con = dkdb.connect()
+    con = library()
     iid = res["added"][0]["id"]
     img = con.execute("SELECT album, name, status, category, modificationDate, fileSize, uniqueHash FROM Images WHERE id = ?", (iid,)).fetchone()
     info = con.execute("SELECT rating, creationDate, orientation, width, height, format, colorDepth, colorModel FROM ImageInformation WHERE imageid = ?", (iid,)).fetchone()
     con.close()
-    assert img[:4] == (fid, "New Photo.JPG", 1, 1) and img[4] and img[5] == len(data) and img[6], "scanned at once as digiKam would: time, size and digiKam's hash"
-    assert info[0] == src_rating and info[1] and info[1][4] == "-" and info[3] > 0 and info[4] > 0 and info[5] == "JPG" and info[6:] == (8, 5)  # the file it is a copy of lends its rating (CoreDB::copyImageAttributes); YCbCr for a JPEG, as digiKam records it
+    assert img[:4] == (fid, "New Photo.JPG", 1, 1) and img[4] and img[5] == len(data) and img[6], "read at once: time, size and fingerprint"
+    assert info[0] == src_rating and info[1] and info[1][4] == "-" and info[3] > 0 and info[4] > 0 and info[5] == "JPG" and info[6:] == (8, 5)  # the file it is a copy of lends its rating; YCbCr for a JPEG
     # the viewer shows the folder and the photos as soon as the index catches up
     assert _wait_meta_album(client, base + "/zz-upload-test")
     end = time.time() + 8
@@ -115,14 +115,13 @@ def _create_and_upload(client, lib, root, base, disk):
     assert client.get("/api/folders/999999/upload").status_code in (404, 405)
 
 
-def test_folder_properties_are_digikams_album_fields(client, lib):
-    import sqlite3
+def test_folder_properties_are_the_album_rows_fields(client, lib):
     folders = client.get("/api/folders").json()["folders"]
     f = next(x for x in folders if x["rel"] != "/" and x["nAll"])
     pid = client.get(f"/api/photos?album={f['id']}").json()["id"][-1]
     r = client.post(f"/api/folders/{f['id']}/properties", json={"caption": "Our trip", "date": "2024-07-04", "category": "Holidays", "icon": pid})
     assert r.status_code == 200, r.text
-    con = sqlite3.connect(lib["db"])
+    con = library(lib)
     row = con.execute("SELECT caption, date, collection, icon FROM Albums WHERE id = ?", (f["id"],)).fetchone()
     con.close()
     assert row[0] == "Our trip" and str(row[1])[:10] == "2024-07-04" and row[2] == "Holidays" and row[3] == pid
@@ -133,6 +132,6 @@ def test_folder_properties_are_digikams_album_fields(client, lib):
     assert client.post(f"/api/folders/{f['id']}/properties", json={"date": "July 4"}).status_code == 400
     assert client.post(f"/api/folders/{f['id']}/properties", json={"icon": 99999999}).status_code == 400
     client.post(f"/api/folders/{f['id']}/properties", json={"caption": "", "date": "", "category": "", "icon": None})
-    con = sqlite3.connect(lib["db"])
+    con = library(lib)
     assert con.execute("SELECT caption, date, collection, icon FROM Albums WHERE id = ?", (f["id"],)).fetchone() == (None, None, None, None)
     con.close()

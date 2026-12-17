@@ -1,4 +1,4 @@
-"""MCP server for the digiKam library.
+"""MCP server for the photo library.
 
 Lets an MCP client such as Claude search the library, read any photo's
 metadata, browse people / tags / albums, count things, and look at photos

@@ -1,7 +1,6 @@
 """The demo photos (iopix's module of the iosuite_demo package, the repository's demo/): the real photos unpacked from
 their zip into a folder of their own (nothing outside it), and the drawn pictures, with their date and place in Exif
-and a digiKam sidecar with faces, keywords, a caption and a rating, when that download is not there. The file scanner
-taking them in is test_no_digikam's."""
+and a sidecar with faces, keywords, a caption and a rating, when that download is not there."""
 import zipfile
 
 import pytest
@@ -20,7 +19,7 @@ def test_the_drawn_photos_are_written(tmp_path, photos):
     assert n == len(jpgs) == sum(e[2] for e in photos._events())
     first = jpgs[0]
     side = first.with_name(first.name + ".xmp").read_text(encoding="utf-8")
-    assert "digiKam:TagsList" in side and "mwg-rs:Regions" in side or "People/" not in side
+    assert "lr:hierarchicalSubject" in side and ("mwg-rs:Regions" in side or "People|" not in side)
     ex = Image.open(first).getexif()
     assert ex.get_ifd(0x8769).get(0x9003) and ex.get_ifd(0x8825)
     assert photos.write_photos(tmp_path) == n  # the same files again, not twice as many

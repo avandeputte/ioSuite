@@ -654,8 +654,7 @@ def main(a, log=print, run=sh, ask=input, secret=getpass.getpass, unit_dir: Path
             answer = asker.text(q["question"], "")
             if answer:
                 try:
-                    for name, value in {q["name"]: answer, **(q.get("also") or {})}.items():
-                        admin.set_setting(k, name, value)
+                    admin.set_setting(k, q["name"], answer)
                     log(f"  {k}.{q['name']} = {answer}")
                 except (LookupError, ValueError) as e:
                     log(f"  note: {e}; set it under Settings › Apps › All settings")
