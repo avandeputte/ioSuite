@@ -85,10 +85,12 @@ def need_admin() -> dict:
 
 def resolve_tag(con, name: str, person: Optional[bool]) -> int:
     """A tag id from an id, an exact name or path, or a unique partial match. person: True for
-    people only, None for any tag."""
-    if str(name).isdigit():
-        return int(name)
+    people only, None for any tag. A number is one only when this library has that tag."""
     kind = "person" if person else "tag"
+    if str(name).isdigit():
+        if not con.execute("SELECT 1 FROM tags WHERE id = ?", (int(name),)).fetchone():
+            raise ToolError(f"No {kind} has the id {name}. Use list_{'people' if person else 'tags'} to find it.")
+        return int(name)
     cond = "" if person is None else f" AND person = {1 if person else 0}"
     rows = con.execute(f"SELECT id, full FROM tags WHERE (name = ? COLLATE NOCASE OR full = ? COLLATE NOCASE){cond}",
                        (name, name)).fetchall()
@@ -103,8 +105,11 @@ def resolve_tag(con, name: str, person: Optional[bool]) -> int:
 
 
 def resolve_album(con, name: str) -> int:
-    """An album id from an id, an exact path or name, or a unique partial match of the path."""
+    """An album id from an id, an exact path or name, or a unique partial match of the path. A number is one only
+    when this library has that folder."""
     if str(name).isdigit():
+        if not con.execute("SELECT 1 FROM albums WHERE id = ?", (int(name),)).fetchone():
+            raise ToolError(f"No album has the id {name}. Use list_albums to find it.")
         return int(name)
     rows = con.execute("SELECT id, path FROM albums WHERE path = ? COLLATE NOCASE OR name = ? COLLATE NOCASE",
                        (name if name.startswith("/") else "/" + name, name)).fetchall()

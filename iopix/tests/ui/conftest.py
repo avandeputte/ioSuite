@@ -76,7 +76,7 @@ def server(lib):
     from iopix import config
     data = config.DATA_DIR.parent / "data-ui"
     # the server reads the session's Shared ioSuite database, with these in place of what is stored there for ioPix (ui/serve.py)
-    own = {"DATA_DIR": str(data), "PHOTOS_ROOT": str(lib["root"]), "DB_NAME": UI_DB["database"]}
+    own = {"DATA_DIR": str(data), "PHOTOS_ROOT": str(lib["root"]), "DB_NAME": UI_DB["database"], "PERSONAL_ROOT": str(data / "personal")}
     env = dict(os.environ, IOPIX_UI_SETTINGS=json.dumps(own), LOG_FILE=str(data / "iosuite.log"))
     log = tempfile.NamedTemporaryFile(prefix="iopix-ui-server-", suffix=".log", delete=False)
     proc = subprocess.Popen([sys.executable, str(Path(__file__).with_name("serve.py")), str(port)],
