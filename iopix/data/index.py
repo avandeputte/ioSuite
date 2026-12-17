@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from iopix.ai import analysis, jerseys, moments, ocrwords, smartcrop, videos
-from iopix import config
+from iopix import config, libraries
 from iopix.library import db as libdb, tables
 from iopix.geo import places
 from iopix.data import appdb
@@ -76,14 +76,16 @@ MONTHS = ["", "January", "February", "March", "April", "May", "June", "July",
 SCHEMA_VERSION = "20"  # 10: folder date, category and chosen cover; 11: AI descriptions without filler; 12: dprec (approximate dates); 13: photo quality (aesthetic, focus, eyes, likely rejects); 14: text in photos kept to words (ocrwords); 15: jersey numbers; 16: focus point for cropped thumbnails; 17: speech in videos (fts column); 18: the version's parts, for updates in place; 19: no pick or colour labels, no edits waiting
 
 
-last_source = {"kind": None, "version": None}  # what the index was last built from
+last_source = libraries.Own(lambda: {"kind": None, "version": None})  # what the index was last built from
 
 
 def probe() -> tuple:
-    """Where the next build reads from: ("library", its version). A library that does not exist yet is started
-    first, empty, on the photo folder."""
+    """Where the next build reads from: ("library", its version), for the current library. A family library that
+    does not exist yet is started first, empty, on the photo folder; a person's own starts when they first open it."""
     try:
         if not tables.started():
+            if libraries.current.get() != libraries.FAMILY:
+                raise Unavailable("this library has no folder yet")
             tables.start_new()
         return "library", tables.version()
     except appdb.Error as e:
@@ -107,28 +109,34 @@ IMAGE_SQL = """
 
 
 def read_rows(src, ids=None) -> dict:
-    """One consistent snapshot of what the index needs, from a connection to the library. With
-    `ids`, the per-photo tables hold only those photos' rows (the index updated in place); the albums and the
-    tags are small and always read whole."""
+    """One consistent snapshot of what the index of the current library needs, from a connection to the library
+    tables. With `ids`, the per-photo tables hold only those photos' rows (the index updated in place); the albums
+    and the tags are small and always read whole. Where the tables hold more than one library, every per-photo table
+    is read for this library's photos only."""
+    lib = libraries.current.get()
     src.begin_read()
     try:
         q = src.execute
+        mine = f"SELECT f.id FROM pix_folders f JOIN pix_roots r ON r.id = f.root_id WHERE r.owner_id = {int(lib)}"
+        shared = bool(q("SELECT 1 FROM pix_roots WHERE owner_id != ? LIMIT 1", (lib,)).fetchone())  # other libraries beside this one
 
         def per_photo(sql: str) -> list:
             """The rows of a per-photo table: all of them, or those of `ids` ({only} / {also} in the SQL)."""
+            col = "i.id" if "FROM pix_photos i" in sql else "photo_id"
+            here = "" if not shared else (f"i.folder_id IN ({mine})" if col == "i.id" else
+                                         f"photo_id IN (SELECT i.id FROM pix_photos i WHERE i.folder_id IN ({mine}))")
             if ids is None:
-                return [tuple(r) for r in q(sql.format(only="", also=""))]
+                return [tuple(r) for r in q(sql.format(only=f" WHERE {here}" if here else "", also=f" AND {here}" if here else ""))]
             out = []
             for part in chunked(sorted(int(i) for i in ids), 500):
-                inlist = ",".join(map(str, part))
-                col = "i.id" if "FROM pix_photos i" in sql else "photo_id"
-                out += [tuple(r) for r in q(sql.format(only=f" WHERE {col} IN ({inlist})", also=f" AND {col} IN ({inlist})"))]
+                cond = f"{col} IN ({','.join(map(str, part))})" + (f" AND {here}" if here else "")
+                out += [tuple(r) for r in q(sql.format(only=f" WHERE {cond}", also=f" AND {cond}"))]
             return out
 
         return {
-            "roots": [tuple(r) for r in q("SELECT id, label FROM pix_roots")],
-            "albums": [tuple(r) for r in q("SELECT id, root_id, path, caption, date, category, cover_id FROM pix_folders")],
-            "tags": [tuple(r) for r in q("SELECT id, parent_id, name, cover_id, person FROM pix_tags")],
+            "roots": [tuple(r) for r in q("SELECT id, label FROM pix_roots WHERE owner_id = ?", (lib,))],
+            "albums": [tuple(r) for r in q(f"SELECT id, root_id, path, caption, date, category, cover_id FROM pix_folders WHERE id IN ({mine})")],
+            "tags": [tuple(r) for r in q("SELECT id, parent_id, name, cover_id, person FROM pix_tags WHERE owner_id IN (0, ?)", (lib,))],
             # in one order: a photo's tags and faces are listed the same by a full build and by an update in place
             "imagetags": sorted(per_photo("SELECT photo_id, tag_id FROM pix_photo_tags{only}")),
             "faces": sorted(per_photo("SELECT photo_id, person_id, x, y, w, h, state FROM pix_faces{only}"),
@@ -183,9 +191,9 @@ def likely_rejects(con, bursts: dict) -> list:
     return out
 
 
-def open_index(path: Path = config.INDEX_DB) -> sqlite3.Connection:
-    """A read-only connection to the index (plain tuples; callers wanting rows set row_factory)."""
-    return sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True)
+def open_index(path: Path = None) -> sqlite3.Connection:
+    """A read-only connection to the index of the current library (plain tuples; callers wanting rows set row_factory)."""
+    return sqlite3.connect(f"file:{quote(str(path or libraries.index_path()))}?mode=ro", uri=True)
 
 
 def parse_dt(s):
@@ -262,9 +270,10 @@ def _drop(con, ids):
             con.execute(f"DELETE FROM {table} WHERE {col} IN ({q})", part)
 
 
-def drop_photos(ids, dst_path: Path = config.INDEX_DB):
+def drop_photos(ids, dst_path: Path = None):
     """Take photos out of the live index now (moved to the trash in the background); builds leave them out
     too until HIDDEN lets go of them, once the library's rows say where they are."""
+    dst_path = Path(dst_path or libraries.index_path())
     if not dst_path.exists():
         raise RuntimeError("the index is not built yet")
     con = sqlite3.connect(str(dst_path), timeout=15)
@@ -279,11 +288,11 @@ def drop_photos(ids, dst_path: Path = config.INDEX_DB):
     DROPS += 1
 
 
-def build(dst_path: Path = config.INDEX_DB, source: tuple = None) -> dict:
-    """Read everything the index needs from the library, then write a fresh index file and swap it in.
+def build(dst_path: Path = None, source: tuple = None) -> dict:
+    """Read everything the index of the current library needs, then write a fresh index file and swap it in.
     Returns the stats also stored in the index's meta table."""
     with _build_lock:
-        return _build(dst_path, source)
+        return _build(Path(dst_path or libraries.index_path()), source)
 
 
 def _read_source(source: tuple):
@@ -575,7 +584,7 @@ def _build(dst_path: Path, source: tuple) -> dict:
     t0 = time.time()
     geo = places.geocoder()
     with _own_lock:
-        own = list(_own)  # the viewer's writes named so far (writing): what they wrote is in the rows read now
+        own = list(_own())  # the viewer's writes named so far (writing): what they wrote is in the rows read now
     kind, ver, raw, root_path = _read_source(source)
     if HIDDEN:  # on their way to the trash: left out before anything is counted (their rows may not say so yet)
         hidden_ids = set(HIDDEN)
@@ -601,12 +610,13 @@ def _build(dst_path: Path, source: tuple) -> dict:
         stats.update(built=int(time.time()), build_seconds=round(time.time() - t0, 2))
         dst.executemany("INSERT INTO meta VALUES (?,?)", [(k, json.dumps(v) if k == "parts" else str(v)) for k, v in stats.items()])
 
-    _swap_in(Path(dst_path), fill)
-    if Path(dst_path) == config.INDEX_DB:  # the index the app answers from: nothing updated in place is left to make up for
-        _marker(Path(dst_path)).unlink(missing_ok=True)
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    _swap_in(dst_path, fill)
+    if dst_path == libraries.index_path():  # the index the app answers from: nothing updated in place is left to make up for
+        _marker(dst_path).unlink(missing_ok=True)
         _patched.update(n=0, at=0.0, first=0.0, soon=False)
         with _own_lock:
-            _own[:] = [r for r in _own if not any(r is o for o in own)]
+            _own()[:] = [r for r in _own() if not any(r is o for o in own)]
     HIDDEN.let_go(t0)  # this build read rows that know about every move finished before it started
     phases["write"] = time.time() - t2
     log.info("index built in %.1fs: %d photos (%s)", time.time() - t0, len(rows.photos),
@@ -614,7 +624,8 @@ def _build(dst_path: Path, source: tuple) -> dict:
     return stats
 
 
-def current_version(path: Path = config.INDEX_DB):
+def current_version(path: Path = None):
+    path = Path(path or libraries.index_path())
     if not path.exists():
         return None
     try:
@@ -668,8 +679,10 @@ RECONCILE_MAX_S = 3600    # ... and at least this often while the updates in pla
 _CARRIED = ("sharpn", "focusn", "aesthn", "burst", "burst_best", "reject", "ocr")  # ranked, grouped or cleaned across the library: kept as the last full build left them
 _BURST_KEYS = ("ts", "name", "camera", "w", "h", "video", "dprec")
 _own_lock = threading.Lock()
-_own: list = []  # the viewer's own writes the index has not taken in yet, oldest first: {"before", "after", "ids"}
-_patched = {"n": None, "at": 0.0, "first": 0.0, "soon": False}  # updates in place since the last full build (n None: not read from the index yet)
+# each library's own, as its index is: the viewer's writes to it the index has not taken in yet, oldest first
+# ({"before", "after", "ids"}), and the updates in place since the last full build (n None: not read from the index yet)
+_own = libraries.Each(list)
+_patched = libraries.Own(lambda: {"n": None, "at": 0.0, "first": 0.0, "soon": False})
 
 
 def _marker(dst_path: Path) -> Path:
@@ -700,7 +713,7 @@ def writing(ids):
         reg = {"before": before, "after": _source_now() if before is not None else None, "ids": frozenset(int(i) for i in ids)}
         if reg["ids"]:
             with _own_lock:
-                _own.append(reg)
+                _own().append(reg)
 
 
 def _full_build_due() -> bool:
@@ -723,14 +736,14 @@ def _full_build_due() -> bool:
     return now - p["at"] > (RECONCILE_SOON_S if p["soon"] else RECONCILE_S) or now - p["first"] > RECONCILE_MAX_S
 
 
-def _patch(src: tuple, parts: dict, dst_path: Path = config.INDEX_DB) -> bool:
+def _patch(src: tuple, parts: dict, dst_path: Path = None) -> bool:
     """Update the index in place for the photos that changed. False when it cannot be done that way (the caller
     builds the whole index then), True when the index is up to date."""
     if not config.INDEX_PATCH:
         return False
     try:
         with _build_lock:
-            stats = _patch_locked(src, parts, Path(dst_path))
+            stats = _patch_locked(src, parts, Path(dst_path or libraries.index_path()))
     except Unavailable:
         raise
     except SOURCE_ERRORS as e:  # the build deals with a database that cannot be read (and says so)
@@ -759,7 +772,7 @@ def _patch_locked(src: tuple, parts: dict, dst_path: Path):
     finally:
         con.close()
     with _own_lock:
-        own = list(_own)
+        own = list(_own())
     if stored["source"] != ver:
         # the database changed: only by the writes that named their photos? (index's version -> before the first,
         # after each -> before the next, after the last -> now)
@@ -911,7 +924,7 @@ def _patch_locked(src: tuple, parts: dict, dst_path: Path):
     last_source.update(kind=kind, version=ver)
     _patched.update(n=done["patches"], at=now, first=first, soon=soon)
     with _own_lock:
-        _own[:] = [r for r in _own if not any(r is o for o in own)]
+        _own()[:] = [r for r in _own() if not any(r is o for o in own)]
     log.info("index updated in place in %.2fs: %d photos", time.time() - t0, len(ids))
     return stats
 
@@ -923,8 +936,8 @@ def ensure_fresh() -> bool:
     src = probe()
     parts = _parts(src[1])
     with _own_lock:
-        own = bool(_own)
-    if current_version() == ":".join(parts.values()) and not own and not _marker(config.INDEX_DB).exists():
+        own = bool(_own())
+    if current_version() == ":".join(parts.values()) and not own and not _marker(libraries.index_path()).exists():
         last_source.update(kind=src[0], version=src[1])
         if not _full_build_due():
             return False

@@ -19,7 +19,7 @@ import subprocess
 import tempfile
 import threading
 
-from iopix import config, events
+from iopix import config, events, libraries
 from iopix.library import db as libdb, writes
 from iopix.data import index
 from iopix.library.db import chunked, in_chunks
@@ -385,7 +385,7 @@ def apply(photos: list, changes: dict, per_photo: dict = None) -> dict:
 def _current_values(ids: list) -> dict:
     """{photo: {rating, title, caption, taken, gps, tags, date_precision}} as the index shows them now."""
     out = {}
-    if not ids or not config.INDEX_DB.exists():
+    if not ids or not libraries.index_path().exists():
         return out
     con = index.open_index()
     try:

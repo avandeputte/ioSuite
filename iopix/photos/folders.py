@@ -15,8 +15,8 @@ import subprocess
 import time
 from pathlib import Path
 
-from iopix import config
-from iopix.library import db as libdb, writes
+from iopix import config, libraries
+from iopix.library import db as libdb, personal, writes
 from iopix.photos import edits, history, scanner
 from iopix.library.db import LibraryError
 
@@ -50,20 +50,17 @@ def _root_dir(path) -> str:
     return p
 
 
-def _apart(con, path: str, but: int = None):
-    """No library folder is inside another: a photo would be in the library twice."""
-    mine = path.rstrip("/") + "/"
-    for rid, other in libdb.root_paths(con).items():
-        theirs = str(other).rstrip("/") + "/"
-        if rid != but and (mine.startswith(theirs) or theirs.startswith(mine)):
-            raise LibraryError(f"{path} and the library folder {other} are inside one another")
+def _family_root(con, root_id: int):
+    """These are the family library's folders: a person's own library has the one folder it was started in."""
+    if not con.execute("SELECT 1 FROM pix_roots WHERE id = ? AND owner_id = 0", (int(root_id),)).fetchone():
+        raise LibraryError("That library folder no longer exists.")
 
 
 def add_root(path, label: str = "") -> dict:
-    """One more folder on the server for the library to hold photos in; the file scanner then reads what is in it."""
+    """One more folder on the server for the family's library to hold photos in; the file scanner then reads what is in it."""
     path = _root_dir(path)
-    with writes.write_transaction() as con:
-        _apart(con, path)
+    with libraries.use(libraries.FAMILY), writes.write_transaction() as con:
+        personal.apart(con, path)
         rid = con.execute("INSERT INTO pix_roots (path, label) VALUES (?, ?)", (path, str(label or "").strip()[:255] or os.path.basename(path) or "Photos")).lastrowid
         con.execute("INSERT INTO pix_folders (root_id, path, date) VALUES (?, '/', ?)", (rid, time.strftime("%Y-%m-%d")))
     return {"id": rid, "path": path}
@@ -71,12 +68,11 @@ def add_root(path, label: str = "") -> dict:
 
 def set_root(root_id: int, path=None, label=None) -> dict:
     """Where a library folder is on the server (after it was moved or mounted elsewhere), or what it is called."""
-    with writes.write_transaction() as con:
-        if not con.execute("SELECT 1 FROM pix_roots WHERE id = ?", (int(root_id),)).fetchone():
-            raise LibraryError("That library folder no longer exists.")
+    with libraries.use(libraries.FAMILY), writes.write_transaction() as con:
+        _family_root(con, root_id)
         if path is not None:
             path = _root_dir(path)
-            _apart(con, path, but=int(root_id))
+            personal.apart(con, path, but=int(root_id))
             con.execute("UPDATE pix_roots SET path = ? WHERE id = ?", (path, int(root_id)))
         if label is not None:
             con.execute("UPDATE pix_roots SET label = ? WHERE id = ?", (str(label).strip()[:255] or None, int(root_id)))
@@ -86,10 +82,9 @@ def set_root(root_id: int, path=None, label=None) -> dict:
 def remove_root(root_id: int) -> dict:
     """Take a library folder off the list: only one that holds no photo, in the library or in its trash, and never
     the last one. Nothing on disk is touched."""
-    with writes.write_transaction() as con:
-        if not con.execute("SELECT 1 FROM pix_roots WHERE id = ?", (int(root_id),)).fetchone():
-            raise LibraryError("That library folder no longer exists.")
-        if con.execute("SELECT count(*) FROM pix_roots").fetchone()[0] < 2:
+    with libraries.use(libraries.FAMILY), writes.write_transaction() as con:
+        _family_root(con, root_id)
+        if con.execute("SELECT count(*) FROM pix_roots WHERE owner_id = 0").fetchone()[0] < 2:
             raise LibraryError("The library needs at least one folder.")
         if con.execute("SELECT 1 FROM pix_photos p JOIN pix_folders f ON f.id = p.folder_id WHERE f.root_id = ? LIMIT 1", (int(root_id),)).fetchone() \
                 or con.execute("SELECT 1 FROM pix_trash WHERE root_id = ? LIMIT 1", (int(root_id),)).fetchone():

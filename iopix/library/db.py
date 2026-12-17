@@ -8,6 +8,7 @@ from contextlib import contextmanager
 import os
 import threading
 
+from iopix import libraries
 
 write_lock = threading.RLock()  # the library's writes, one at a time
 
@@ -59,8 +60,10 @@ def connect(write: bool = False):
 # --------------------------------------------------------------------------
 
 def tag_tree(con) -> dict:
-    """{tag id: (parent id, name)} for every tag. A parent of 0 means "no parent"."""
-    return {tid: (pid, name) for tid, pid, name in con.execute("SELECT id, parent_id, name FROM pix_tags")}
+    """{tag id: (parent id, name)} for every tag the current library has: the family's, and in a person's own
+    library that person's too. A parent of 0 means "no parent"."""
+    return {tid: (pid, name) for tid, pid, name in con.execute(
+        "SELECT id, parent_id, name FROM pix_tags WHERE owner_id IN (0, ?)", (libraries.current.get(),))}
 
 
 def tag_path(tags: dict, tid) -> str:
@@ -74,8 +77,8 @@ def tag_path(tags: dict, tid) -> str:
 
 
 def root_paths(con) -> dict:
-    """{root id: the folder on this server} for the library's folders."""
-    return {rid: path for rid, path in con.execute("SELECT id, path FROM pix_roots")}
+    """{root id: the folder on this server} for the current library's folders."""
+    return {rid: path for rid, path in con.execute("SELECT id, path FROM pix_roots WHERE owner_id = ?", (libraries.current.get(),))}
 
 
 def root_dirs() -> list:
@@ -87,7 +90,7 @@ def root_dirs() -> list:
 def roots() -> list:
     """For Settings: each library folder, where it is and whether it is there."""
     with connect() as con:
-        rows = con.execute("SELECT id, label, path FROM pix_roots ORDER BY id").fetchall()
+        rows = con.execute("SELECT id, label, path FROM pix_roots WHERE owner_id = ? ORDER BY id", (libraries.current.get(),)).fetchall()
     return [{"id": rid, "label": label, "path": path, "exists": os.path.isdir(path), "sample": _sample_count(path)} for rid, label, path in rows]
 
 

@@ -23,13 +23,11 @@ from PIL import UnidentifiedImageError
 import importlib
 import importlib.util
 import logging
-import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import quote
 
-from iopix import config, jobs, thumbs
+from iopix import config, jobs, libraries, thumbs
 from iopix.library.db import chunked, in_chunks
 from iopix.data import appdb
 from iopix.ai import caption, detector as det, looks
@@ -320,14 +318,10 @@ def _load_ocr():
 def face_regions(photo_ids: list) -> dict:
     """{photo id: [(x, y, w, h)]} from the index: the faces the library holds, upright pixels."""
     out = {}
-    if not photo_ids or not config.INDEX_DB.exists():
-        return out
-    con = sqlite3.connect(f"file:{quote(str(config.INDEX_DB))}?mode=ro", uri=True)
-    try:
-        for pid, x, y, w, h in in_chunks(con, "SELECT photo_id, x, y, w, h FROM faces WHERE photo_id IN ({ids})", map(int, photo_ids)):
+    ids = [int(i) for i in photo_ids or ()]
+    for con in libraries.every_index() if ids else ():
+        for pid, x, y, w, h in in_chunks(con, "SELECT photo_id, x, y, w, h FROM faces WHERE photo_id IN ({ids})", ids):
             out.setdefault(pid, []).append((x, y, w, h))
-    finally:
-        con.close()
     return out
 
 
@@ -500,14 +494,10 @@ def _looks_faces(ids: list) -> dict:
     """{photo id: [(x, y, w, h)]}: the faces worth judging for closed eyes (named, unnamed or suggested; not
     the ones marked ignored, which are usually strangers in the background)."""
     out = {}
-    if not ids or not config.INDEX_DB.exists():
-        return out
-    con = sqlite3.connect(f"file:{quote(str(config.INDEX_DB))}?mode=ro", uri=True)
-    try:
-        for pid, x, y, w, h in in_chunks(con, "SELECT photo_id, x, y, w, h FROM faces WHERE kind != 'ignored' AND photo_id IN ({ids})", map(int, ids)):
+    ids = [int(i) for i in ids or ()]
+    for con in libraries.every_index() if ids else ():
+        for pid, x, y, w, h in in_chunks(con, "SELECT photo_id, x, y, w, h FROM faces WHERE kind != 'ignored' AND photo_id IN ({ids})", ids):
             out.setdefault(pid, []).append((x, y, w, h))
-    finally:
-        con.close()
     return out
 
 

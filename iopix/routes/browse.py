@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from fastapi.responses import Response
 
 from iopix.ai import analysis, concepts, moments
-from iopix import access, config, iocontact, users
+from iopix import access, config, iocontact, libraries, users
 from iopix.data import index, state as appstate, surfaced
 from iopix.library.db import in_chunks
 from iopix.ai.semantic import enabled as semantic_enabled, semantic
@@ -240,7 +240,7 @@ def api_facets(request: Request):
     who = f".u{(request.state.user or {}).get('id')}" if mine else ""
     rev = f".{appstate.rev}" if mine else ""  # only those depend on the viewer's own tables
     try:  # keyed by the index file's own time too: a rebuilt (or, in tests, patched) index is never answered from before
-        stamp = int(os.stat(config.INDEX_DB).st_mtime_ns) if config.INDEX_DB.exists() else 0
+        stamp = int(os.stat(libraries.index_path()).st_mtime_ns) if libraries.index_path().exists() else 0
         return jresp(request, _facets_cached(f"{state['version']}:{stamp}", f"{rev}{who}|{q}"))
     except sqlite3.OperationalError as e:
         raise HTTPException(400, f"Bad query: {e}")

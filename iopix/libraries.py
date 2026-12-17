@@ -1,0 +1,94 @@
+"""Whose library a piece of work is about: the family's, or one person's own.
+
+ioPix holds the family's library and, beside it, a library of their own for each person who uses one. They share
+the tables (a library folder says whose it is, library/tables.py), the family's tags and people, and nothing else:
+each has its own folders on the server, its own search index and its own version.
+
+Every request and every background pass runs for one library, named by `current`: 0 for the family's, an
+account's id for that person's. The search index, the library's folders, its tags and its version are all asked for
+the current library, so a page that shows the family's photos never reads a person's own, and the other way round.
+Background work that nobody set a library for is the family's. Nothing here knows HTTP: main sets `current` for a
+request (the page's Family / Mine switch), and the image routes for the photo asked for.
+"""
+import contextlib
+import contextvars
+import sqlite3
+import threading
+from collections.abc import MutableMapping
+from pathlib import Path
+from urllib.parse import quote
+
+from iopix import config
+
+FAMILY = 0
+current: contextvars.ContextVar = contextvars.ContextVar("iopix_library", default=FAMILY)
+INDEX_DIR = config.DATA_DIR / "index-personal"  # the search indexes of the personal libraries: <account id>.db
+
+
+@contextlib.contextmanager
+def use(library: int):
+    """Run the block for this library (0: the family's)."""
+    token = current.set(int(library or FAMILY))
+    try:
+        yield
+    finally:
+        current.reset(token)
+
+
+def index_path(library: int = None) -> Path:
+    """The search index of a library: the current one when none is named."""
+    lib = current.get() if library is None else int(library)
+    return config.INDEX_DB if lib == FAMILY else INDEX_DIR / f"{lib}.db"
+
+
+def every_index():
+    """A read-only connection to the index of each library that has one, the family's first, each closed as the
+    next is asked for: for the background jobs, which work on photos by id, whichever library they are in."""
+    for path in (config.INDEX_DB, *sorted(INDEX_DIR.glob("*.db"))):
+        if not path.exists():
+            continue
+        con = sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True)
+        try:
+            yield con
+        finally:
+            con.close()
+
+
+class Each:
+    """A value of its own for each library, made the first time that library asks for it: what a module used to keep
+    once (what the index was last built from, the writes it has not taken in yet) when there was one library."""
+
+    def __init__(self, make):
+        self._make, self._by, self._lock = make, {}, threading.Lock()
+
+    def __call__(self, library: int = None):
+        lib = current.get() if library is None else int(library)
+        with self._lock:
+            if lib not in self._by:
+                self._by[lib] = self._make()
+            return self._by[lib]
+
+    def known(self) -> list:
+        """The libraries that have asked so far."""
+        with self._lock:
+            return sorted(self._by)
+
+
+class Own(MutableMapping):
+    """A dict that is each library's own: every read and write goes to the current library's. What a module keeps
+    about "the library" (the state the pages poll, what the index was built from) is kept in one of these."""
+
+    def __init__(self, make=dict):
+        self._each = Each(make)
+
+    def __getitem__(self, key): return self._each()[key]
+    def __setitem__(self, key, value): self._each()[key] = value
+    def __delitem__(self, key): del self._each()[key]
+    def __iter__(self): return iter(self._each())
+    def __len__(self): return len(self._each())
+
+
+def thread(target, *args, name: str = None) -> threading.Thread:
+    """A daemon thread that works for the library its starter works for (a plain thread starts for the family's)."""
+    ctx = contextvars.copy_context()
+    return threading.Thread(target=ctx.run, args=(target, *args), name=name, daemon=True)
