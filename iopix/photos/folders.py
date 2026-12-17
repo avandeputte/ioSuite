@@ -103,9 +103,9 @@ def clean_name(name: str, what: str) -> str:
 
 
 def list_all() -> list:
-    """Every folder of the library, empty ones included (the index drops those), as a tree."""
+    """Every folder of the current library, empty ones included (the index drops those), as a tree."""
     with libdb.reader() as con:
-        roots = {r[0]: r[1] for r in con.execute("SELECT id, label FROM pix_roots")}
+        roots = {r[0]: r[1] for r in con.execute("SELECT id, label FROM pix_roots WHERE owner_id = ?", (libraries.current.get(),))}
         single = len(roots) == 1
         rows = con.execute("SELECT id, root_id, path, caption, date, category, cover_id FROM pix_folders ORDER BY root_id, path").fetchall()
     by_path = {(r[1], r[2]): r[0] for r in rows}

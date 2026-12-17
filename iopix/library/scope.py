@@ -13,7 +13,7 @@ Tags are the one thing two libraries share: the family's tags and people can be 
 family's in the family's library, a person's own in theirs).
 
 Work that is not a request (the scanner, the background jobs) names photos it found itself and does not ask; when it
-holds photos of several libraries it takes them one library at a time (each_library).
+holds photos of several libraries it takes them one library at a time (by_library).
 """
 from iopix import libraries
 from iopix.library import db as libdb
@@ -104,16 +104,22 @@ def own_tag(number) -> int:
     return _one("own tag", number)
 
 
-def each_library(photo_ids):
-    """(library, its photos among these) for every library that has some, each yielded with that library as the
-    current one: for work that holds photos of several libraries (a queue of sidecars to rewrite, the faces a
-    detection run found) and does to each what it does for its own library."""
+def library_of(photo_ids) -> dict:
+    """{photo: the library it is in} for those of these photos the library knows."""
     ids = _numbers(photo_ids)
-    by = {}
-    if ids:
-        with libdb.reader() as con:
-            for pid, owner in in_chunks(con, f"SELECT p.id, r.owner_id FROM pix_photos p {_OF_ROOT} WHERE p.id IN ({{ids}})", ids, size=2000):
-                by.setdefault(int(owner), set()).add(pid)
-    for library in sorted(by):
-        with libraries.use(library):
-            yield library, [i for i in ids if i in by[library]]
+    if not ids:
+        return {}
+    with libdb.reader() as con:
+        return {pid: int(owner) for pid, owner in in_chunks(con, f"SELECT p.id, r.owner_id FROM pix_photos p {_OF_ROOT} WHERE p.id IN ({{ids}})", ids, size=2000)}
+
+
+def by_library(photo_ids) -> dict:
+    """{library: its photos among these, in the order given}: for work that holds photos of several libraries (a
+    queue of sidecars to rewrite, the faces a detection run found) and does to each library's what it does for its
+    own, under `libraries.use(library)`."""
+    whose = library_of(photo_ids)
+    out = {}
+    for pid in _numbers(photo_ids):
+        if pid in whose:
+            out.setdefault(whose[pid], []).append(pid)
+    return dict(sorted(out.items()))
