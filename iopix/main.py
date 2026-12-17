@@ -153,9 +153,11 @@ def _status_extra(request: Request) -> dict:
         # their own: always). library: which one that is. ownLibrary: the page offers the Family / Mine switch.
         # familyEditing: what the asker may do with their own photos for the family (true: copy or move; false: offer)
         "places": places.available(), "editing": edits.available() and access.keeps(user),
-        "library": "mine" if mine else "family", "ownLibrary": bool(signed and user and user.get("id") is not None),
+        "library": "mine" if mine else "family", "ownLibrary": access.has_own_library(user),
         "familyEditing": edits.available() and writer,
-        "offers": offers.count() if writer and not mine and users.any_users() else 0,  # photos people offer the family: for its editors
+        # the Offers page: in the family's library, how many photos wait for this editor's answer; in one's own,
+        # how many offers of one's own it lists
+        "offers": offers.listed() if mine else offers.count() if writer and users.any_users() else 0,
         "writeFiles": edits.writes_files(),
         "user": {**public_user(user), "person": user.get("person")} if user else None,  # the suite's shape, plus the linked person
         "faceDetect": facedetect.available(),

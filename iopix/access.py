@@ -30,6 +30,12 @@ def keeps(user) -> bool:
     return bool(user) and int(user["id"]) == libraries.current.get()
 
 
+def has_own_library(user) -> bool:
+    """Whether this is an account: each has a library of its own beside the family's."""
+    from iopix import users
+    return bool(users.is_signed_in(user) and user and user.get("id") is not None)
+
+
 def _keeps(user, _request) -> bool:
     return keeps(user)
 

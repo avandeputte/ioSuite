@@ -482,8 +482,10 @@ def api_import_discard(token: str):
     # "./": the app may be served in a folder of the address (/pix/share lands on /pix/#/import)
 @router.post("/share", dependencies=[access.public])  # the route itself sends whoever may not import to a page that says so
 async def share_target(request: Request):
-    """The installed app as a share target (Android): files shared to it are staged, then the Import page opens."""
-    if not users.can_write(request.state.user):  # the share sheet cannot show a JSON error: the page explains
+    """The installed app as a share target (Android): files shared to it are staged, then the Import page opens.
+    Staged files are of no library yet: the page imports them into the one it shows (the family's for its editors,
+    one's own for everybody else), so anyone with an account may share."""
+    if not (users.can_write(request.state.user) or access.has_own_library(request.state.user)):  # the share sheet cannot show a JSON error: the page explains
         return RedirectResponse("./#/import?error=signin", status_code=303)
     if not (edits.available()):
         return RedirectResponse("./#/import?error=off", status_code=303)

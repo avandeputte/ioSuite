@@ -209,6 +209,15 @@ def count() -> int:
         return 0
 
 
+def listed() -> int:
+    """How many offers of their own the owner's page lists (in their own library)."""
+    try:
+        with appdb.reader() as con:
+            return int(con.execute("SELECT count(*) FROM pix_offers WHERE owner_id = ?", (libraries.current.get(),)).fetchone()[0])
+    except Exception:
+        return 0
+
+
 def mine() -> list:
     """For the owner, in their own library: what they offered and what became of it, newest first:
     [{id, photo, mode, state, at, decided_at, by, copy}]."""

@@ -146,7 +146,10 @@ body.side-docked { --nav: var(--side); }
 .navgap { flex: none; height: 14px; }
 .navsec { flex: none; padding: 0 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); }
 .navmanage { display: flex; flex-direction: column; gap: 2px; }
-body.noadmin #nav .navmanage { display: none; }
+body.noadmin:not(.mine) #nav .navmanage, body.noadmin #nav a[data-v="tools"] { display: none; }  /* in a library of one's own its owner manages it; Tools is the server's */
+#nav a[data-v="offers"] { --hue: var(--c-indigo); }
+#nav a .nb { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--accent); color: #fff; font-size: var(--fs-s); font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+#nav a .nb:empty { display: none; }
 #nav a[data-v="events"] { --hue: var(--c-green); }
 #nav .navmore { display: none; }
 .navfoot { margin-top: auto; padding-top: 14px; display: flex; flex-direction: column; gap: 2px; }
@@ -184,6 +187,15 @@ body.filters-open #main { right: 340px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-s); overflow: hidden; }
 .seg button { width: 30px; height: 30px; color: var(--fg2); font-size: var(--fs-s); }
 .seg button.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+/* the Family / Mine switch of the top bar: which library every page shows */
+#libswitch { flex: none; display: inline-flex; }
+.libseg { border-radius: var(--r-pill); }
+.libseg button { width: auto; height: 34px; padding: 0 14px 0 10px; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-m); }
+.libseg button .ic { width: 18px; height: 18px; }
+.empty .emptysub { max-width: 520px; margin: 8px auto 14px; font-size: var(--fs-m); }
+.ownmark { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--fg2); } .ownmark .ic { width: 13px; height: 13px; }
+.offerbig { display: block; max-width: 100%; max-height: 62vh; margin: 0 auto 10px; border-radius: var(--r-m); }
+.cards.offers .card { cursor: default; } .cards.offers .cv { cursor: zoom-in; }
 /* the tabs of Settings: words on a line, the open one underlined (nothing else on the page looks like this; the buttons are pills) */
 .stabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 14px 0 10px; border-bottom: 1px solid var(--line); }
 .stabs .pillbtn { height: 40px; padding: 0 12px; border: 0; border-radius: 0; background: none; color: var(--fg2); font-weight: 500; position: relative; }
@@ -842,6 +854,8 @@ button.lnk:hover { text-decoration: underline; }
   #suitebtn:not([hidden]) { display: inline-flex; margin: 0; }  /* the sidebar is the bottom bar here: the logo that opens the other apps is in the top bar */
   #filterbtn span:last-child { display: none; }
   #filterbtn { padding: 0 8px; border: 0; }
+  .libseg button { padding: 0 10px; } .libseg button span:last-child { display: none; }  /* the two icons: the search keeps its room */
+  #nav a[data-v="offers"] { display: none; }  /* under More */
   #nav { top: auto; bottom: 0; left: 0; right: 0; width: auto; height: 56px; flex-direction: row; justify-content: flex-start; overflow-x: auto; padding: 0; gap: 0;
     border-top: 1px solid var(--line); border-right: 0; background: var(--bg); transform: none; visibility: visible; transition: none; box-shadow: none; z-index: 10; }
   #nav a { width: auto; min-width: 62px; flex: 1; border-radius: 0; height: auto; flex-direction: column; gap: 2px; padding: 8px 0 6px; font-size: var(--fs-s); color: var(--fg2); }

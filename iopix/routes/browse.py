@@ -198,7 +198,7 @@ def _meta(version: str) -> dict:
             "GROUP BY tag_id) f ON f.tag_id = c.tag GROUP BY c.anc")}
         own = {r[0] for r in q("SELECT DISTINCT tag_id FROM faces")}
         tags = [{"id": r["id"], "pid": r["pid"], "name": r["name"], "full": r["full"], "person": r["person"],
-                 "n": r["n"], "nAll": r["n_all"], "cover": covers.get(r["id"]), "icon": r["icon"],
+                 "n": r["n"], "nAll": r["n_all"], "cover": covers.get(r["id"]), "icon": r["icon"], "own": r["own"],
                  "face": r["id"] if r["id"] in own else (faces.get(r["id"]) if r["full"].split("/")[0] == "People" else None)}
                 for r in q("SELECT * FROM tags ORDER BY name COLLATE NOCASE")]
         albums = [{"id": r["id"], "pid": r["pid"], "path": r["path"], "name": r["name"], "caption": r["caption"],

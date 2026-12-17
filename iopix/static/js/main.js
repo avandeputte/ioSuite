@@ -10,6 +10,7 @@ import { viewerDbPanel } from './settings.js';
 import { M } from './map.js';
 import { toggleFilters } from './filters.js';
 import { LB, details, showItem } from './lightbox.js';
+import { drawLibrarySwitch, drawOffersLink } from './library.js';
 
 export function indexMeta(meta) {
   S.META = meta;
@@ -115,6 +116,8 @@ export async function pollStatus() {
     if (s.stamp && !S.RELOAD_PENDING) S.APP_STAMP = s.stamp;
     S.SEM = s.semantic; S.EDITING = s.editing; S.FACE_DETECT = !!s.faceDetect; S.LOSSLESS = s.lossless || null; S.WRITE_FILES = s.writeFiles;
     S.IS_ADMIN = s.isAdmin; S.USERS_EXIST = s.usersExist;
+    S.OWN_LIBRARY = !!s.ownLibrary; S.FAMILY_EDITING = !!s.familyEditing; S.OFFERS = s.offers || 0;
+    drawLibrarySwitch(); drawOffersLink();
     if (s.version) { S.APP_VERSION = s.version; S.APP_COMMIT = s.commit || ''; const b = $('.brand'); if (b) b.title = `${S.APP_NAME} v${S.APP_VERSION}`; } if ((s.user && s.user.id) !== (S.USER && S.USER.id)) { S.USER = s.user; details.clear(); renderUserMenu(); if (LB.open) showItem(); }  // a photo's details depend on who asks (its folder, ages, the editor), so they are asked again and an open photo is drawn again
     if (s.appName && s.appName !== S.APP_NAME) { S.APP_NAME = s.appName; applyAppName(); }
     document.body.classList.toggle('noadmin', !S.IS_ADMIN);
@@ -158,10 +161,11 @@ async function start() {
   // the sidebar: the destinations in groups (a gap after Favorites, Places and Map), then Settings at
   // the foot above the status line. On phones the same links are the bottom bar: four of them and More.
   const link = ([v, label, ic, href]) => h('a', { href: href || `#/${v}`, 'data-v': v }, icon(ic), h('span', { class: 'nl' }, label));
-  // three groups: browsing, the Library everyone has, and (admins only) managing the library
+  // three groups: browsing, the Library everyone has, and managing the library (admins; in a library of one's own, its owner)
   document.body.classList.toggle('noadmin', !S.IS_ADMIN);
   const sec = (label, cls) => h('div', { class: 'navsec' + (cls ? ' ' + cls : '') }, label);
-  $('#nav').append(...NAV.map((n) => [n[0] === NAV_LIBRARY ? [h('div', { class: 'navgap' }), sec('Library')] : null, link(n)]).flat(2).filter(Boolean),
+  const offers = link(['offers', 'Offers', 'group']); offers.hidden = true; offers.append(h('span', { class: 'nb' }));  // shown while there are some (library.js)
+  $('#nav').append(...NAV.map((n) => [n[0] === NAV_LIBRARY ? [h('div', { class: 'navgap' }), sec('Library')] : null, link(n)]).flat(2).filter(Boolean), offers,
     h('div', { class: 'navmanage' }, h('div', { class: 'navgap' }), sec('Manage'), ...NAV_MANAGE.map(link)),
     h('button', { class: 'navmore', 'data-v': 'more', title: 'More', onclick: moreSheet }, icon('more'), 'More'),
     h('div', { class: 'navfoot' }, link(['settings', 'Settings', 'gear']), h('div', { id: 'status', role: 'status', 'aria-live': 'polite' })));

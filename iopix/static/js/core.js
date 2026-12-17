@@ -184,13 +184,25 @@ function netWait(ms) {
     window.addEventListener('online', done); document.addEventListener('visibilitychange', vis);
   });
 }
+/** Which library this tab shows: the family's, or the signed-in person's own. Kept for the tab (a second tab can show
+ *  the other one) and sent with every request; a photo, folder or tag of the other library is then simply not there. */
+const LIB_KEY = 'iopix.library';
+export const LIB = { mine: (() => { try { return sessionStorage.getItem(LIB_KEY) === 'mine'; } catch { return false; } })() };
+/** Show the other library: the choice is kept and the page loads again from its first page, so nothing drawn or
+ *  remembered for one library is left on screen for the other. */
+export function setLibrary(mine) {
+  try { if (mine) sessionStorage.setItem(LIB_KEY, 'mine'); else sessionStorage.removeItem(LIB_KEY); } catch { /* private mode */ }
+  LIB.mine = !!mine;
+}
+/** An address the browser loads by itself (an image, a form): the library on screen goes in the query. */
+export const libUrl = (url) => (LIB.mine ? url + (url.includes('?') ? '&' : '?') + 'lib=mine' : url);
 /** Every call to the server goes through here. opts: {method, body (a plain object is sent as JSON; a FormData or a
  *  URLSearchParams as it is), retry (reads: try again when the connection drops)}. A failed request becomes an Error
  *  carrying the server's message (its JSON `detail`) or the status. */
 async function request(path, { method = 'GET', body, retry = method === 'GET' } = {}) {
-  const init = { method };
+  const init = { method, headers: LIB.mine ? { 'x-library': 'mine' } : {} };
   if (body instanceof FormData || body instanceof URLSearchParams) init.body = body;
-  else if (body !== undefined) { init.headers = { 'content-type': 'application/json' }; init.body = JSON.stringify(body); }
+  else if (body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
   for (const wait of retry ? [1000, 3000, 6000, 0] : [0]) {
     let r;
     try { r = await fetch(path, init); } catch (e) {
@@ -199,6 +211,8 @@ async function request(path, { method = 'GET', body, retry = method === 'GET' } 
       if (!wait) throw netError(retry ? ' Trying again…' : ' Try again in a moment.');  // a change is not sent again by itself
       await netWait(wait); NET.lost = false; continue;
     }
+    // a library of one's own is a signed-in person's: when the session has ended, the tab goes back to the family's
+    if (r.status === 401 && LIB.mine) { setLibrary(false); location.reload(); await new Promise(() => {}); }
     if (!r.ok) {
       let msg = `${r.status} ${path}`; try { msg = (await r.json()).detail || msg; } catch { /* not json */ }
       throw new Error(msg);
