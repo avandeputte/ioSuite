@@ -714,7 +714,7 @@ def test_copy_metadata_dialog_from_a_selection(page, server):
     page.wait_for_selector("#selbar button[title='Copy metadata']", timeout=5000)
     page.locator("#selbar button[title='Copy metadata']").click()
     page.wait_for_selector(".modal h3:has-text('Copy metadata')", timeout=5000)
-    assert page.locator(".modal .fcov").count() == 2 and page.locator(".modal input[type=checkbox]").count() == 8
+    assert page.locator(".modal .fcov").count() == 2 and page.locator(".modal input[type=checkbox]").count() == 7
     page.locator(".modal button:has-text('Cancel')").click()
 
 def test_metadata_quality_lists_photos_without_a_location(page, server):

@@ -169,7 +169,7 @@
       "name": "PHOTOS_ROOT",
       "label": "Photos folder",
       "type": "text",
-      "hint": "Where the photos are, when the library has a single album root. Empty: a folder named photos in the data folder."
+      "hint": "Where the photos are, for a library in one folder. Empty: a folder named photos in the data folder."
     },
     {
       "name": "EDITING",
