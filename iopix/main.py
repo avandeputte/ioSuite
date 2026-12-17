@@ -212,7 +212,7 @@ async def _without_database(request: Request, call_next):
         if method not in ("GET", "HEAD", "OPTIONS") and auth.cross_site(request):  # the sign-in middleware's own rule
             return JSONResponse({"detail": "Requests from another site are refused"}, status_code=403)
         if path == "/api/database" and method == "GET":
-            return JSONResponse({"configured": appdb.configured(), "locked": True, "error": appdb.error, "type": "mysql"})
+            return JSONResponse({"configured": appdb.configured(), "locked": True, "error": appdb.error})
         if path == "/api/database/retry" and method == "POST":
             try:
                 return JSONResponse(await settings.api_database_retry())

@@ -67,8 +67,8 @@ _TAGS = re.compile(r"\bpix_tags\b")
 
 
 def tables() -> dict:
-    """appdb.TABLES entries for the library tables: table -> (columns, DDL)."""
-    return {name: ([c for c, _m in cols], f"CREATE TABLE IF NOT EXISTS {name} (" + ", ".join(f"`{c}` {m}" for c, m in cols) + extra + ")")
+    """appdb.TABLES entries for the library tables: table -> its CREATE TABLE statement."""
+    return {name: f"CREATE TABLE IF NOT EXISTS {name} (" + ", ".join(f"`{c}` {m}" for c, m in cols) + extra + ")"
             for name, (cols, extra) in TABLES.items()}
 
 

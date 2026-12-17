@@ -58,9 +58,9 @@ def test_the_best_frame_of_a_burst_avoids_closed_eyes():
     out = moments.find_bursts(rows)
     assert out[2][:2] == (1, 1)
     assert out[1] == (1, 0, 1) and out[3] == (1, 0, 1)  # both clearly worse: closed eyes, and blur
-    # rows from before photo quality (seven fields) still work, on sharpness alone
-    old = moments.find_bursts([r[:7] for r in rows])
-    assert old[1][1] == 1 and set(old[1]) <= {0, 1}
+    # photos nothing has judged yet: on sharpness alone
+    bare = moments.find_bursts([(*r[:7], None, None, None, None) for r in rows])
+    assert bare[1][1] == 1 and set(bare[1]) <= {0, 1}
 
 
 def test_likely_rejects_carry_their_reasons():

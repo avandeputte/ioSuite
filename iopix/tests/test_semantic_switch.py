@@ -17,8 +17,9 @@ def _fresh(tmp_path, monkeypatch, clip_index: bool):
         e.complete_marker = tmp_path / (e.cfg["file"] + ".complete")
         e.ids, e.vecs = np.zeros(0, np.int32), np.zeros((0, e.cfg["dim"]), np.float32)
         monkeypatch.setattr(e, "load", lambda: None)
-    if clip_index:
+    if clip_index:  # a finished one
         s.engines["clip"].file.write_bytes(b"x")
+        s.engines["clip"].complete_marker.write_text("ok\n")
     pixsetting("SEARCH_MODEL", "siglip2")
     return s
 

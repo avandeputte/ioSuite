@@ -21,4 +21,4 @@ server = testing.server  # {host, port, user, password} of a reachable MariaDB, 
 
 def fresh_database(name: str) -> dict:
     """Drop and create `name` on the test server; the connection settings for it (appdb's KEYS)."""
-    return {"type": "mysql", **testing.fresh_database(name)}
+    return testing.fresh_database(name)

@@ -1,7 +1,7 @@
 """Carry an install's app settings over to the suite's one home for them.
 
 Until 4.2 each app kept the settings a person changed on its own Settings page in a table of its own
-(cal_settings, prt_settings, pix_settings...), beside the ones its app.json declared, which were already in the
+(cal_settings, prt_settings, nts_settings...), beside the ones its app.json declared, which were already in the
 Shared ioSuite database. There is now one home: every setting is declared in the app's app.json and kept in the
 Shared ioSuite database (ios_settings), read as it is now, and each app's own table holds only what the app writes
 down for itself (<prefix>_state).
@@ -37,19 +37,13 @@ MOVED = {
                 "accuweather_location": "WEATHER_LOCATION", "accuweather_location_name": "WEATHER_LOCATION_NAME",
                 "ha_url": "HA_URL", "ha_name": "HA_NAME", "ha_entities": "HA_ENTITIES",
                 "ha_builtin_alerts": "HA_BUILTIN_ALERTS"},
-    "iopix": {"app_name": "APP_NAME", "write_files": "WRITE_FILES", "scan_interval": "SCAN_INTERVAL",
-              "bg_threads": "BG_THREADS", "search_model": "SEARCH_MODEL", "face_detector": "FACE_DETECTOR",
-              "object_model": "OBJECT_MODEL", "caption_model": "CAPTION_MODEL", "face_vectors": "FACE_VECTORS",
-              "speech_model": "SPEECH_MODEL", "near_dups_level": "NEAR_DUPS_LEVEL",
-              "import_layout": "IMPORT_LAYOUT", "map_provider": "MAP_PROVIDER", "album_roots": "ALBUM_ROOTS",
-              "templates": "EDIT_TEMPLATES"},
 }
 # one old row that held several settings as JSON: each of its fields is a setting of its own now
 SPLIT = {"iostart": {"inbox_mailbox": {"host": "MAIL_HOST", "port": "MAIL_PORT", "user": "MAIL_USER",
                                        "folder": "MAIL_FOLDER", "on": "MAIL_ON"}}}
 # every app that had a table of its own, by the prefix of its tables: <prefix>_settings then, <prefix>_state now
 PREFIX = {"iocalendar": "cal", "iocontact": "con", "iodns": "dns", "iodocs": "doc", "iomoney": "mny", "ionote": "nts",
-          "iopix": "pix", "iorecipe": "rcp", "iostart": "prt", "iothings": "thg", "iotask": "tsk"}
+          "iorecipe": "rcp", "iostart": "prt", "iothings": "thg", "iotask": "tsk"}
 # what an app wrote down for itself keeps its name, but for these
 STATE_NAME = {"iostart": {"accuweather_location_geo": "weather_location_geo"}}
 # what only ever goes up (a counter, a high-water mark), by the start of its name: where the app has written one again
@@ -72,26 +66,15 @@ def _missing(e: Exception) -> bool:
 
 
 def tables(app: str):
-    """(rows(table) -> {name: value}, write(name, value) into the app's state, the state names it knows or None)."""
+    """(rows(table) -> {name: value}, write(name, value) into the app's state)."""
     from iosuite_shared.app import of
-    if app == "iopix":   # its own database layer, and a fixed list of what it writes down
-        of(app).config   # read its settings, so appdb knows where to look
-        from iopix.data import appdb, state
-
-        def rows(table: str) -> dict:
-            con = appdb.connect(timeout=10)
-            try:
-                return {r[0]: r[1] for r in con.execute(f"SELECT name, value FROM {table}").fetchall()}
-            finally:
-                con.close()
-        return rows, state.set_state, set(state.STATE)
     db = of(app).module("db")
-    if app == "ionote":  # its own connections too
+    if app == "ionote":  # its own connections
         def rows(table: str) -> dict:
             with db.connect() as con:
                 return {r[0]: r[1] for r in con.execute(f"SELECT name, value FROM {table}").fetchall()}
-        return rows, db.set_state, None
-    return (lambda table: {r["name"]: r["value"] for r in db.q(f"SELECT name, value FROM {table}")}), db.set_state, None
+        return rows, db.set_state
+    return (lambda table: {r["name"]: r["value"] for r in db.q(f"SELECT name, value FROM {table}")}), db.set_state
 
 
 def _short(v: str) -> str:
@@ -110,7 +93,7 @@ def carry(app: str, write: bool, overwrite: bool, say=print) -> tuple:
     """One app. Returns (carried, the same already, left alone)."""
     from iosuite_shared import db as shared
     p = PREFIX[app]
-    rows, put_state, known = tables(app)
+    rows, put_state = tables(app)
     try:
         old = rows(f"{p}_settings")
     except Exception as e:  # noqa: BLE001
@@ -160,9 +143,6 @@ def carry(app: str, write: bool, overwrite: bool, say=print) -> tuple:
         if o in moved or o in split or o in skip or v is None or str(v) == "":
             continue
         n = renamed.get(o, o)
-        if known is not None and n not in known:
-            say(f"{app}: {o} is not kept any more; not carried")
-            continue
         cur = state.get(n)
         if cur is not None and str(cur) == str(v):
             same += 1

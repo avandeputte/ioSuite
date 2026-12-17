@@ -226,7 +226,7 @@ def photo_people(reader: str) -> dict:
         return {"available": False, "people": []}
     try:
         r = links.json(reader, PHOTO_APP, "/api/people/list")
-    except Exception as e:  # noqa: BLE001  ioPix is away, or older than its /api/people/list
+    except Exception as e:  # noqa: BLE001  ioPix is away
         return {"available": True, "people": [], "error": f"ioPix did not answer: {e}"}
     return {"available": True, "people": [p for p in (r.get("people") if isinstance(r, dict) else r) or [] if isinstance(p, dict)]}
 

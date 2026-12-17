@@ -275,14 +275,12 @@ def _same_model():
     """Vectors from another model, or another revision of it, are useless now: forget them (once) when that changed."""
     kind = chosen()
     want = _built_key(kind)
-    have = state.get_state("face_vectors_built", "sface")
-    if have == want:
+    if state.get_state("face_vectors_built") == want:
         return
-    if have != kind:  # the bare name is what versions before revisions wrote: those vectors came from the file installed then, adopted as is
-        with appdb.writer() as con:
-            con.execute("DELETE FROM pix_ai_face_embeddings")
-            con.execute("DELETE FROM pix_ai_person_references")
-        log.info("faces: embeddings recomputed with %s", want)
+    with appdb.writer() as con:
+        con.execute("DELETE FROM pix_ai_face_embeddings")
+        con.execute("DELETE FROM pix_ai_person_references")
+    log.info("faces: embeddings recomputed with %s", want)
     state.set_state("face_vectors_built", want)
 
 

@@ -22,7 +22,7 @@ log = logging.getLogger("iopix.data.state")
 # What the app writes down for itself (pix_state): not settings, which are the suite's one home for them (declared
 # in iopix/app.json, in the Shared ioSuite database, read as they are now with config.live). {key: (default, what)}
 STATE = {
-    "face_vectors_built": ("sface", "the face vector model the stored vectors were made with (a change rebuilds them)"),
+    "face_vectors_built": ("", "the face vector model, and the file of it, the stored vectors were made with (a change makes them again)"),
     "near_dups_gen": ("", "the generation the near-duplicate groups were computed for; empty: compute again"),
     "recent_tags": ("[]", "the last tags used in the Edit panel, newest first (at most 12)"),
 }
@@ -38,11 +38,11 @@ def _known(key: str):
 
 def connect():
     """The viewer database (see appdb.py); rows answer to names and indexes."""
-    return appdb.connect(timeout=10)
+    return appdb.connect()
 
 
 def init():
-    """Open the viewer database and create or migrate every table (appdb.init: never raises; the viewer starts
+    """Open the viewer database and make its tables (appdb.init: never raises; the viewer starts
     without a database and says so)."""
     appdb.init()
 
@@ -50,7 +50,7 @@ def init():
 def write(fn):
     """Run fn(con) inside the one writer lock and commit; returns what fn returned and moves `rev` on (polls notice the change)."""
     global rev
-    with lock, appdb.write_lock:  # one writer in the process, the jobs included: a request never waits out SQLite's busy timeout
+    with lock, appdb.write_lock:  # one writer in the process, the jobs included: a request never waits on another's row locks
         con = connect()
         try:
             out = fn(con)
@@ -325,7 +325,7 @@ def set_state(key: str, value: str):
     write(lambda c: c.execute("INSERT OR REPLACE INTO pix_state (name, value) VALUES (?,?)", (key, value)))
 
 
-# ---- the viewer's own photo sets as id lists: favorites and album contents live in this database (SQLite or MySQL),
+# ---- the viewer's own photo sets as id lists: favorites and album contents live in this database,
 # while the index is a separate SQLite file, so query.py inlines them as `id IN (...)` instead of joining
 def favorite_ids(user=...) -> list:
     """The ids of this user's favorite photos (the one asking, by default)."""

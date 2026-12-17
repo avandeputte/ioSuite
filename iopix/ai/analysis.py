@@ -45,7 +45,6 @@ _ocr = None  # the OCR engine once loaded, False when none could be loaded
 on_progress = None  # set by the web app: called now and then so the index picks up new results
 
 
-READ_TIMEOUT = 30  # a read here may wait behind a job's long write transaction: longer than appdb.reader's default
 
 
 def init():
@@ -57,7 +56,7 @@ def _counts() -> dict:
     if not appdb.ready():
         return None
     try:
-        with appdb.reader(READ_TIMEOUT) as con:
+        with appdb.reader() as con:
             have = dict(con.execute("SELECT job, count(*) FROM pix_ai_scans GROUP BY job").fetchall())
         return {key: int(have.get(key, 0)) for key in JOBS}
     except Exception:
@@ -115,7 +114,7 @@ def stamp(p: dict) -> str:
 def _todo(job: str, photos: list, con=None) -> list:
     """The still photos this job has not looked at, or looked at in an older version of the file (pix_ai_scans)."""
     if con is None:
-        with appdb.reader(READ_TIMEOUT) as con:
+        with appdb.reader() as con:
             return _todo(job, photos, con)
     have = dict(con.execute("SELECT photo_id, stamp FROM pix_ai_scans WHERE job = ?", (job,)).fetchall())
     return [p for p in photos if not p["video"] and have.get(p["id"]) != stamp(p)]
@@ -183,7 +182,7 @@ def _analyse_one(p: dict, want_quality: bool, detector):
 def _pixel_job(photos: list, gens: dict):
     """One decode serves two analyses, so this job reports as both "quality" and "objects" and stops when either is cancelled.
     What is still to do is worked out here, in the web app; the work itself runs in the job process."""
-    with appdb.reader(READ_TIMEOUT) as con:
+    with appdb.reader() as con:
         q_todo = {p["id"] for p in _todo("quality", photos, con)}
         o_todo = {p["id"] for p in _todo("objects", photos, con)} if det.available() and config.ANALYSIS else set()  # none until the model is installed
     todo = [p for p in photos if p["id"] in q_todo or p["id"] in o_todo]
@@ -469,7 +468,7 @@ def _looks_todo(photos: list, parts: dict, con=None) -> list:
     arrived since (or whose measure changed) is filled in, and the rest is kept."""
     import json
     if con is None:
-        with appdb.reader(READ_TIMEOUT) as con:
+        with appdb.reader() as con:
             return _looks_todo(photos, parts, con)
     have = {r[0]: (r[1], r[2]) for r in con.execute("SELECT photo_id, stamp, detail FROM pix_ai_scans WHERE job = 'looks'")}
     out = []
@@ -627,7 +626,7 @@ def results(ids=None) -> dict:
         parts = [",".join(map(str, some[n:n + 500])) for n in range(0, len(some), 500)]
         chunks = [(f" WHERE photo_id IN ({part})", f" AND photo_id IN ({part})") for part in parts]
     try:
-        with appdb.reader(READ_TIMEOUT) as con:
+        with appdb.reader() as con:
             for w, a in chunks:
                 for r in con.execute("SELECT photo_id, sharp, bright, clip_lo, clip_hi FROM pix_ai_quality" + w):
                     out.setdefault(r[0], {}).update(sharp=r[1], bright=r[2], clip_lo=r[3], clip_hi=r[4])
@@ -658,7 +657,7 @@ def boxes(photo_id: int) -> list:
     if not appdb.ready():
         return []
     try:
-        with appdb.reader(READ_TIMEOUT) as con:
+        with appdb.reader() as con:
             return [dict(r) for r in con.execute(
                 "SELECT cls, round(score, 2) AS score, x, y, w, h FROM pix_ai_objects WHERE photo_id = ? ORDER BY score DESC", (photo_id,))]
     except Exception:

@@ -31,7 +31,6 @@ FIELDS = ["rating", "title", "caption", "tags", "taken", "gps"]  # what ioPix sh
 SOURCES = ["db", "sidecar", "file"]
 log = logging.getLogger("iopix.photos.consistency")
 progress = jobs.Progress("consistency", mismatched=0, scanned_at=None)
-READ_TIMEOUT = 30  # a read of the viewer database may wait behind a job's long write transaction (as analysis.READ_TIMEOUT)
 TAGS_XMP = ["XMP-lr:HierarchicalSubject", "XMP-microsoft:LastKeywordXMP", "XMP-mediapro:CatalogSets"]
 READ_TAGS = ["-XMP-xmp:Rating", "-XMP-dc:Title", "-XMP-dc:Description",
              *["-" + t for t in TAGS_XMP], "-DateTimeOriginal", "-GPSLatitude", "-GPSLongitude", "-GPSAltitude"]
@@ -250,7 +249,7 @@ def scan(photos: list, rescan_all: bool = True):
     init()
     todo = list(photos)  # videos too: their sidecar against the library (the file itself is not read)
     if not rescan_all:
-        con = appdb.connect(timeout=READ_TIMEOUT)
+        con = appdb.connect()
         try:
             have = dict(con.execute("SELECT photo_id, stamp FROM pix_metadata_check").fetchall())
         finally:
@@ -297,7 +296,7 @@ def summary() -> dict:
     empty = {"scanned": 0, "mismatched": 0, "by_field": {}, "no_sidecar": 0, "scanned_at": None}
     if not appdb.ready():
         return empty
-    con = appdb.connect(timeout=READ_TIMEOUT)
+    con = appdb.connect()
     try:
         here = index.photo_ids()  # the results are kept for every library together: these are this library's
         checked = [r for r in con.execute("SELECT photo_id, has_sidecar, checked_at FROM pix_metadata_check") if r[0] in here]
@@ -322,7 +321,7 @@ def summary() -> dict:
 def report(field: str = None, offset: int = 0, limit: int = 100) -> dict:
     """The photos that disagree (on `field`, or on any), newest first; field "nosidecar": those without a sidecar."""
     here = index.photo_ids()  # (see summary)
-    con = appdb.connect(timeout=READ_TIMEOUT)
+    con = appdb.connect()
     try:
         which = "has_sidecar = 0" if field == "nosidecar" else "mismatch > 0"
         rows = [(d,) for pid, d in con.execute(f"SELECT photo_id, data FROM pix_metadata_check WHERE {which} ORDER BY photo_id DESC") if pid in here]
@@ -348,7 +347,7 @@ def recheck(photo_ids: list):
     ids = [int(i) for i in photo_ids]
     if not ids:
         return
-    con = appdb.connect(timeout=READ_TIMEOUT)
+    con = appdb.connect()
     try:
         known = {r[0] for r in in_chunks(con, "SELECT photo_id FROM pix_metadata_check WHERE photo_id IN ({ids})", ids)}
     finally:
@@ -415,7 +414,7 @@ def sync(photo_ids: list, source: str, targets: list, fields: list = None) -> di
     if source not in SOURCES or any(t not in SOURCES or t == source for t in targets) or not targets:
         raise Invalid("Choose a source and at least one different target")
     fields = [f for f in (fields or FIELDS) if f in FIELDS]
-    con = appdb.connect(timeout=READ_TIMEOUT)
+    con = appdb.connect()
     try:
         stored = {}
         for pid, data in in_chunks(con, "SELECT photo_id, data FROM pix_metadata_check WHERE photo_id IN ({ids})", map(int, photo_ids)):
