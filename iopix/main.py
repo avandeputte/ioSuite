@@ -18,7 +18,7 @@ from iosuite_shared.fastapi import public_user
 
 from iopix.ai import analysis, models as dlmodels
 from iopix.faces import facedetect, facemgr
-from iopix import auth, config, events, jobs as bgjobs, libraries, suite_app, thumbs, users
+from iopix import access, auth, config, events, jobs as bgjobs, libraries, suite_app, thumbs, users
 from iopix.library import personal, scope
 from iopix.library.db import LibraryError
 from iopix.photos import consistency, edits, history, lossless, scanner, tagmanager
@@ -118,7 +118,7 @@ async def _before(request: Request):
     history.user.set(user["name"] if user else ("MCP" if mcp else "visitor"))
     appstate.viewer.set(user)  # private albums: seen only by their owner
     who = int(user["id"]) if user and user.get("id") is not None else None
-    libraries.asker.set(who)
+    libraries.asker.set(None if mcp else who)  # (a tool never reads from the account's own library either)
     libraries.current.set(libraries.FAMILY)
     asked = (request.headers.get("x-library") or request.query_params.get("lib") or "").strip().lower()
     if asked == "mine" and not mcp:
@@ -142,13 +142,19 @@ def _status_extra(request: Request) -> dict:
     if user is None and users.require_login():
         return {**out, "editing": False}
     admin, signed, writer = users.is_admin(user), users.is_signed_in(user), users.can_write(user)
+    mine = libraries.current.get() != libraries.FAMILY
     out.update({
         "error": state["error"] if admin or not state["error"] else "The library could not be read; an admin can see why in Settings › Library.", "rev": appstate.rev,
         "thumbs": {"running": prewarmer.running, "done": prewarmer.done, "total": prewarmer.total, "since": prewarmer.started, "last": prewarmer.last,
-                   "current": list(prewarmer.current.values())[:3] if signed else []},  # file paths: not for anonymous clients
+                   "current": prewarmer.working_on() if signed else []},  # file paths: not for anonymous clients
         "semantic": {"enabled": semantic_enabled(), "running": semantic.running, "done": semantic.done,
                      "total": semantic.total, "indexed": 0 if semantic.ids is None else int(len(semantic.ids))},
-        "places": places.available(), "editing": edits.available() and writer,
+        # editing: whether the asker may change the library this answer is about (the family's: editors and admins;
+        # their own: always). library: which one that is. ownLibrary: the page offers the Family / Mine switch.
+        # familyEditing: what the asker may do with their own photos for the family (true: copy or move; false: offer)
+        "places": places.available(), "editing": edits.available() and access.keeps(user),
+        "library": "mine" if mine else "family", "ownLibrary": bool(signed and user and user.get("id") is not None),
+        "familyEditing": edits.available() and writer,
         "writeFiles": edits.writes_files(),
         "user": {**public_user(user), "person": user.get("person")} if user else None,  # the suite's shape, plus the linked person
         "faceDetect": facedetect.available(),

@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from iopix import config, libraries
+from iopix.data import appdb
 from iopix.library import db as libdb
 from iopix.library.db import LibraryError
 
@@ -102,6 +103,42 @@ def forget(owner: int = None):
         _roots.clear()
     else:
         _roots.pop(int(owner), None)
+
+
+def remove(owner: int) -> dict:
+    """Take a person's library out of ioPix: what it knows of their photos, folders and tags, and the search index.
+    The files stay where they are on the server; returns {path, photos}. (Opened again by an account that still
+    exists, the library starts anew and the file scanner reads the same folder back in.)"""
+    from iopix.library import writes  # lazy: see ensure()
+    from iopix.photos import deletion
+    owner = int(owner)
+    with libraries.use(owner), writes.write_transaction() as con:
+        roots = con.execute("SELECT id, path FROM pix_roots WHERE owner_id = ?", (owner,)).fetchall()
+        if not roots:
+            raise LibraryError("That person has no library of their own.")
+        ids = []
+        for rid, _path in roots:
+            ids += [r[0] for r in con.execute("SELECT p.id FROM pix_photos p JOIN pix_folders f ON f.id = p.folder_id WHERE f.root_id = ?", (rid,))]
+            ids += [r[0] for r in con.execute("SELECT photo_id FROM pix_trash WHERE root_id = ?", (rid,))]
+        deletion.drop_rows(con, ids)
+        for rid, _path in roots:
+            con.execute("DELETE FROM pix_trash WHERE root_id = ?", (rid,))
+            con.execute("DELETE FROM pix_folders WHERE root_id = ?", (rid,))
+        con.execute("DELETE FROM pix_roots WHERE owner_id = ?", (owner,))
+        mine = [r[0] for r in con.execute("SELECT id FROM pix_tags WHERE owner_id = ?", (owner,))]
+        for part in libdb.chunked(mine, 500):
+            con.execute(f"DELETE FROM pix_faces WHERE person_id IN ({','.join(map(str, part))})")
+            con.execute(f"DELETE FROM pix_photo_tags WHERE tag_id IN ({','.join(map(str, part))})")
+        con.execute("DELETE FROM pix_tags WHERE owner_id = ?", (owner,))
+    deletion.forget(ids)
+    with appdb.writer() as con:  # what ioPix kept for that library alone: its albums, saved searches and change log
+        con.execute("DELETE FROM pix_album_photos WHERE album_id IN (SELECT id FROM pix_albums WHERE library_id = ?)", (owner,))
+        for table in ("pix_albums", "pix_saved_searches", "pix_photo_history"):
+            con.execute(f"DELETE FROM {table} WHERE library_id = ?", (owner,))
+    forget(owner)
+    libraries.forget(owner)
+    log.info("the library of account %s was taken out of ioPix (%d photos; the files stay in %s)", owner, len(ids), roots[0][1])
+    return {"path": roots[0][1], "photos": len(ids)}
 
 
 def libraries_list() -> list:

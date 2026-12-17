@@ -118,7 +118,7 @@ def all_rows() -> list:
                 continue
             con = db()
             try:
-                rows += [(r["ts"], dict(r)) for r in con.execute(f"SELECT ts, {THUMB_COLS} FROM photos")]
+                rows += [(r["ts"], {**dict(r), "library": lib}) for r in con.execute(f"SELECT ts, {THUMB_COLS} FROM photos")]
             finally:
                 con.close()
     rows.sort(key=lambda r: -(r[0] or 0))
@@ -281,10 +281,10 @@ _opening = threading.Lock()
 def open_library() -> None:
     """Before a request is answered from a person's own library: its index is there and has been looked at since the
     start (built now, the first time; from then on the "index" job keeps it up to date like the family's)."""
-    if state["version"] is not None:
+    if state["version"] is not None and libraries.index_path().exists():
         return
     with _opening:
-        if state["version"] is None:
+        if state["version"] is None or not libraries.index_path().exists():
             refresh(initial=True)
 
 

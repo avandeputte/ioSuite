@@ -25,12 +25,20 @@ router = APIRouter()
 
 @router.get("/api/analysis", dependencies=[access.public])
 def api_analysis(request: Request):
-    """Status of every background analysis, for Settings › AI."""
-    con = db()
-    try:
-        total, stills = con.execute("SELECT count(*), coalesce(sum(video = 0), 0) FROM photos").fetchone()  # an empty library sums to NULL
-    finally:
-        con.close()
+    """Status of every background analysis, for Settings › AI. The analysis is the server's work, on every library:
+    an admin sees its numbers as they are; anyone else sees them against the library on screen, and never more
+    done than that library holds (how many photos other people keep to themselves is not theirs to read off)."""
+    admin = users.is_admin(request.state.user)
+    count = "SELECT count(*), coalesce(sum(video = 0), 0) FROM photos"  # an empty library sums to NULL
+    if admin:
+        counts = [r for _lib, r in index.everywhere(count)]
+        total, stills = sum(r[0] for r in counts), sum(r[1] for r in counts)
+    else:
+        con = db()
+        try:
+            total, stills = con.execute(count).fetchone()
+        finally:
+            con.close()
     act = semantic.active if semantic_enabled() else None
     if act is not None:
         act.load()
@@ -39,10 +47,12 @@ def api_analysis(request: Request):
                "active": act is not None and act.name == k} for k in ENGINES]
     jobs = jobs_meta.rows(total, stills, signed_in=users.is_signed_in(request.state.user))
     queue = bgjobs.status()
-    if not users.is_admin(request.state.user):  # how much memory the server has, and what ran out of it: for admins
+    if not admin:  # how much memory the server has, and what ran out of it: for admins
         queue = {k: v for k, v in queue.items() if k not in ("held", "memory")}
         for j in jobs:
             j["held"] = None
+            if isinstance(j.get("done"), int) and isinstance(j.get("total"), int):
+                j["done"] = min(j["done"], j["total"])
     return {"jobs": jobs, "photos": total, "models": models if act is not None else [], "queue": queue, "progress": bgjobs.progress_all()}
 
 

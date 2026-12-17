@@ -15,6 +15,7 @@ import contextlib
 import contextvars
 import sqlite3
 import threading
+import weakref
 from collections.abc import MutableMapping
 from pathlib import Path
 from urllib.parse import quote
@@ -89,12 +90,32 @@ def every_index():
             con.close()
 
 
+_kept = weakref.WeakSet()  # every Each: what forget() empties
+
+
+def forget(library: int):
+    """A person's library is gone, or its index was taken away: what the modules remember about it is dropped (it
+    is all made again if that library is opened once more) and its index file removed."""
+    lib = int(library)
+    if lib == FAMILY:
+        return
+    for each in list(_kept):
+        each.drop(lib)
+    for suffix in ("", "-wal", "-shm"):
+        Path(str(index_path(lib)) + suffix).unlink(missing_ok=True)
+
+
 class Each:
     """A value of its own for each library, made the first time that library asks for it: what a module used to keep
     once (what the index was last built from, the writes it has not taken in yet) when there was one library."""
 
     def __init__(self, make):
         self._make, self._by, self._lock = make, {}, threading.Lock()
+        _kept.add(self)
+
+    def drop(self, library: int):
+        with self._lock:
+            self._by.pop(int(library), None)
 
     def __call__(self, library: int = None):
         lib = current.get() if library is None else int(library)
