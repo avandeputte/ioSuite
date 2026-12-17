@@ -5,7 +5,8 @@ library.db.connect(); each committed change bumps the library's version (pix_lib
 the search index that it has something to pick up.
 
 How the rows hang together:
-  pix_roots       the library's folders on the server (Settings › Library › Library folders)
+  pix_roots       the library's folders on the server (Settings › Library › Library folders). owner_id 0: a
+                  folder of the family's library; an account's id: that person's own library
   pix_folders     every folder below a root; path is "/" for the root itself, "/2021/Summer" below it
   pix_photos      one row per file. status 1: in the library; 3: in the trash or gone from disk (folder_id NULL).
                   category 1: a picture, 2: a video. file_time: the later of the file's and its sidecar's
@@ -13,7 +14,8 @@ How the rows hang together:
                   taken_precision: NULL an exact date, 1 month and year, 2 year only, 3 unknown.
   pix_faces       a face box on a photo, in upright pixels. state confirmed (person_id is who it is), suggested
                   (person_id is the guess), unknown or ignored (no person)
-  pix_tags        the tag tree (parent_id 0: a top-level tag); person 1: the tag is a person
+  pix_tags        the tag tree (parent_id 0: a top-level tag); person 1: the tag is a person. owner_id 0: the
+                  family's; an account's id: a tag or a person only that person's own library has
   pix_photo_tags  the tags a photo carries, the people confirmed on it among them
   pix_trash       where a photo in the trash was (library folder, folder, name) and when it left; its file is in
                   <library folder>/.trash/<photo id>/
@@ -24,7 +26,8 @@ import time
 # (utf8mb4_bin), as the disk compares it: IMG.JPG and img.jpg, or one name in its two Unicode spellings, are
 # different files that can sit in one folder. A tag's name too: it is what the sidecars say, letter for letter
 TABLES = {
-    "pix_roots": ([("id", "INT AUTO_INCREMENT PRIMARY KEY"), ("path", "VARCHAR(700) COLLATE utf8mb4_bin NOT NULL"), ("label", "VARCHAR(255)")], ""),
+    "pix_roots": ([("id", "INT AUTO_INCREMENT PRIMARY KEY"), ("path", "VARCHAR(700) COLLATE utf8mb4_bin NOT NULL"), ("label", "VARCHAR(255)"),
+                   ("owner_id", "INT NOT NULL DEFAULT 0")], ""),
     "pix_folders": ([("id", "INT AUTO_INCREMENT PRIMARY KEY"), ("root_id", "INT"), ("path", "VARCHAR(700) COLLATE utf8mb4_bin"),
                      ("date", "DATE"), ("caption", "TEXT"), ("category", "VARCHAR(255)"), ("cover_id", "BIGINT")],
                     ", UNIQUE KEY uq_pix_folders_path (root_id, path)"),
@@ -51,7 +54,8 @@ TABLES = {
                   ", INDEX idx_pix_faces_photo (photo_id), INDEX idx_pix_faces_person (person_id), INDEX idx_pix_faces_state (state)"),
     "pix_photo_versions": ([("photo_id", "BIGINT PRIMARY KEY"), ("original_id", "BIGINT NOT NULL")], ", INDEX idx_pix_photo_versions_original (original_id)"),
     "pix_tags": ([("id", "INT AUTO_INCREMENT PRIMARY KEY"), ("parent_id", "INT NOT NULL DEFAULT 0"), ("name", "VARCHAR(500) COLLATE utf8mb4_bin"),
-                  ("cover_id", "BIGINT"), ("person", "TINYINT NOT NULL DEFAULT 0")], ", UNIQUE KEY uq_pix_tags_name (name, parent_id)"),
+                  ("cover_id", "BIGINT"), ("person", "TINYINT NOT NULL DEFAULT 0"), ("owner_id", "INT NOT NULL DEFAULT 0")],
+                 ", UNIQUE KEY uq_pix_tags_name (name, parent_id, owner_id)"),
     "pix_trash": ([("photo_id", "BIGINT PRIMARY KEY"), ("root_id", "INT NOT NULL"), ("folder", "VARCHAR(700) COLLATE utf8mb4_bin NOT NULL"),
                    ("name", "VARCHAR(500) COLLATE utf8mb4_bin NOT NULL"), ("trashed_at", "DATETIME NOT NULL")], ""),
 }
