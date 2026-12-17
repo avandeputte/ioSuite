@@ -157,7 +157,6 @@
  "POST /api/people/groups/{group_id}": "editor",
  "POST /api/photos/adjust": "keeper+write",
  "POST /api/photos/crop": "keeper+write",
- "POST /api/photos/delete": "keeper+write",
  "POST /api/photos/move": "keeper+write",
  "POST /api/photos/rename": "keeper+write",
  "POST /api/photos/rename-pattern": "keeper+write",

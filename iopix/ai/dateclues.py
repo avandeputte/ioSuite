@@ -58,7 +58,7 @@ def hints() -> dict:
             return {int(r[0]): {"not_before": r[1], "not_after": r[2]} for r in con.execute(
                 "SELECT h.album_id, h.not_before, h.not_after FROM pix_date_hints h JOIN pix_folders f ON f.id = h.album_id "
                 "JOIN pix_roots r ON r.id = f.root_id WHERE r.owner_id = ?", (libraries.current.get(),))}
-    except Exception:
+    except (*appdb.Error, OSError):  # the pages that show hints open without them while the database is away
         return {}
 
 

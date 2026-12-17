@@ -19,6 +19,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -35,6 +36,37 @@ MODES = ("copy", "move")
 _WITH_IT = ("pix_photo_camera", "pix_photo_positions", "pix_photo_video", "pix_photo_credits", "pix_photo_properties")
 _NOT_COPIED = {"id", "folder_id", "name", "status"}
 GIVEN_FROM = "given_from"  # pix_photo_properties of a copy in the family's library: the number of the photo it was given from
+# How many offers wait, and how many each owner's page lists: every open page asks with each look at the status, so
+# the numbers are kept, and counted again only once an offer changed (here, or with a photo deleted for good or a
+# library taken out: events.offers_changed).
+_counts: dict = {}  # None: the offers that wait; an account's id: the offers of theirs -> how many
+_counts_lock = threading.Lock()
+_counts_turn = [0]  # one more with every change: a count that was under way while offers changed is not kept
+
+
+def _changed():
+    with _counts_lock:
+        _counts.clear()
+        _counts_turn[0] += 1
+
+
+events.on("offers", _changed)
+
+
+def _counted(who, sql: str, params: tuple = ()) -> int:
+    with _counts_lock:
+        if who in _counts:
+            return _counts[who]
+        turn = _counts_turn[0]
+    try:
+        with appdb.reader() as con:
+            n = int(con.execute(sql, params).fetchone()[0])
+    except (*appdb.Error, OSError):  # the status answers all the same: it is what says the database is away
+        return 0
+    with _counts_lock:
+        if turn == _counts_turn[0]:
+            _counts[who] = n
+    return n
 
 
 def _sha256(path: str) -> str:
@@ -168,6 +200,7 @@ def offer(ids: list, mode: str = "copy") -> dict:
         con.executemany("UPDATE pix_offers SET mode = ? WHERE photo_id = ? AND state = 'pending'", [(mode, i) for i in ids if i in waiting])
         con.executemany("INSERT INTO pix_offers (photo_id, owner_id, mode, state, offered_at) VALUES (?, ?, ?, 'pending', ?)",
                         [(i, owner, mode, now) for i in ids if i not in waiting])
+    _changed()
     return {"offered": ids}
 
 
@@ -197,25 +230,19 @@ def waiting() -> list:
     if gone:
         with appdb.writer() as con:
             con.executemany("DELETE FROM pix_offers WHERE id = ?", [(i,) for i in gone])
+        _changed()
     return [{"id": oid, "photo": pid, "owner": owner, "mode": mode, "at": at, **facts[owner][pid]} for oid, pid, owner, mode, at in rows if pid in facts[owner]]
 
 
 def count() -> int:
     """How many offers wait (the badge the family's editors see)."""
-    try:
-        with appdb.reader() as con:
-            return int(con.execute("SELECT count(*) FROM pix_offers WHERE state = 'pending'").fetchone()[0])
-    except Exception:
-        return 0
+    return _counted(None, "SELECT count(*) FROM pix_offers WHERE state = 'pending'")
 
 
 def listed() -> int:
     """How many offers of their own the owner's page lists (in their own library)."""
-    try:
-        with appdb.reader() as con:
-            return int(con.execute("SELECT count(*) FROM pix_offers WHERE owner_id = ?", (libraries.current.get(),)).fetchone()[0])
-    except Exception:
-        return 0
+    owner = libraries.current.get()
+    return _counted(owner, "SELECT count(*) FROM pix_offers WHERE owner_id = ?", (owner,))
 
 
 def mine() -> list:
@@ -265,6 +292,7 @@ def decide(offer_id: int, accept: bool, giver: str = "") -> dict:
     with appdb.writer() as con:
         con.execute("UPDATE pix_offers SET state = ?, decided_at = ?, decided_by = ?, result_id = ? WHERE id = ? AND state = 'pending'",
                     (state, int(time.time()), history.actor(), copy, o["id"]))
+    _changed()
     return {"state": state, **out}
 
 
@@ -275,4 +303,5 @@ def withdraw(ids: list) -> int:
     with appdb.writer() as con:
         theirs = [r[0] for r in in_chunks(con, "SELECT id FROM pix_offers WHERE owner_id = ? AND id IN ({ids})", ids, params_before=(owner,))] if ids else []
         con.executemany("DELETE FROM pix_offers WHERE id = ?", [(i,) for i in theirs])
+    _changed()
     return len(theirs)

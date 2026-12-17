@@ -187,13 +187,36 @@ function netWait(ms) {
 /** Which library this tab shows: the family's, or the signed-in person's own. Kept for the tab (a second tab can show
  *  the other one) and sent with every request; a photo, folder or tag of the other library is then simply not there. */
 const LIB_KEY = 'iopix.library';
-export const LIB = { mine: (() => { try { return sessionStorage.getItem(LIB_KEY) === 'mine'; } catch { return false; } })() };
+const keepLibrary = (mine) => { try { if (mine) sessionStorage.setItem(LIB_KEY, 'mine'); else sessionStorage.removeItem(LIB_KEY); } catch { /* private mode */ } };
+/** A link made in someone's own library says so (linkTo): the mark is read here and taken off the address. */
+function linkedToMine() {
+  const hash = location.hash.replace(/([?&])lib=mine(&|$)/, (m, a, b) => (b ? a : ''));
+  if (hash === location.hash) return false;
+  history.replaceState(null, '', location.pathname + location.search + hash);
+  return true;
+}
+export const LIB = { mine: (() => {
+  if (linkedToMine()) { keepLibrary(true); return true; }
+  try { return sessionStorage.getItem(LIB_KEY) === 'mine'; } catch { return false; }
+})() };
+// such a link opened in a tab that already shows ioPix: the tab goes to that library, as the switch would take it
+// (this module is the first to listen, so the page's own routing reads the address without the mark)
+const followLink = () => {
+  if (!linkedToMine() || LIB.mine) return;
+  keepLibrary(true);
+  location.reload();
+};
+window.addEventListener('popstate', followLink);
+window.addEventListener('hashchange', followLink);
 /** Show the other library: the choice is kept and the page loads again from its first page, so nothing drawn or
  *  remembered for one library is left on screen for the other. */
 export function setLibrary(mine) {
-  try { if (mine) sessionStorage.setItem(LIB_KEY, 'mine'); else sessionStorage.removeItem(LIB_KEY); } catch { /* private mode */ }
+  keepLibrary(mine);
   LIB.mine = !!mine;
 }
+/** An address to hand on (Copy link, Email a link): one made in one's own library says so, and the tab that opens it
+ *  shows that library. Only its owner finds anything there. */
+export const linkTo = (url) => (LIB.mine ? url + (url.includes('?', url.indexOf('#')) ? '&' : '?') + 'lib=mine' : url);
 /** An address the browser loads by itself (an image, a form): the library on screen goes in the query. */
 export const libUrl = (url) => (LIB.mine ? url + (url.includes('?') ? '&' : '?') + 'lib=mine' : url);
 /** Every call to the server goes through here. opts: {method, body (a plain object is sent as JSON; a FormData or a

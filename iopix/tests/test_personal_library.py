@@ -348,3 +348,78 @@ def test_anyone_with_an_account_shares_photos_in(client, people, lib, tmp_path):
     r = client.post(f"/api/import/{token}/run", json={"layout": "year"}, headers=MINE)
     assert r.status_code == 200 and len(r.json()["added"]) == 1, r.text
     assert str(r.json()["added"][0]["path"]).startswith(str(Path(personal.home()) / "vi"))
+
+
+def test_what_cannot_be_given_says_why(client, people, lib, tmp_path):
+    """The file the family has already is not given a second time, a photo whose file is gone is not given at all,
+    and a request that names no photo of that library, or no way of giving, is refused."""
+    _as(client, "ed")
+    index.ensure_fresh()
+    con = index.open_index()
+    theirs, src = con.execute("SELECT id, path FROM photos WHERE video = 0 ORDER BY id LIMIT 1").fetchone()
+    con.close()
+    r = client.post("/api/import", data={"pattern": "{yyyy}"}, files=[("files", ("same.jpg", Path(src).read_bytes(), "image/jpeg"))], headers=MINE)
+    assert r.status_code == 200 and len(r.json()["added"]) == 1, r.text  # not a duplicate in a library of one's own
+    same = r.json()["added"][0]["id"]
+    lost = _add(client, lib, tmp_path, name="lost.jpg", stamp="2003:04:05 10:00:00")
+    Path(lost["path"]).unlink()
+    out = client.post("/api/family/give", json={"ids": [same, lost["id"]], "mode": "move"}, headers=MINE)
+    assert out.status_code == 200, out.text
+    out = out.json()
+    assert out["given"] == [] and out["trashed"] == [], "nothing was given, so nothing left this library"
+    assert [(s["id"], s["reason"]) for s in out["skipped"]] == [(same, "already in the family's library")] and out["skipped"][0]["duplicate_of"] in _ids(client)
+    assert [(f["id"], f["error"]) for f in out["failed"]] == [(lost["id"], "the file is not on disk")], out
+    assert same in _ids(client, MINE), "what was skipped stays where it was"
+    assert client.post("/api/family/give", json={"ids": [same], "mode": "lend"}, headers=MINE).status_code == 400
+    assert client.post("/api/family/give", json={"ids": [], "mode": "copy"}, headers=MINE).status_code == 400
+    assert client.post("/api/family/give", json={"ids": [theirs], "mode": "copy"}, headers=MINE).status_code == 400, "the family's own photo is not one of this library's"
+
+
+def test_an_offer_goes_with_its_photo(client, people, lib, tmp_path):
+    """An offer does not outlive its photo: deleted for good, the offer is gone at once; in the trash, it leaves the
+    editors' list. One that cannot be taken (its file is gone) still waits, with the reason said."""
+    _as(client, "vi")
+    a = _add(client, lib, tmp_path, name="a.jpg", stamp="2004:03:04 10:00:00")
+    b = _add(client, lib, tmp_path, name="b.jpg", stamp="2004:03:05 10:00:00")
+    c = _add(client, lib, tmp_path, name="c.jpg", stamp="2004:03:06 10:00:00")
+    ids = [a["id"], b["id"], c["id"]]
+    assert sorted(client.post("/api/family/give", json={"ids": ids, "mode": "copy"}, headers=MINE).json()["offered"]) == sorted(ids)
+    assert client.post("/api/family/give", json={"ids": [a["id"]], "mode": "move"}, headers=MINE).json()["offered"] == [a["id"]]
+    mine = client.get("/api/offers/mine", headers=MINE).json()["offers"]
+    assert len(mine) == 3 and {o["photo"]: o["mode"] for o in mine}[a["id"]] == "move", "offered again, a photo keeps its one offer"
+    assert client.get("/api/status", headers=MINE).json()["offers"] == 3
+    _as(client, "ed")
+    assert client.get("/api/status").json()["offers"] == 3
+    _as(client, "vi")
+    assert client.post("/api/photos/trash", json={"ids": [a["id"]]}, headers=MINE).json()["trashed"] == [a["id"]]
+    assert client.post("/api/trash/empty", json={"ids": [a["id"]]}, headers=MINE).json()["deleted"] == 1
+    assert client.get("/api/status", headers=MINE).json()["offers"] == 2, "deleted for good: its offer went with it"
+    assert client.post("/api/photos/trash", json={"ids": [b["id"]]}, headers=MINE).json()["trashed"] == [b["id"]]
+    assert wait_for(lambda: b["id"] not in _ids(client, MINE))
+    Path(c["path"]).unlink()
+    _as(client, "ed")
+    waiting = client.get("/api/offers").json()["offers"]
+    assert [o["photo"] for o in waiting] == [c["id"]], "a photo in its owner's trash is not on offer"
+    assert client.get("/api/status").json()["offers"] == 1
+    r = client.post(f"/api/offers/{waiting[0]['id']}/accept")
+    assert r.status_code == 200 and r.json()["state"] == "pending" and r.json()["failed"][0]["error"] == "the file is not on disk", r.text
+    assert [o["photo"] for o in client.get("/api/offers").json()["offers"]] == [c["id"]], "it still waits"
+    assert client.get(f"/api/offers/{waiting[0]['id']}/image").status_code == 404, "no picture of a file that is gone"
+    assert client.post("/api/offers/999999/decline").status_code == 409
+
+
+def test_an_album_of_ones_own_is_not_shared(client, people, lib, tmp_path):
+    """Albums of a library of one's own are their owner's alone, whatever the owner may do in the family's library;
+    the refusal says so, in that library's words."""
+    _as(client, "ed")
+    one = _add(client, lib, tmp_path)
+    r = client.post("/api/ualbums", json={"name": "zz mine", "shared": True}, headers=MINE)
+    assert r.status_code == 403 and "yours alone" in r.json()["detail"], r.text
+    r = client.post("/api/ualbums", json={"name": "zz mine", "ids": [one["id"]]}, headers=MINE)
+    assert r.status_code == 200, r.text
+    album = r.json()["id"]
+    try:
+        r = client.post(f"/api/ualbums/{album}", json={"shared": True}, headers=MINE)
+        assert r.status_code == 403 and "yours alone" in r.json()["detail"], r.text
+    finally:
+        assert client.post(f"/api/ualbums/{album}", json={"delete": True}, headers=MINE).status_code == 200

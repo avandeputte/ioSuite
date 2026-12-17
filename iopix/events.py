@@ -37,6 +37,12 @@ def after_photo_write():
     fire("after_photo_write")
 
 
+def offers_changed():
+    """An offer was made, answered or taken back, or went with its photo or its library: whoever keeps count of them
+    counts again."""
+    fire("offers")
+
+
 def kick():
     """Something changed that the change watcher should look at right away."""
     fire("kick")

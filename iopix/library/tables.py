@@ -62,7 +62,6 @@ TABLES = {
     "pix_trash": ([("photo_id", "BIGINT PRIMARY KEY"), ("root_id", "INT NOT NULL"), ("folder", "VARCHAR(700) COLLATE utf8mb4_bin NOT NULL"),
                    ("name", "VARCHAR(500) COLLATE utf8mb4_bin NOT NULL"), ("trashed_at", "DATETIME NOT NULL")], ""),
 }
-FACE_STATES = ("confirmed", "suggested", "unknown", "ignored")
 _WRITE = ("INSERT", "UPDATE", "DELETE", "REPLACE")
 _TAGS = re.compile(r"\bpix_tags\b")
 

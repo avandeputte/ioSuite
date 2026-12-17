@@ -1,5 +1,5 @@
 /** The pages: explore, people, places, folders, albums, events, detected content and the suggestion pages (sign-in and accounts are users.js). */
-import { $, LIB, MONTHS, PREF, actBtn, api, date, del, dfDay, errorBox, fill, fmtBytes, fmtKnown, h, icon, loadingBox, main, nf, norm, plural, post, send, store } from './core.js';
+import { $, LIB, MONTHS, PREF, actBtn, api, date, del, dfDay, errorBox, fill, fmtBytes, fmtKnown, h, icon, linkTo, loadingBox, main, nf, norm, plural, post, send, store } from './core.js';
 import { NAV, S, ST, VIEW_FNS, faceUrl, filterParams, go, hashFor, loadState, photosWith, pollSoon, toast, toastError } from './state.js';
 import { crumbs, placeHash } from './search.js';
 import { confirmDialog, folderPicker, modal, pickedShared, promptDialog, sharingPick } from './actions.js';
@@ -402,7 +402,7 @@ export function showAlbums() {
     const c = thumbCard(a.cover, a.name, plural(a.n, 'photo'), { ualbum: a.id });
     if (!a.shared) c.querySelector('.cv').append(h('span', { class: 'privbadge', title: 'Private: only you see this album' }, icon('lock')));
     c.querySelector('.cv').append(h('span', { class: 'cardacts' },
-      cardBtn('link', 'Copy a link to this album', () => copyLink(new URL(hashFor('photos', photosWith({ ualbum: a.id })), document.baseURI).href, a.shared ? `Link copied. It works for anyone who can reach ${S.APP_NAME}.` : 'Link copied. The album is private: it opens only for you.')),
+      cardBtn('link', 'Copy a link to this album', () => copyLink(linkTo(new URL(hashFor('photos', photosWith({ ualbum: a.id })), document.baseURI).href), a.shared ? `Link copied. It works for anyone who can reach ${S.APP_NAME}.` : 'Link copied. The album is private: it opens only for you.')),
       a.canEdit ? cardBtn('edit', 'Rename', async () => { const n = await promptDialog('Album name', a.name); if (n && n.trim()) return change(`api/ualbums/${a.id}`, { name: n.trim() }); }) : null,
       a.canEdit && ST.canShare && ST.canPrivate ? cardBtn(a.shared ? 'lock' : 'group', a.shared ? 'Make private (only you will see it)' : 'Share with everyone',
         async () => { if (await confirmDialog(a.shared ? `Make “${a.name}” private? Only you will see it; other users lose it from their Albums.` : `Share “${a.name}” with everyone who can use ${S.APP_NAME}? Editors and admins can then change it.`)) return change(`api/ualbums/${a.id}`, { shared: !a.shared }); }) : null,
@@ -428,7 +428,7 @@ export function showAlbums() {
     SMART.get(key).then((d) => { c.querySelector('.sb').textContent = plural(d.count, 'photo'); if (d.count) c.querySelector('.cv').prepend(h('img', { src: `thumb/${d.id[0]}`, alt: '', loading: 'lazy' })); })
       .catch(() => { SMART.delete(key); c.querySelector('.sb').textContent = 'could not run the search'; });
     c.querySelector('.cv').append(h('span', { class: 'cardacts' },
-      cardBtn('link', 'Copy a link to this smart album', () => copyLink(new URL(hashFor('photos', q), document.baseURI).href, 'Link copied.')),
+      cardBtn('link', 'Copy a link to this smart album', () => copyLink(linkTo(new URL(hashFor('photos', q), document.baseURI).href), 'Link copied.')),
       cardBtn('edit', 'Rename', async () => { const n = await promptDialog('Smart album name', s.name); if (n && n.trim()) return change(`api/searches/${s.id}`, { name: n.trim() }); }),
       cardBtn('download', 'Download as a zip', () => downloadDialog(q)),
       cardBtn('trash', 'Delete this smart album (the photos are not touched)', async () => { if (await confirmDialog(`Delete the smart album “${s.name}”?`, { ok: 'Delete', danger: true })) return change(`api/searches/${s.id}`, { delete: true }); })));

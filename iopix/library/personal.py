@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from iopix import config, libraries
+from iopix import config, events, libraries
 from iopix.data import appdb
 from iopix.library import db as libdb
 from iopix.library.db import LibraryError
@@ -137,6 +137,7 @@ def remove(owner: int) -> dict:
         for table in ("pix_albums", "pix_saved_searches", "pix_photo_history"):
             con.execute(f"DELETE FROM {table} WHERE library_id = ?", (owner,))
         con.execute("DELETE FROM pix_offers WHERE owner_id = ?", (owner,))
+    events.offers_changed()
     forget(owner)
     libraries.forget(owner)
     log.info("the library of account %s was taken out of ioPix (%d photos; the files stay in %s)", owner, len(ids), roots[0][1])

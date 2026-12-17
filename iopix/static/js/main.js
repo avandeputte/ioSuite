@@ -12,7 +12,7 @@ import { toggleFilters } from './filters.js';
 import { LB, details, showItem } from './lightbox.js';
 import { drawLibrarySwitch, drawOffersLink } from './library.js';
 
-export function indexMeta(meta) {
+function indexMeta(meta) {
   S.META = meta;
   S.tagById = new Map(meta.tags.map((t) => [t.id, t]));
   S.albumById = new Map(meta.albums.map((a) => [a.id, a]));

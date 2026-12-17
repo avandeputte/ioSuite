@@ -160,7 +160,7 @@ export async function loadSuite() {
 }
 /** The sidebar's mark: a button that opens the menu where there are other apps, with the name beside it as the link
  *  to Explore; alone, mark and name are one link. */
-export function drawBrand() {
+function drawBrand() {
   frame.closeSuite();
   const old = document.querySelector('#nav .navhead .brand');
   if (!old) return;

@@ -9,7 +9,7 @@ person's own library theirs: an editor of the family's library cannot name a pho
 name the family's photos, or another person's, from their own library.
 
 Tags are the one thing two libraries share: the family's tags and people can be put on a person's own photos, so
-`tags` lets the family's and the library's own through, and `own_tags` only those the library may change (the
+`tags` lets the family's and the library's own through, and `own_tag` only one the library may change (the
 family's in the family's library, a person's own in theirs).
 
 Work that is not a request (the scanner, the background jobs) names photos it found itself and does not ask; when it
@@ -94,13 +94,8 @@ def tag(number) -> int:
     return _one("tag", number)
 
 
-def own_tags(ids) -> list:
-    """The tags among these numbers that the library may change: the family's in the family's library, a person's
-    own in theirs."""
-    return _here("own tag", ids)
-
-
 def own_tag(number) -> int:
+    """This tag, when the library may change it: the family's in the family's library, a person's own in theirs."""
     return _one("own tag", number)
 
 

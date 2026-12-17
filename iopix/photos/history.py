@@ -5,7 +5,7 @@ and what can bring it back:
 - "undo": the values from before the change, applied again through the editing engine;
 - "sidecar": a copy of the sidecar as it was just before the change (data/history/), put back in place;
 - "original": the image file as it was before the viewer first wrote into it (data/file-backups/);
-- "deleted": a deleted photo's files in data/deleted-photos/, put back and registered again.
+- "trash": a photo that is still in the trash, put back where it was.
 A restore works as long as its backup is still there; what it did is logged as a change of its own.
 """
 import contextvars
@@ -183,9 +183,7 @@ def entries(photo_id: int = None, limit: int = 100, offset: int = 0, action: str
             restore.append("trash")
         if r[8] and os.path.isfile(r[8]):
             restore.append("sidecar")
-        if r[4] == "deleted" and r[9] and _deleted_backup(r[6]):
-            restore.append("deleted")
-        elif backup and r[4] not in ("restore", "lossless", "filerepair"):
+        if backup and r[4] not in ("restore", "lossless", "filerepair"):
             restore.append("original")  # the image file as it was before the viewer first wrote into it (a rotate, crop or repair: Undo)
         d["restore"] = restore
         out.append(d)
@@ -203,15 +201,6 @@ def _paths(ids: list) -> dict:
         return {}
 
 
-def _deleted_backup(details_json):
-    try:
-        d = json.loads(details_json or "{}")
-    except ValueError:
-        return None
-    b = d.get("backup")
-    return b if b and Path(b).is_dir() else None
-
-
 def get(entry_id: int) -> dict:
     with appdb.reader() as con:
         r = con.execute("SELECT id, photo_id, action, details, undo_values, sidecar_copy, path, file_copy FROM pix_photo_history WHERE id = ? AND library_id = ?",
@@ -223,13 +212,11 @@ def get(entry_id: int) -> dict:
 
 
 def restore(entry_id: int, kind: str) -> dict:
-    """Bring back what a change log entry allows: undo | sidecar | original | deleted."""
+    """Bring back what a change log entry allows: undo | sidecar | original."""
     e = get(entry_id)
     if not e:
         raise LookupError("No such change")
     pid = e["photo"]
-    if kind == "deleted":
-        return _restore_deleted(e)
     if kind == "trash":  # back out of the trash
         from iopix.photos import organize  # lazy: photos.organize -> photos.history would be an import cycle
         if not organize.listing([pid]):
@@ -363,46 +350,3 @@ def _library_from_sidecar(photo: dict):
         if ch:
             writes.apply_edits({photo["id"]: ch})
     facemgr.write_regions_many([photo["id"]])  # people and face boxes back in, from the library
-
-
-def _restore_deleted(e: dict) -> dict:
-    """Put a deleted photo's files back where they were and add it to the library again, with its
-    rating, title, caption and tags (they are in the restored sidecar, and in the record of the deletion)."""
-    from iopix.photos import folders  # lazy: photos.folders -> photos.history would be an import cycle
-    from iopix.library import writes  # lazy: library.writes -> photos.history would be an import cycle
-    d = e["details"] or {}
-    backup = Path(d.get("backup") or "")
-    files = d.get("files") or []
-    if not backup.is_dir() or not files or not d.get("root"):
-        raise FileNotFoundError("The copy of this photo is no longer in deleted-photos")
-    root = Path(d["root"])  # the library folder it was deleted from
-    main_file = root / files[0]
-    if main_file.exists():
-        raise FileExistsError(f"A file is already at {main_file}; move it away first")
-    album = folders.album_for_dir(main_file.parent)
-    if album is None:
-        raise LookupError(f"The folder {main_file.parent} is not in the library any more")
-    for f in files:
-        src, dst = backup / f, root / f
-        if src.exists() and not dst.exists():
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
-    added = folders.register(album, [folders.staged_entry(main_file)])
-    new_id = added[0]["id"]
-    con = appdb.connect()
-    try:  # the photo's history continues under its new id
-        con.execute("UPDATE pix_photo_history SET photo_id = ? WHERE photo_id = ?", (new_id, e["photo"]))
-        con.commit()
-    finally:
-        con.close()
-    record([{"photo_id": new_id, "action": "restore", "summary": f"Restored from deleted-photos ({backup.name})", "path": str(main_file)}])
-    from iopix.photos import scanner  # lazy: photos.scanner -> photos.history would be an import cycle
-    scanner.complete([new_id])  # its full rows, as for an upload: dates, position, tags and faces from the file and sidecar
-    ch = {k: d.get(k) for k in ("rating", "title", "caption") if d.get(k) not in (None, "")}
-    if "rating" in ch:
-        ch["rating"] = max(int(ch["rating"] or 0), 0)
-    if d.get("tags"):
-        ch["add_tags"] = _existing_tags(d["tags"])
-    if ch:
-        writes.apply_edits({new_id: ch})
-    return {"restored": "deleted", "id": new_id}

@@ -89,12 +89,3 @@ def test_gpx_doctype_check_is_case_insensitive_and_waypoints_need_no_namespace()
     pts = gpx.parse(b'<gpx version="1.0"><wpt lat="51.5" lon="-0.1"><time>2024-07-14T10:30:00Z</time></wpt>'
                     b'<trk><trkseg><trkpt lat="51.6" lon="-0.2"><time>2024-07-14T10:31:00Z</time></trkpt></trkseg></trk></gpx>')
     assert [p[1] for p in pts] == [51.5, 51.6], "the waypoint without a namespace counts too"
-
-
-def test_two_roots_can_hold_the_same_relative_path(tmp_path, monkeypatch):
-    """Why deletion.delete checks the backup path before copying: two album roots can hold the same relative path, and
-    one deleted-photos folder would hold one copy for both."""
-    from iopix.photos import deletion
-    monkeypatch.setattr(deletion, "_roots", lambda: [tmp_path / "root1", tmp_path / "root2"])
-    a, b = str(tmp_path / "root1" / "2024" / "IMG_0001.JPG"), str(tmp_path / "root2" / "2024" / "IMG_0001.JPG")
-    assert deletion._rel(a) == deletion._rel(b) and deletion._root_of(a) != deletion._root_of(b)

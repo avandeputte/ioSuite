@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from iopix import access, config, events, libraries, thumbs, users
 from iopix.library import scope, writes
-from iopix.photos import deletion, edits, folders, importer, lossless, organize, versions
+from iopix.photos import edits, folders, importer, lossless, organize, versions
 from iopix.data import index
 from iopix.guards import run_organize
 from iosuite_shared.http import json_body
@@ -21,7 +21,6 @@ from iopix.http import IMG_CACHE, here
 from iopix.runtime import CACHES, DB_ERRORS, db
 import secrets
 import threading
-from iopix.library.db import chunked
 
 
 def _rebuild_soon():
@@ -285,40 +284,6 @@ async def api_folder_move(album_id: int, request: Request):
     r = await run_in_threadpool(run_organize, organize.move_folder, await here(scope.folder, album_id), await here(scope.folder, body.get("parent") or 0))
     await run_in_threadpool(events.after_write)
     return r
-
-
-@router.post("/api/photos/delete", dependencies=[access.keeper_write])
-async def api_photos_delete(request: Request):
-    """Body: {ids, confirm: true}. Deletes the photos for good: a copy of the files and sidecars
-    first (data/deleted-photos), then the library's rows, the files and sidecars,
-    and everything ioPix keeps about them. Editors and admins only; refused in read-only mode."""
-    body = await json_body(request)
-    if body.get("confirm") is not True:
-        raise HTTPException(400, "Deleting needs confirmation")
-    ids = [int(i) for i in body.get("ids") or []][:20000]
-    if not ids:
-        raise HTTPException(400, "Choose photos to delete")
-    con = db()
-    try:
-        photos = []
-        for part in chunked(ids, 500):
-            chunk = ",".join(map(str, part))
-            tags = {}
-            for pid, full in con.execute(f"SELECT pt.photo_id, t.full FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id IN ({chunk})"):
-                tags.setdefault(pid, []).append(full)
-            for r in con.execute(f"SELECT id, path, name, hash, size, taken, rating, title, caption FROM photos WHERE id IN ({chunk})"):
-                photos.append({**dict(r), "tags": tags.get(r["id"], [])})
-    finally:
-        con.close()
-    try:
-        result = await run_in_threadpool(deletion.delete, photos)
-    except writes.LibraryError as e:
-        raise HTTPException(409, str(e))
-    except DB_ERRORS as e:
-        raise HTTPException(500, f"The deletion failed and was rolled back: {e}")
-    await run_in_threadpool(events.after_write)
-    return result
-
 
 
 @router.get("/api/folders", dependencies=[access.public])

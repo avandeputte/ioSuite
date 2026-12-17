@@ -81,10 +81,10 @@ export function updateSelBar() {
 // ---- the edit log: entries for one photo (info panel) or the whole library (#/history)
 const HIST_ACTION = { edit: 'Edit', face: 'Face', tag: 'Tag', deleted: 'Deleted', trashed: 'Trashed', moved: 'Moved', restore: 'Restore', sync: 'Sync', renamed: 'Renamed', added: 'Added', guard: 'Protected', lossless: 'File', filerepair: 'Repair' };
 const HIST_RESTORE = { undo: ['Undo', 'Put back the values from before this change'], trash: ['Restore from trash', 'Put the photo back where it was'], sidecar: ['Restore sidecar', 'Put the sidecar back as it was just before this change'],
-  original: ['Restore original file', 'Put the image file back as it was before the first write into it'], deleted: ['Restore photo', 'Put the files back and add the photo to the library again'] };
+  original: ['Restore original file', 'Put the image file back as it was before the first write into it'] };
 export function histEntry(e, onDone, withPhoto) {
   const btns = S.EDITING ? e.restore.map((k) => h('button', { type: 'button', class: 'lnk', title: HIST_RESTORE[k][1], onclick: async () => {
-    try { const r = await post(`api/history/${e.id}/restore`, { kind: k }); toast(k === 'deleted' ? 'Photo restored.' : 'Restored.'); details.delete(e.photo); if (r && r.id) details.delete(r.id); } catch (err) { toastError(err); return; }
+    try { const r = await post(`api/history/${e.id}/restore`, { kind: k }); toast('Restored.'); details.delete(e.photo); if (r && r.id) details.delete(r.id); } catch (err) { toastError(err); return; }
     S.keepView = true; pollSoon(600); onDone?.();
   } }, HIST_RESTORE[k][0])) : [];
   return h('div', { class: 'hrow' },
@@ -142,8 +142,6 @@ export async function showHistory(params) {
     h('div', { class: 'ctools hfilters' }, q, photo ? null : [person, plist], sel, who, h('span', { class: 'muted' }, 'from'), from, h('span', { class: 'muted' }, 'to'), to, sizes, count), list, more));
   load();
 }
-/** Delete photos for good, after a confirmation: files, sidecars, the database rows, everything the viewer knows.
- *  The server copies the files and sidecars to data/deleted-photos first. */
 /** Move photos to the trash, asked first (an app dialog).
  *  The photos leave the screen at once and the server takes them out of every page before it answers; the files
  *  and the library's rows follow in the background. Undo waits for that, then puts them back; a photo that could not

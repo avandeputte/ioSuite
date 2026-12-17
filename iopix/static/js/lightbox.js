@@ -1,5 +1,5 @@
 /** The photo viewer: navigation, zoom, the film strip, sharing, lossless edits, slideshow (the info panel is info.js, the face tools faces.js). */
-import { $, PREF, TOAST_LONG, api, date, dfDay, dfTime, fill, fmtBytes, fmtKnown, h, icon, plural, post, store } from './core.js';
+import { $, PREF, TOAST_LONG, api, date, dfDay, dfTime, fill, fmtBytes, fmtKnown, h, icon, linkTo, plural, post, store } from './core.js';
 import { S, ST, go, hashFor, onRoute, parseHash, photosWith, pollSoon, toast, toastError } from './state.js';
 import { G, renderGrid, scrollToIndex } from './grid.js';
 import { albumDialog, clearSelection, setFavorite, trashPhotos } from './actions.js';
@@ -113,7 +113,7 @@ async function shareFile(id, d) {
 function shareMenu(anchor) {
   const open = $('.sharemenu');
   if (open) { open.remove(); return; }
-  const id = LB.src.id[LB.i], d = LB.detail, name = d?.name || `photo ${id}`, url = location.href;
+  const id = LB.src.id[LB.i], d = LB.detail, name = d?.name || `photo ${id}`, url = linkTo(location.href);
   const item = (label, attrs, sub) => h('a', { class: 'fmi', ...attrs }, label, sub ? h('div', { class: 'muted smaller' }, sub) : null);
   const done = (msg) => { menu.remove(); if (msg) toast(msg); };
   const menu = h('div', { class: 'facemenu sharemenu' }, h('div', { class: 'fmh' }, 'Share'),
