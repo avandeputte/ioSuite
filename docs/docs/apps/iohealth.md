@@ -1,5 +1,5 @@
 ---
-description: ioHealth, Apple Health data on your own server, with the ioHealthSync iPhone app.
+description: ioHealth, Apple Health data on your own server, with the ioHealthSync app for iPhone and iPad.
 ---
 
 # ioHealth <small>health</small>
@@ -36,8 +36,9 @@ your server.
 ## On its own
 
 ioHealth is a complete fitness web app. It needs its database, the Shared ioSuite database, and the ioHealthSync app
-on each iPhone. Health data only exists on the iPhone, so the app is iPhone only. The phone allows plain `http://` only
-to addresses on your own network; anything else must be HTTPS.
+on an iPhone. The app (ioHealth on the Home Screen) also shows your dashboard, days, metrics and workouts, on the iPhone
+and the iPad; only an iPhone sends Health data, and each iPhone has a switch for it, so one of several syncs. The app
+allows plain `http://` only to addresses on your own network; anything else must be HTTPS.
 
 ## With the other apps
 
@@ -58,8 +59,8 @@ iosuite install --add iohealth
 | | |
 | --- | --- |
 | Address | `/health/` at the suite's address (`https://home.example.com/health/`), and a name of its own if you give it one |
-| Devices | the ioHealthSync iPhone app's sign-in and its uploads at `/health/v1/…`, at the [address for devices](../reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
-| Source | [iohealth](https://github.com/avandeputte/iosuite/tree/main/iohealth) (server), [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) (the ioHealthSync iPhone app) |
+| Devices | the ioHealthSync app's sign-in, its uploads at `/health/v1/…` and the calls its screens read (`app.json`'s `devices`), at the [address for devices](../reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
+| Source | [iohealth](https://github.com/avandeputte/iosuite/tree/main/iohealth) (server), [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) (the ioHealthSync app for iPhone and iPad) |
 
-The iPhone app is on the [App Store](https://apps.apple.com/app/iohealthsync/id6832069715); to build it yourself, it is in [iosuite-apps/iohealth](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth). See
+The app is on the [App Store](https://apps.apple.com/app/iohealthsync/id6832069715); to build it yourself, it is in [iosuite-apps/iohealth](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth). See
 [Phones, Macs and other apps](devices.md).
