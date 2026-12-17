@@ -30,7 +30,7 @@ settings in the Shared ioSuite database, whether one app uses them or all of the
 | The household's net worth, transactions from Monarch Money, a portfolio, the house and the cars | [ioMoney](../apps/iomoney.md) |
 | Passports, licenses, policies and certificates, read off their scans, with a reminder before they expire | [ioDocs](../apps/iodocs.md) |
 | A family address book on every phone and in every mail app | [ioContact](../apps/iocontact.md) |
-| Your Apple Health data, kept and charted at home | [ioHealth](../apps/iohealth.md) and the ioHealthSync iPhone app |
+| Your Apple Health data, kept and charted at home | [ioHealth](../apps/iohealth.md) and its iPhone app |
 
 ## Adding another app later
 

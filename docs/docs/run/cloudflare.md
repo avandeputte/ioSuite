@@ -61,7 +61,7 @@ suite's own sign-in, which reads no browser cookie and no proxy header on those 
 | `/calendar/dav/`, `/tasks/dav/`, `/contacts/dav/` | CalDAV and CardDAV clients, the Apple profile | user name and app password |
 | `/contacts/cal/…` | the birthdays calendar a contacts profile adds | the profile's app password |
 | `/dav/…` | bookmark sync: the browser extension, the iPhone app | an app password |
-| `/health/v1/…` | the ioHealthSync iPhone app | user name and password |
+| `/health/v1/…` | the ioHealth iPhone app | user name and password |
 | `/pix/api/…`, `/notes/api/…`, `/recipes/api/…`, `/money/api/…`, `/api/news…` | the ioPix, ioNote, ioRecipe, ioMoney and ioStart apps: the calls they make, and no other part of the API | an app password |
 | `/api/auth/device`, `/pix/api/auth/device`, `/notes/…`, `/recipes/…`, `/money/…`, `/health/…` | a native app or the browser extension signing its person in: it gets an app password of its own and keeps that | user name and password, and the code of two-step sign-in; repeated wrong ones are slowed down |
 | `/pix/thumb/…`, `/pix/preview/…`, `/pix/face/…`, `/pix/video/…` | ioPix's pictures and videos, for an app that shows them | an app password |

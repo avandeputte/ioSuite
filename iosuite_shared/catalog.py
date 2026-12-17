@@ -52,7 +52,7 @@ A new app: its package folder and its app.json (copy one). The manifest's fields
                            ("#/event/{id}"); id "uuid" for UUIDs (default: a number)
   notifications            [{kind, label, hint, admin}]: what Account › Notifications offers from it
   appstore                 its app for phones on the App Store, shown with Apple's badge in Settings › This app:
-                           {name ("ioHealthSync"), url (apps.apple.com or apple.co), devices ("iPhone and iPad"), hint}
+                           {name ("ioHealth"), url (apps.apple.com or apple.co), devices ("iPhone and iPad"), hint}
   access                   who gets in, where it differs from the suite's usual (iosuite_shared.app): defaultRole (the
                            role an account holds while nobody gave it one: "none" for an app that is not for everyone),
                            writeRole (what `canWrite` stands for: "member" where everything is one's own), proxyExempt

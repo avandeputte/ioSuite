@@ -40,8 +40,8 @@
   ],
   "order": 100,
   "appstore": {
-    "name": "ioHealthSync",
-    "url": "https://apps.apple.com/app/iohealthsync/id6832069715",
+    "name": "ioHealth",
+    "url": "https://apps.apple.com/app/id6832069715",
     "devices": "iPhone and iPad",
     "hint": "Copies your Apple Health data to this server, in the background, and shows your dashboard, days, metrics and workouts."
   },

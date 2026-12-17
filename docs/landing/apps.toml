@@ -12,7 +12,6 @@
 #   together                    what it does with each other app (app = the other app's key)
 #   links                       more links for the top of the page (optional)
 #   appstore                    the App Store link of its app for iPhone (and iPad), shown as Apple's badge at the top of the page (optional)
-#   appstore_name               that app's name on the App Store, where it is not the app's own (optional)
 #
 # Keep it true to the app: the guide's page (docs/apps/<key>.md) is the reference for what each app does.
 
@@ -693,15 +692,14 @@ text = "a Birthdays card on the start page, and people in the search box."
 [iohealth]
 eyebrow = "health"
 headline = "Your Apple Health data, on your own server."
-lede = "The ioHealthSync iPhone app copies Apple Health to your server, in the background. The web app shows the rings, sleep, workouts with their routes, every metric over any range and how they relate. <strong>Everyone in the household</strong> syncs into their own account and sees only their own data."
-chips = ["ioHealthSync for iPhone and iPad", "Sleep stages", "Workouts on a map", "Correlations", "CSV and PDF"]
+lede = "The ioHealth iPhone app copies Apple Health to your server, in the background. The web app shows the rings, sleep, workouts with their routes, every metric over any range and how they relate. <strong>Everyone in the household</strong> syncs into their own account and sees only their own data."
+chips = ["An app for iPhone and iPad", "Sleep stages", "Workouts on a map", "Correlations", "CSV and PDF"]
 hero = "iohealth.jpg"
 hero_alt = "The ioHealth dashboard: activity rings, last night's sleep and the trend of every metric"
 phone = "iohealth-phone.jpg"
 phone_alt = "The ioHealth dashboard on a phone"
-alone = "ioHealth needs its database, the Shared ioSuite database, and the ioHealthSync app on an iPhone. The app shows your data on iPhone and iPad; only an iPhone sends it."
-appstore = "https://apps.apple.com/app/iohealthsync/id6832069715"
-appstore_name = "ioHealthSync"
+alone = "ioHealth needs its database, the Shared ioSuite database, and its app on an iPhone. The app shows your data on iPhone and iPad; only an iPhone sends it."
+appstore = "https://apps.apple.com/app/id6832069715"
 
 [[iohealth.highlights]]
 title = "The dashboard"
@@ -728,8 +726,8 @@ text = "From a CGM or a meter, with the lows and highs."
 title = "Correlations and records"
 text = "How any two metrics move together, and your bests."
 [[iohealth.features]]
-title = "ioHealthSync"
-text = "The app for iPhone and iPad, on the App Store: an iPhone sends everything or the types you pick, incremental, in the background; both show your dashboard, days, metrics and workouts."
+title = "On iPhone and iPad"
+text = "The ioHealth app, on the App Store: an iPhone sends everything or the types you pick, incremental, in the background; both show your dashboard, days, metrics and workouts."
 [[iohealth.features]]
 title = "Take it with you"
 text = "CSV of any chart, PDF of any page, and a JSON API with app passwords for scripts."

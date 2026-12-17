@@ -2,7 +2,7 @@
 
 *Last updated 30 November 2026.*
 
-This policy covers the ioSuite apps for iPhone and iPad: **ioPix**, **ioStart**, **ioNote**, **ioHealthSync**,
+This policy covers the ioSuite apps for iPhone and iPad: **ioPix**, **ioStart**, **ioNote**, **ioHealth**,
 **ioRecipe** and **ioMoney**, and ioPix for Mac and Apple TV. Each one is an app for an ioSuite server: a self-hosted program that you, or
 someone in your household, runs on your own computer or server. The apps' author does not run a server for them.
 
@@ -35,7 +35,7 @@ the start page under *Settings › Account*; *Sign out* in the app removes it to
 - **ioNote**: your notes, folders, tags and the images and files in them. A full copy is kept on the device, so
   reading, searching and writing work offline; changes are sent to your server when it can be reached. Text in
   images is read on the device with Apple's Vision framework.
-- **ioHealthSync**: the Apple Health data you allow it to read, all of it or only the types you pick. It reads that
+- **ioHealth**: the Apple Health data you allow it to read, all of it or only the types you pick. It reads that
   data and copies it to your own server; it never writes to Health. Health data is used only for that copy: it is
   not used for advertising or marketing, not shared with anyone other than your own server, and not stored
   anywhere in iCloud by the app.
