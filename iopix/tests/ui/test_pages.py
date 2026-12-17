@@ -866,9 +866,9 @@ _WHAT_IS_THERE = """() => { const m = document.querySelector('#main').getBoundin
   return null; }"""
 
 @pytest.mark.parametrize("view", ["photos", "folders", "tags", "people"])
-def test_a_library_change_does_not_redraw_the_page_being_looked_at(browser, server, view):
-    """A change from elsewhere (here: an edit through the API, as a job would make) leaves the page as it is,
-    scroll position and all, and offers a note; Show changes draws it again in the same place."""
+def test_someone_elses_change_does_not_redraw_the_page_being_looked_at(browser, server, view):
+    """What someone else changes (here: an edit through the API, as another browser or an app makes one) leaves the
+    page as it is, scroll position and all, and offers a note; Show changes draws it again in the same place."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 420}, bypass_csp=True)
     page = ctx.new_page()
     errors = []
@@ -908,6 +908,74 @@ def test_a_library_change_does_not_redraw_the_page_being_looked_at(browser, serv
         undo_edits(server, [pid])
         ctx.close()
     assert not errors, "uncaught JS errors: " + "; ".join(errors)[:500]
+
+def _settled_page(browser, server, view):
+    """A list page of 420px height, scrolled to the middle and marked, with the server's waiting changes taken in:
+    (context, page, errors, what is in the middle, the index version it shows). A redraw replaces the marked element."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 420}, bypass_csp=True)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(f"{server}/#/{view}")
+    page.wait_for_selector(_LIST_DRAWN, timeout=15000)
+    _wait_flags(page)
+    page.evaluate(_POLL)
+    page.wait_for_selector(_LIST_DRAWN, timeout=15000)
+    room = page.locator("#main").evaluate("m => m.scrollHeight - m.clientHeight")
+    assert room > 60, f"{view}: the page must scroll for this test ({room}px)"
+    page.locator("#main").evaluate(f"m => m.scrollTop = {int(room * 0.6)}")
+    page.wait_for_function("(t) => Math.abs(document.querySelector('#main').scrollTop - t) < 2", arg=int(room * 0.6), timeout=5000)
+    page.wait_for_function(_WHAT_IS_THERE, timeout=5000)
+    seen = page.evaluate(_WHAT_IS_THERE)
+    page.evaluate("document.querySelector('#main').firstElementChild.dataset.old = '1'")
+    return ctx, page, errors, seen, page.evaluate("import('/static/js/state.js').then((m) => m.S.META.version)")
+
+
+_LIST_DRAWN = "#main .tile img, #main .tree, #main .cards, #main .page"
+_POLL = "import('/static/js/main.js').then((m) => m.pollStatus()).then(() => import('/static/js/state.js')).then((m) => m.S.META.version)"
+_MARKED = "document.querySelector('#main').firstElementChild?.dataset.old"
+
+
+@pytest.mark.parametrize("view", ["photos", "people"])
+def test_the_pages_own_change_is_drawn_in_place_without_a_note(browser, server, view):
+    """A change the page itself asks for is its own, whatever asked (here its request function directly, so nothing
+    in the page prepared a redraw): the page is drawn again where it is, and no note says the library changed."""
+    pid = _get(server, "/api/photos")["id"][2]
+    ctx, page, errors, seen, meta = _settled_page(browser, server, view)
+    try:
+        page.evaluate(f"import('/static/js/core.js').then((m) => m.post('api/edit', {{ ids: [{pid}], changes: {{ rating: 1 }} }}))")
+        assert _eventually(lambda: page.evaluate(_POLL) != meta, 15), "the page saw the change"
+        page.wait_for_function("!" + _MARKED, timeout=10000)
+        page.wait_for_selector(_LIST_DRAWN, timeout=10000)
+        assert page.locator("#libnote").count() == 0, "a note about the page's own change"
+        now = page.evaluate(_WHAT_IS_THERE)
+        assert seen and now == seen, f"{view} moved when it was drawn again: {seen} / {now}"
+    finally:
+        undo_edits(server, [pid])
+        ctx.close()
+    assert not errors, "uncaught JS errors: " + "; ".join(errors)[:500]
+
+
+def test_what_a_job_changes_waits_for_the_next_occasion(browser, server, lib):
+    """A change nobody's page asked for (a job, the file scanner): no note, and the page being looked at stays as it
+    is. It is drawn again, in place, when the tab comes back into view."""
+    pid = _get(server, "/api/photos")["id"][2]
+    ctx, page, errors, seen, meta = _settled_page(browser, server, "photos")
+    try:
+        con = library(lib)
+        con.execute("UPDATE pix_photos SET rating = rating WHERE id = ?", (pid,))  # the library's version moves, as after a job's write
+        con.commit(); con.close()
+        assert _eventually(lambda: page.evaluate(_POLL) != meta, 60, step=1), "the page saw the change"
+        assert page.locator("#libnote").count() == 0, "a note about what a job did"
+        assert page.evaluate(_MARKED) == "1" and page.evaluate(_WHAT_IS_THERE) == seen, "the page was drawn again under the reader"
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_function("!" + _MARKED, timeout=10000)
+        page.wait_for_selector(_LIST_DRAWN, timeout=10000)
+        assert page.locator("#libnote").count() == 0 and page.evaluate(_WHAT_IS_THERE) == seen
+    finally:
+        ctx.close()
+    assert not errors, "uncaught JS errors: " + "; ".join(errors)[:500]
+
 
 def test_badges_change_at_once_on_every_thumbnail(page, server):
     """A favorite, a person added (even without a face box) and a location set show on the photo's thumbnails right

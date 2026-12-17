@@ -8,6 +8,7 @@ The library (its tables and the photo files) is only read here; the endpoints th
 sidecars, image files) declare access.editor_write or access.admin_write on their route and go through the modules
 that own those writes."""
 import logging
+import re
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -19,7 +20,7 @@ from iosuite_shared.fastapi import public_user
 from iopix.ai import analysis, models as dlmodels
 from iopix.faces import facedetect, facemgr
 from iopix import access, auth, config, events, jobs as bgjobs, libraries, suite_app, thumbs, users
-from iopix.library import personal, scope, sharing as offers
+from iopix.library import personal, scope, sharing as offers, tables
 from iopix.library.db import LibraryError
 from iopix.photos import consistency, edits, history, lossless, scanner, tagmanager
 from iopix.data import index as photo_index, state as appstate, appdb
@@ -119,6 +120,8 @@ async def _before(request: Request):
     appstate.viewer.set(user)  # private albums: seen only by their owner
     who = int(user["id"]) if user and user.get("id") is not None else None
     libraries.asker.set(None if mcp else who)  # (a tool never reads from the account's own library either)
+    sent = request.headers.get("x-client") or ""  # an open page's own id: a change it asks for is recorded as its own
+    libraries.client.set(sent if _CLIENT.fullmatch(sent) else "mcp" if mcp else "app")
     libraries.current.set(libraries.FAMILY)
     asked = (request.headers.get("x-library") or request.query_params.get("lib") or "").strip().lower()
     if asked == "mine" and not mcp:
@@ -130,6 +133,9 @@ async def _before(request: Request):
         except (LibraryError, photo_index.Unavailable, *DB_ERRORS) as e:
             return JSONResponse({"detail": f"Your own library could not be opened: {e}"}, status_code=503)
     return _mcp_gate(request)
+
+
+_CLIENT = re.compile(r"[A-Za-z0-9_-]{8,40}")
 
 
 # ---- GET /api/status
@@ -165,6 +171,9 @@ def _status_extra(request: Request) -> dict:
         "tagJobs": {**tagmanager.progress, "pending": tagmanager.pending_jobs()},
         "analysis": analysis.progress,
         "jobs": bgjobs.status() if admin else {k: v for k, v in bgjobs.status().items() if k not in ("held", "memory")}})  # the server's memory: for admins
+    # behind, changed: whether the index still has a change to take in, and whose the last one was (tables.news): the
+    # page draws its own changes in place and offers someone else's
+    out.update(tables.news(photo_index.last_source["version"]))
     return out
 
 
