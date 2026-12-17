@@ -1,4 +1,4 @@
-import { csvButton, csvNum, distParts, downloadCSV, empty, fmtHM, fmtLocal, fmtNum, fmtTime, h, isoDate, pages, prettyUnit, scaleFor, sectionOn, today, typeDec, typeList } from './core.js';
+import { csvButton, csvNum, distParts, downloadCSV, empty, fmtHM, fmtLocal, fmtNum, fmtTime, h, isoDate, pages, sectionOn, shown, today, typeDec, typeList } from './core.js';
 import { api, pageTitle, settings } from './shell.js';
 import { card, chart, rings, stat } from './charts.js';
 import { workoutTable } from './dashboard.js';
@@ -68,11 +68,11 @@ pages.day = async (main, arg) => {
   totalsWanted.forEach(([t, label], i) => {
     const p = totals[i]?.points?.[0];
     if (!p) return;
-    const unit = totals[i].unit, v = p.v * scaleFor(unit);
+    const unit = totals[i].unit, sh = shown(unit), v = sh.v(p.v);
     if (t === 'apple_exercise_time') stats.push(stat(label, fmtHM(v)));
-    else if (t === 'distance_walking_running') stats.push(stat(label, ...distParts(unit === 'km' ? v * 1000 : unit === 'mi' ? v * 1609.344 : v)));
-    else stats.push(stat(label, fmtNum(v, typeDec(t, unit)), prettyUnit(unit)));
-    csvRows.push([date, t, csvNum(v), prettyUnit(unit)]);
+    else if (t === 'distance_walking_running') stats.push(stat(label, ...distParts(unit === 'km' ? p.v * 1000 : unit === 'mi' ? p.v * 1609.344 : p.v)));
+    else stats.push(stat(label, fmtNum(v, typeDec(t, unit)), sh.unit));
+    csvRows.push([date, t, csvNum(v), sh.unit]);
   });
   if (night) stats.push(stat('Slept', fmtHM(night.asleep)));
   if (gl?.stats?.readings) stats.push(stat('Avg glucose', fmtG(gl.stats.mean), gUnit()), stat('Time in range', pct(gl.stats.ranges.inRange)));
@@ -121,7 +121,7 @@ pages.day = async (main, arg) => {
     if (steps?.points?.length) series.push({ label: 'Steps', color: '#2563eb', unit: '', dec: 0, values: d[1], bars: true, fill: '#2563ebaa' });
     if (energy?.points?.length) series.push({ label: 'Active energy', color: '#f97316', unit: 'kcal', dec: 0, values: d[series.length + 1], scale: 'kcal', width: 2 });
     later.push(() => chart(el, { xs: d[0], height: 180, xRange: xr, ...hourAxis, sync: 'day', hooks: { drawClear: [backdrop] }, series }));
-    for (const x of [steps, energy]) for (const p of x?.points || []) csvRows.push([fmtLocal(p.t), x.type, csvNum(p.v, 1), prettyUnit(x.unit)]);
+    for (const x of [steps, energy]) for (const p of x?.points || []) csvRows.push([fmtLocal(p.t), x.type, csvNum(p.v, 1), shown(x.unit).unit]);
   }
   timeline.replaceChildren(charts.length ? card('Timeline', ...charts, h('p', { class: 'small muted' },
     'Violet: asleep. Orange: workouts. Charts move together: drag to move, scroll or pinch to zoom, double-click to reset.')) : card(null, empty('No timeline data for this day.')));

@@ -29,6 +29,8 @@ your server.
 - **Emergency card**: a wallet-size card to print, cut out and fold, with your allergies, conditions, blood type,
   medicines, doctor, the people to call and your health insurance.
 - **Per person**: everyone in the household syncs into their own account and sees only their own data.
+- **Units** of your choice, metric or imperial (automatic from your region), on every page, chart, export and goal,
+  on the web and in the app.
 - CSV export of any chart, PDF of any page, and a JSON API with app passwords for scripts.
 
 ![ioHealth's sleep page](../img/iohealth-sleep.jpg)
