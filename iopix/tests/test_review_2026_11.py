@@ -41,7 +41,7 @@ def test_only_retry_is_served_while_the_database_is_down(monkeypatch):
     monkeypatch.setattr(appdb, "error", "connection refused")
     for who in ({}, {"peer": "8.8.8.8"}, {"peer": "192.168.1.20"}):
         code, d = _call("/api/database", **who)
-        assert code == 200 and d == {"configured": True, "locked": True, "error": "connection refused", "type": "mysql"}
+        assert code == 200 and d == {"configured": True, "locked": True, "error": "connection refused"}
         for p in ("/api/database/test", "/api/database/switch"):
             assert _call(p, "POST", {"host": "evil.example", "password": ""}, **who)[0] == 404, p
     monkeypatch.setattr(appdb, "retry", lambda: False)

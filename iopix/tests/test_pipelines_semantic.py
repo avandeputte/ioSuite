@@ -59,14 +59,14 @@ def test_embeddings_carry_the_model_revision_and_are_dropped_when_it_changes(tmp
     assert len(again.ids) == 0 and again.revision == "rev-B"
 
 
-def test_a_file_from_before_revisions_is_adopted_and_clip_gets_its_marker(tmp_path, monkeypatch):
+def test_a_file_that_records_no_revision_takes_the_installed_one(tmp_path, monkeypatch):
     _enable(monkeypatch)
     e = _engine(tmp_path)
-    np.savez(e.file, ids=np.arange(3, dtype=np.int32), vecs=_vectors(3, 512).astype(np.float16))  # as earlier versions wrote it
+    semantic._write(e.file, np.arange(3, dtype=np.int32), _vectors(3, 512), None)  # saved while the model's revision could not be told
     assert semantic._stored_revision(e.file) is None
     e.load()
-    assert len(e.ids) == 3 and e.revision == "rev-A", "kept: computed with the model installed then"
-    assert e.complete_marker.exists(), "complete by the old rule (CLIP's file exists); the marker says so from now on"
+    assert len(e.ids) == 3 and e.revision == "rev-A", "kept"
+    assert not e.complete_marker.exists(), "and no more complete than it was"
     with e.lock:
         e._save()
     assert semantic._stored_revision(e.file) == "rev-A", "stamped at the first save"
@@ -79,11 +79,8 @@ def test_a_rebuilt_clip_index_is_not_complete_until_marked(tmp_path, monkeypatch
         e.file = tmp_path / e.cfg["file"]
         e.complete_marker = tmp_path / (e.cfg["file"] + ".complete")
     clip = s.engines["clip"]
-    np.savez(clip.file, ids=np.arange(2, dtype=np.int32), vecs=_vectors(2, 512).astype(np.float16))
-    assert s._complete(clip), "a CLIP file from before markers counts as complete"
-    clip.file.unlink()
     semantic._write(clip.file, np.arange(1, dtype=np.int32), _vectors(1, 512), "rev-A")
-    assert not s._complete(clip), "written by this version (it carries a revision): it needs the marker like every other index"
+    assert not s._complete(clip), "a file is not a finished index: it needs the marker like every other"
     clip.complete_marker.write_text("ok\n")
     assert s._complete(clip)
 
@@ -296,9 +293,9 @@ def test_face_vectors_are_dropped_when_the_model_revision_changes(monkeypatch):
             con.close()
     try:
         seed()
-        state.set_state("face_vectors_built", "sface")  # what versions before revisions wrote
+        state.set_state("face_vectors_built", "sface@aaa")
         facevecs._same_model()
-        assert count() == 1 and state.get_state("face_vectors_built") == "sface@aaa", "adopted, and the revision is recorded from now on"
+        assert count() == 1 and state.get_state("face_vectors_built") == "sface@aaa", "the model they were made with: kept"
         revs["r"] = "bbb"
         facevecs._same_model()
         assert count() == 0 and state.get_state("face_vectors_built") == "sface@bbb", "the same model as another file: recomputed"

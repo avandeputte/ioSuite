@@ -73,7 +73,7 @@ CREATE VIRTUAL TABLE fts USING fts5(
 
 MONTHS = ["", "January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
-SCHEMA_VERSION = "21"  # 10: folder date, category and chosen cover; 11: AI descriptions without filler; 12: dprec (approximate dates); 13: photo quality (aesthetic, focus, eyes, likely rejects); 14: text in photos kept to words (ocrwords); 15: jersey numbers; 16: focus point for cropped thumbnails; 17: speech in videos (fts column); 18: the version's parts, for updates in place; 19: no pick or colour labels, no edits waiting; 21: a person's own tags marked (tags.own)
+SCHEMA_VERSION = "21"  # part of the index's version: an index of another number is built again
 
 
 last_source = libraries.Own(lambda: {"kind": None, "version": None})  # what the index was last built from
@@ -287,7 +287,7 @@ class _Hidden:
     """Photos on their way to the trash: out of the index at once (drop_photos), and out of every build until a build
     that STARTED after their move finished has been swapped in. Letting go as soon as the move was done was a gap: a
     build that had read the library's rows before the move, and finished after it, put the photo back until the next build.
-    Behaves as the set it used to be (add, discard, update, difference_update, in, iteration) plus release() and let_go()."""
+    Behaves as a set (add, discard, update, difference_update, in, iteration) plus release() and let_go()."""
 
     def __init__(self):
         self._t: dict = {}  # id -> None while the move runs, else the time the move finished

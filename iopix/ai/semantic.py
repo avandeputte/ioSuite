@@ -80,7 +80,7 @@ def unit(v):
 
 
 def _read(file):
-    """(ids, vecs, revision) of an embeddings file; the revision is None in a file from before it was recorded."""
+    """(ids, vecs, revision) of an embeddings file; the revision is None in a file that records none."""
     with np.load(file) as z:
         rev = str(z["revision"]) if "revision" in z.files else None
         return z["ids"].astype(np.int32), z["vecs"].astype(np.float32), rev
@@ -101,7 +101,7 @@ _revisions = {}  # embeddings file -> ((mtime, size), stored revision): asked on
 
 
 def _stored_revision(file):
-    """The model revision recorded in an embeddings file, None for one from before revisions were recorded."""
+    """The model revision recorded in an embeddings file, None for one that records none."""
     try:
         st = file.stat()
     except OSError:
@@ -151,12 +151,8 @@ class Engine:
             return
         if self.file.exists():
             self.ids, self.vecs, self.revision = _read(self.file)
-            if self.revision is None:
-                # a file from before revisions were recorded: computed with the model installed then, which is the
-                # one installed now as far as anyone can tell; adopted, and stamped at the next save
+            if self.revision is None:  # saved while the model's revision could not be told: the installed one's, stamped at the next save
                 self.revision = self.installed_revision()
-                if self.name == "clip" and not self.complete_marker.exists() and not jobproc.IN_WORKER:
-                    self.complete_marker.write_text("ok\n")  # complete by the old rule (its file exists); the marker keeps saying so once the file carries a revision
             self.check_revision()
         else:
             self.ids, self.vecs = np.zeros(0, np.int32), np.zeros((0, self.cfg["dim"]), np.float32)
@@ -389,11 +385,9 @@ class Semantic:
         return name if name in ENGINES and ready(name) else "clip"
 
     def _complete(self, e: Engine) -> bool:
-        """An index that can answer searches: finished (the marker), or a CLIP index from before markers and
-        revisions existed, complete by definition (load() gives it the marker). A CLIP file written since
-        carries a revision and needs the marker like every other, so a rebuild after a model change does
-        not pass for complete at its first save."""
-        return e.complete_marker.exists() or (e.name == "clip" and e.file.exists() and _stored_revision(e.file) is None)
+        """An index that can answer searches: finished, which its marker says, so a rebuild after a model change
+        does not pass for complete at its first save."""
+        return e.complete_marker.exists()
 
     @property
     def active(self) -> Engine:

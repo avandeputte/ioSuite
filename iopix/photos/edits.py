@@ -257,8 +257,7 @@ def _run_exiftool(jobs: list, undone: list = None) -> list:
         except OSError:
             skipped.append(target)
             continue
-        # fields of a program ioPix once shared sidecars with would go stale beside the ones written here: they go
-        lines += [_cstr(a) for a in ["-XMP-digiKam:all=", *args]] + [_cstr(target), "-execute"]
+        lines += [_cstr(a) for a in args] + [_cstr(target), "-execute"]
     jobs = [j for j in jobs if j[0] not in skipped]
     if not jobs:
         return skipped

@@ -85,7 +85,7 @@ def _selection(w):
 
 
 def _favorites(w):
-    """Favorites and the viewer's albums live in the viewer database (SQLite or MySQL): inlined as ids."""
+    """Favorites and the viewer's albums live in the viewer database: inlined as ids."""
     if w.one("fav") == "1":
         w.ids(state.favorite_ids())
 
