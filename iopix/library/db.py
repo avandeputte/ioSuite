@@ -78,6 +78,12 @@ def root_paths(con) -> dict:
     return {rid: path for rid, path in con.execute("SELECT id, path FROM pix_roots")}
 
 
+def root_dirs() -> list:
+    """Where the library's folders are on the server, in their order."""
+    with reader() as con:
+        return [str(p) for _rid, p in sorted(root_paths(con).items())]
+
+
 def roots() -> list:
     """For Settings: each library folder, where it is and whether it is there."""
     with connect() as con:

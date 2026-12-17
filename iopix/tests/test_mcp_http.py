@@ -196,12 +196,12 @@ def test_tag_op_marks_a_person_and_merges_as_an_admin(client, lib):
     try:
         img = dk.execute("SELECT id FROM pix_photos WHERE status = 1 LIMIT 1").fetchone()[0]
         dk.execute("REPLACE INTO pix_photo_tags (photo_id, tag_id) VALUES (?,?)", (img, b))
-        dk.execute("INSERT INTO pix_tag_properties (tag_id, property, value) VALUES (?, 'person', 'zz-steve Boyd')", (b,)); dk.commit()
+        dk.execute("UPDATE pix_tags SET person = 1 WHERE id = ?", (b,)); dk.commit()
         call = lambda args, i, who="alex": _call(client, "tag_op", args, id=i, who=who)
         assert call({"op": "person", "tag_id": a}, 30, vi).get("isError")
         r = call({"op": "person", "tag_id": a}, 31)
         assert not r.get("isError"), r
-        assert dk.execute("SELECT value FROM pix_tag_properties WHERE tag_id = ? AND property = 'person'", (a,)).fetchone()[0] == "zz-Steve Boyd"
+        assert dk.execute("SELECT name, person FROM pix_tags WHERE id = ?", (a,)).fetchone() == ("zz-Steve Boyd", 1)
         r = call({"op": "merge", "tag_id": b, "into": a}, 32)
         assert not r.get("isError"), r
         assert not dk.execute("SELECT 1 FROM pix_tags WHERE id = ?", (b,)).fetchone()

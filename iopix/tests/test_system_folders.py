@@ -15,16 +15,15 @@ def test_a_gsdata_folder_and_its_photos_are_left_out(client, lib):
     from iopix.data import index
     db = library(lib)
     root, rel = db.execute("SELECT root_id, path FROM pix_folders WHERE path != '/' ORDER BY id LIMIT 1").fetchone()
-    cur = db.execute("INSERT INTO pix_folders (root_id, path, date, caption, collection) VALUES (?, ?, '2017-06-07', NULL, NULL)",
+    cur = db.execute("INSERT INTO pix_folders (root_id, path, date) VALUES (?, ?, '2017-06-07')",
                      (root, rel.rstrip("/") + "/_gsdata_/_saved_"))
     aid = cur.lastrowid
     src = db.execute("SELECT * FROM pix_photos WHERE status = 1 AND category = 1 ORDER BY id LIMIT 1").fetchone()
     cols = list(src._keys)
     row = dict(zip(cols, src))
-    row.update(id=None, album=aid, fingerprint=(row.get("fingerprint") or "") + "x")
+    row.update(id=None, folder_id=aid, fingerprint=(row.get("fingerprint") or "") + "x")
     cur = db.execute(f"INSERT INTO pix_photos ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", [row[c] for c in cols])
     pid = cur.lastrowid
-    db.execute("INSERT INTO pix_photo_information (photo_id, width, height) VALUES (?, 4, 3)", (pid,))
     db.commit()
     try:
         index.build()
@@ -33,7 +32,6 @@ def test_a_gsdata_folder_and_its_photos_are_left_out(client, lib):
         assert not any("_gsdata_" in f["path"] for f in client.get("/api/folders").json()["folders"])
         assert db.execute("SELECT 1 FROM pix_photos WHERE id = ?", (pid,)).fetchone()  # the library's rows are untouched
     finally:
-        db.execute("DELETE FROM pix_photos WHERE id = ?", (pid,))
         db.execute("DELETE FROM pix_photos WHERE id = ?", (pid,))
         db.execute("DELETE FROM pix_folders WHERE id = ?", (aid,))
         db.commit()

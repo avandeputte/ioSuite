@@ -115,7 +115,7 @@ def _db_row(lib, pid):
     try:
         return (db.execute("SELECT file_size, file_time FROM pix_photos WHERE id = ?", (pid,)).fetchone(),
                 db.execute("SELECT width, height, orientation FROM pix_photos WHERE id = ?", (pid,)).fetchone(),
-                db.execute("SELECT tag_id, property, value FROM pix_face_regions WHERE photo_id = ? AND value LIKE '%<rect%'", (pid,)).fetchall())
+                db.execute("SELECT person_id, x, y, w, h, state FROM pix_faces WHERE photo_id = ? ORDER BY id", (pid,)).fetchall())
     finally:
         db.close()
 
@@ -159,8 +159,8 @@ def test_keeping_the_intact_part_of_a_cut_off_photo(client, lib):
         db = library(lib)
         db.execute("UPDATE pix_photos SET file_size = ?, file_time = ? WHERE id = ?", (*rows_before[0], pid))
         db.execute("UPDATE pix_photos SET width = ?, height = ?, orientation = ? WHERE id = ?", (*rows_before[1], pid))
-        db.execute("DELETE FROM pix_face_regions WHERE photo_id = ? AND value LIKE '%<rect%'", (pid,))  # the face boxes as they were
-        db.executemany("INSERT INTO pix_face_regions (photo_id, tag_id, property, value) VALUES (?,?,?,?)", [(pid, *r) for r in rows_before[2]])
+        db.execute("DELETE FROM pix_faces WHERE photo_id = ?", (pid,))  # the face boxes as they were
+        db.executemany("INSERT INTO pix_faces (photo_id, person_id, x, y, w, h, state) VALUES (?,?,?,?,?,?,?)", [(pid, *r) for r in rows_before[2]])
         db.commit()
         db.close()
         index.build()

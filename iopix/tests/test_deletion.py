@@ -29,8 +29,8 @@ def test_delete_removes_file_sidecar_rows_and_viewer_data_after_a_backup(client,
     state.set_favorites([(pid, uhash)], True)
     db = lib
     dk = library(db)
-    dump = {t: dk.execute(f"SELECT * FROM {t} WHERE {'id' if t == 'Images' else 'photo_id'} = ?", (pid,)).fetchall()
-            for t in ("Images", "pix_photo_information", "pix_photo_tags", "pix_face_regions", "pix_comments")}
+    dump = {t: dk.execute(f"SELECT * FROM {t} WHERE {'id' if t == 'pix_photos' else 'photo_id'} = ?", (pid,)).fetchall()
+            for t in ("pix_photos", "pix_photo_camera", "pix_photo_positions", "pix_photo_tags", "pix_faces")}
     dk.close()
     r = client.post("/api/photos/delete", json={"ids": [pid], "confirm": True})
     assert r.status_code == 200, r.text
@@ -44,7 +44,7 @@ def test_delete_removes_file_sidecar_rows_and_viewer_data_after_a_backup(client,
     dk = library(db)
     assert not dk.execute("SELECT 1 FROM pix_photos WHERE id = ?", (pid,)).fetchone()
     assert not dk.execute("SELECT 1 FROM pix_photo_tags WHERE photo_id = ?", (pid,)).fetchone()
-    assert not dk.execute("SELECT 1 FROM pix_face_regions WHERE photo_id = ?", (pid,)).fetchone()
+    assert not dk.execute("SELECT 1 FROM pix_faces WHERE photo_id = ?", (pid,)).fetchone()
     # put the scratch library back as it was
     for t, rows in dump.items():
         for row in rows:

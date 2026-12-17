@@ -56,6 +56,6 @@ def test_repairing_a_library_video_in_place(client, lib):
         st = libdb.file_stamp(path)
         con = library(lib)
         con.execute("UPDATE pix_photos SET fingerprint = ?, file_size = ?, file_time = ? WHERE id = ?",
-                    (scanner.unique_hash(path, scanner.hash_version()), st[1], st[0], vid))
+                    (scanner.fingerprint(path), st[1], st[0], vid))
         con.commit(); con.close()
         edits.file_backup_path(path).unlink(missing_ok=True)

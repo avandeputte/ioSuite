@@ -33,9 +33,9 @@ def test_metadata_lists_fields_and_writes_xmp_to_the_sidecar(client, lib):
     side = Path(str(path) + ".xmp").read_text(errors="replace")
     assert "A title from the editor" in side and "Editor headline" in side
     con = library(lib)
-    comments = dict(con.execute("SELECT type, comment FROM pix_comments WHERE photo_id = ?", (pid,)).fetchall())
+    title = con.execute("SELECT title FROM pix_photos WHERE id = ?", (pid,)).fetchone()[0]
     con.close()
-    assert comments.get(3) == "A title from the editor" and comments.get(2) == "Editor headline", "the database reads the metadata again"
+    assert title == "A title from the editor", "the library reads the metadata again"
     e = client.get(f"/api/history?photo={pid}&limit=1").json()["entries"][0]
     assert "Metadata edited" in e["summary"] and "sidecar" in e["restore"]
     # EXIF lives in the file: refused while file writing is off
@@ -59,9 +59,9 @@ def test_adjust_saves_a_linked_version_and_leaves_the_original(client, lib):
         with Image.open(new) as im:
             assert im.format == "JPEG" and im.size == (v["w"], v["h"])
         con = library(lib)
-        assert con.execute("SELECT subject, object, type FROM pix_photo_relations WHERE subject = ?", (v["id"],)).fetchone() == (v["id"], pid, 1)
+        assert con.execute("SELECT photo_id, original_id FROM pix_photo_versions WHERE photo_id = ?", (v["id"],)).fetchone() == (v["id"], pid)
         tags = lambda i: {n for (n,) in con.execute("SELECT t.name FROM pix_photo_tags it JOIN pix_tags t ON t.id = it.tag_id WHERE it.photo_id = ?", (i,))}
-        assert tags(v["id"]) >= tags(pid) - {"Unknown", "Unconfirmed"}, "the version carries the original's tags, and no tag marks it as a version"
+        assert tags(v["id"]) >= tags(pid), "the version carries the original's tags, and no tag marks it as a version"
         assert con.execute("SELECT width, height, orientation FROM pix_photos WHERE id = ?", (v["id"],)).fetchone() == (v["w"], v["h"], 1)
         con.close()
         d = client.get(f"/api/photo/{pid}").json()
@@ -69,8 +69,7 @@ def test_adjust_saves_a_linked_version_and_leaves_the_original(client, lib):
         assert client.post("/api/photos/adjust", json={"id": pid}).status_code == 400, "nothing to adjust"
     finally:
         con = library(lib)
-        con.execute("DELETE FROM pix_photo_relations WHERE subject = ?", (v["id"],))
-        for t in ("pix_photo_information", "pix_photo_camera", "pix_photo_positions", "pix_comments", "pix_photo_credits", "pix_photo_tags", "pix_face_regions", "pix_photo_properties"):
+        for t in ("pix_photo_versions", "pix_photo_camera", "pix_photo_positions", "pix_photo_credits", "pix_photo_tags", "pix_faces", "pix_photo_properties"):
             con.execute(f"DELETE FROM {t} WHERE photo_id = ?", (v["id"],))
         con.execute("DELETE FROM pix_photos WHERE id = ?", (v["id"],))
         con.commit(); con.close()
