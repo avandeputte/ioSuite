@@ -6,9 +6,11 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 from iopix import access, events
-from iopix.library import writes
+from iopix.library import scope, writes
 from iopix.photos import filecheck, history
+from iopix.data import index
 from iosuite_shared.http import json_body
+from iopix.http import here
 from iopix.runtime import DB_ERRORS
 from iopix.faces import facequality
 from iopix.ai import rotation
@@ -25,7 +27,7 @@ def api_quality():
         raise HTTPException(503, f"Could not read the face regions: {str(e)[:200]}")
 
 
-@router.get("/api/rotation", dependencies=[access.editor])
+@router.get("/api/rotation", dependencies=[access.keeper])
 def api_rotation(offset: int = 0, limit: int = 200, ids: str = ""):
     """Photos that read as on their side or upside down (rotation.py): {total, items: [{id, turn, op, text, score}],
     dismissed, ready, running, phase, coverage}. op is the lossless rotate that rights it (/api/photos/transform)."""
@@ -36,11 +38,11 @@ def api_rotation(offset: int = 0, limit: int = 200, ids: str = ""):
             "ready": rotation.available(), "running": rotation.progress["running"], "phase": rotation.progress.get("phase"), "coverage": list(rotation.coverage())}
 
 
-@router.post("/api/rotation/dismiss", dependencies=[access.editor_write])
+@router.post("/api/rotation/dismiss", dependencies=[access.keeper_write])
 async def api_rotation_dismiss(request: Request):
     """Body {photos: [ids], on: true}: these photos are the right way up; they leave the list until the file changes."""
     body = await json_body(request)
-    n = await run_in_threadpool(rotation.dismiss, body.get("photos") or [], bool(body.get("on", True)))
+    n = await run_in_threadpool(rotation.dismiss, await here(scope.photos, body.get("photos") or []), bool(body.get("on", True)))
     return {"dismissed": n}
 
 
@@ -49,7 +51,7 @@ async def api_quality_accept(request: Request):
     """Body {photos: [ids], check: "unnamed", on: true}: accept these findings as they are (on: false takes it back)."""
     body = await json_body(request)
     try:
-        n = await run_in_threadpool(facequality.accept, body.get("photos") or [], body.get("check", "unnamed"), bool(body.get("on", True)))
+        n = await run_in_threadpool(facequality.accept, await here(scope.photos, body.get("photos") or []), body.get("check", "unnamed"), bool(body.get("on", True)))
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"accepted": n}
@@ -67,7 +69,7 @@ def api_quality_items(check: str, offset: int = 0, limit: int = 120):
 @router.get("/api/quality/accepted", dependencies=[access.admin])
 def api_quality_accepted(check: str = "unnamed"):
     """The photos accepted as they are for a check."""
-    return {"photos": sorted(facequality.accepted_ids(check))}
+    return {"photos": sorted(set(facequality.accepted_ids(check)) & index.photo_ids())}
 
 
 @router.post("/api/quality/ignore", dependencies=[access.admin_write])
@@ -75,7 +77,7 @@ async def api_quality_ignore(request: Request):
     """Body {photos: [ids]}: every unnamed face on them becomes "not a face to name"."""
     body = await json_body(request)
     try:
-        r = await run_in_threadpool(facequality.ignore_unnamed, [int(p) for p in body.get("photos") or []])
+        r = await run_in_threadpool(facequality.ignore_unnamed, await here(scope.photos, body.get("photos") or []))
     except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     events.kick()
@@ -87,7 +89,7 @@ async def api_quality_fit(request: Request):
     """Body {photos?: [ids]}: trim face rectangles that stick out of their photo to its edges, remove empty ones."""
     body = await json_body(request) if (await request.body()) else {}
     try:
-        r = await run_in_threadpool(facequality.fit_inside, body.get("photos"))
+        r = await run_in_threadpool(facequality.fit_inside, None if body.get("photos") is None else await here(scope.photos, body["photos"]))
     except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     events.kick()
@@ -124,7 +126,7 @@ async def api_filecheck_repair(request: Request):
     """Body {ids: [...]}: add the missing end marker to those JPEGs (backed up first, undoable from the edit log)."""
     body = await json_body(request)
     try:
-        r = await run_in_threadpool(filecheck.repair, [int(i) for i in body.get("ids") or []])
+        r = await run_in_threadpool(filecheck.repair, await here(scope.photos, body.get("ids") or []))
     except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     if r["repaired"]:
@@ -138,7 +140,7 @@ async def api_filecheck_keep(request: Request):
     first, undoable from the edit log)."""
     body = await json_body(request)
     try:
-        r = await run_in_threadpool(filecheck.keep_intact, [int(i) for i in body.get("ids") or []])
+        r = await run_in_threadpool(filecheck.keep_intact, await here(scope.photos, body.get("ids") or []))
     except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     if r["cropped"]:
@@ -146,7 +148,7 @@ async def api_filecheck_keep(request: Request):
     return r
 
 
-@router.get("/api/history", dependencies=[access.editor])
+@router.get("/api/history", dependencies=[access.keeper])
 def api_history(photo: int = None, limit: int = 100, offset: int = 0, action: str = None, q: str = None, person: int = None,
                 user: str = None, since: int = None, until: int = None):
     """The edit log: every change the viewer made, newest first; for one photo with ?photo=; searchable by words (summary,
@@ -157,7 +159,7 @@ def api_history(photo: int = None, limit: int = 100, offset: int = 0, action: st
     return r
 
 
-@router.post("/api/history/{entry_id}/restore", dependencies=[access.editor_write])
+@router.post("/api/history/{entry_id}/restore", dependencies=[access.keeper_write])
 async def api_history_restore(entry_id: int, request: Request):
     """Body: {kind: undo|sidecar|original|deleted}: bring back what that change log entry allows."""
     body = await json_body(request)

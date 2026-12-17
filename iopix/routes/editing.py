@@ -9,13 +9,14 @@ from fastapi import HTTPException
 from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
-from iopix import access, events
+from iopix import access, events, libraries
+from iopix.library import scope
 from iopix.photos import consistency, dateprecision, edits, metaedit, tagmanager
 from iopix.library import db as libdb
 from iopix.geo import gpx
 from iopix.data import state as appstate
 from iosuite_shared.http import json_body
-from iopix.http import MAX_IDS, form_items
+from iopix.http import MAX_IDS, form_items, here
 from iopix.runtime import DB_ERRORS, db, resolve
 from iopix.library.db import LibraryError, in_chunks
 
@@ -26,7 +27,7 @@ router = APIRouter()
 # Metadata editing (the library, sidecars, image files when enabled)
 # --------------------------------------------------------------------------
 
-@router.get("/api/metadata/{photo_id}", dependencies=[access.editor])
+@router.get("/api/metadata/{photo_id}", dependencies=[access.keeper])
 def api_metadata(photo_id: int):
     """Every metadata field of the photo's file and sidecar (exiftool, grouped), with which ones can be edited."""
     try:
@@ -35,7 +36,7 @@ def api_metadata(photo_id: int):
         raise HTTPException(404, str(e))
 
 
-@router.post("/api/metadata/{photo_id}", dependencies=[access.editor_write])
+@router.post("/api/metadata/{photo_id}", dependencies=[access.keeper_write])
 async def api_metadata_write(photo_id: int, request: Request):
     """Body {changes: [{group, tag, value}]}: write fields (XMP to the sidecar, EXIF/GPS/IPTC to the file), then read the
     photo's library rows again from its metadata."""
@@ -50,7 +51,7 @@ async def api_metadata_write(photo_id: int, request: Request):
     return r
 
 
-@router.post("/api/metadata/{photo_id}/reread", dependencies=[access.editor_write])
+@router.post("/api/metadata/{photo_id}/reread", dependencies=[access.keeper_write])
 async def api_metadata_reread(photo_id: int):
     """Read the metadata from the file: the photo's library rows filled again from its file and sidecar."""
     try:
@@ -139,7 +140,7 @@ def parse_changes(raw: dict) -> dict:
     return ch
 
 
-@router.post("/api/edit", dependencies=[access.editor_write])
+@router.post("/api/edit", dependencies=[access.keeper_write])
 async def api_edit(request: Request):
     """Change metadata for one or more photos. Saved in the library at once, and written to XMP sidecars (and
     into the image files when that setting is on).
@@ -197,7 +198,7 @@ def current_dates(ids: list) -> dict:
 # Consistency report
 # --------------------------------------------------------------------------
 
-@router.get("/api/consistency", dependencies=[access.editor])
+@router.get("/api/consistency", dependencies=[access.keeper])
 def api_consistency(field: str = None, offset: int = 0, limit: int = 100):
     """The metadata consistency report: photos whose library rows, sidecar and file disagree."""
     return {"progress": consistency.progress, "summary": consistency.summary(),
@@ -224,11 +225,11 @@ async def api_consistency_scan(request: Request):
     return {"queued": len(rows)}
 
 
-@router.post("/api/consistency/sync", dependencies=[access.editor_write])
+@router.post("/api/consistency/sync", dependencies=[access.keeper_write])
 async def api_consistency_sync(request: Request):
     """Body: {ids, source: db|sidecar|file, targets: [...], fields: [...]}."""
     body = await json_body(request)
-    ids = [int(i) for i in body.get("ids", [])][:MAX_IDS]
+    ids = await here(scope.photos, (body.get("ids") or [])[:MAX_IDS])
     try:
         res = await run_in_threadpool(consistency.sync, ids, body.get("source"), body.get("targets") or [], body.get("fields"))
     except LibraryError as e:
@@ -246,7 +247,7 @@ async def api_consistency_sync(request: Request):
 _gpx_tracks: dict = {}  # token -> parsed points, kept in memory for this server run
 
 
-@router.post("/api/gpx/preview", dependencies=[access.editor_write])
+@router.post("/api/gpx/preview", dependencies=[access.keeper_write])
 async def api_gpx_preview(request: Request):
     """Multipart: file (.gpx), ids (comma-separated), utc_offset, clock_shift, max_gap (seconds),
     only_missing (1 = skip photos that already have a position). Returns matches without writing."""
@@ -287,7 +288,7 @@ async def api_gpx_preview(request: Request):
             "matched": len(matched), "matches": matched[:2000], "unmatched": len(matches) - len(matched)}
 
 
-@router.post("/api/gpx/apply", dependencies=[access.editor_write])
+@router.post("/api/gpx/apply", dependencies=[access.keeper_write])
 async def api_gpx_apply(request: Request):
     """Body: {token, ids, utc_offset, clock_shift, max_gap, only_missing}. Writes the matched
     positions as GPS edits (the library, the sidecar, the file if enabled)."""
@@ -320,20 +321,22 @@ async def api_gpx_apply(request: Request):
 
 @router.post("/api/tags/recent", dependencies=[access.signed_in])
 async def api_tags_recent(request: Request):
-    """Remember the tags just assigned, newest first (shown as a quick row)."""
+    """Remember the tags just assigned, newest first (shown as a quick row); each library has its own row."""
     body = await json_body(request)
 
     def work():
-        ids = [int(i) for i in body.get("ids", [])][:20]
-        old = [int(i) for i in json.loads(appstate.get_state("recent_tags", "[]"))]
+        ids = scope.tags((body.get("ids") or [])[:20])
+        key = libraries.key("recent_tags")
+        old = [int(i) for i in json.loads(appstate.get_state(key, "[]"))]
         new = ids + [i for i in old if i not in ids]
-        appstate.set_state("recent_tags", json.dumps(new[:12]))
+        appstate.set_state(key, json.dumps(new[:12]))
         return {"recent": new[:12]}
     return await run_in_threadpool(work)
 
 
 
-@router.post("/api/tags/op", dependencies=[access.editor_write])
+
+@router.post("/api/tags/op", dependencies=[access.keeper_write])
 def api_tag_op(op: dict):
     """Add, rename, move or delete a keyword tag."""
     if not edits.available():

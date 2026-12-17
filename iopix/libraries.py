@@ -8,7 +8,8 @@ Every request and every background pass runs for one library, named by `current`
 account's id for that person's. The search index, the library's folders, its tags and its version are all asked for
 the current library, so a page that shows the family's photos never reads a person's own, and the other way round.
 Background work that nobody set a library for is the family's. Nothing here knows HTTP: main sets `current` for a
-request (the page's Family / Mine switch), and the image routes for the photo asked for.
+request (the page's Family / Mine switch) and says who asks; an image address in a page carries no such choice,
+so a photo named by its number alone is looked for in the family's library and then in the asker's own (readable()).
 """
 import contextlib
 import contextvars
@@ -22,6 +23,7 @@ from iopix import config
 
 FAMILY = 0
 current: contextvars.ContextVar = contextvars.ContextVar("iopix_library", default=FAMILY)
+asker: contextvars.ContextVar = contextvars.ContextVar("iopix_asker", default=None)  # the account a request is from (its id); None: a visitor, or background work
 INDEX_DIR = config.DATA_DIR / "index-personal"  # the search indexes of the personal libraries: <account id>.db
 
 
@@ -39,6 +41,23 @@ def index_path(library: int = None) -> Path:
     """The search index of a library: the current one when none is named."""
     lib = current.get() if library is None else int(library)
     return config.INDEX_DB if lib == FAMILY else INDEX_DIR / f"{lib}.db"
+
+
+def key(name: str) -> str:
+    """The name something kept per library goes under: the name itself for the family's library, `name.<account id>`
+    for a person's own (a note in pix_state, a cache entry)."""
+    lib = current.get()
+    return name if lib == FAMILY else f"{name}.{lib}"
+
+
+def readable() -> list:
+    """The libraries a photo named by its number alone may be read from: the one the request is for and, when that
+    is the family's (an <img> address says nothing else), the asker's own once it has been started. Never another
+    person's."""
+    here, who = current.get(), asker.get()
+    if here == FAMILY and who and index_path(who).exists():
+        return [here, int(who)]
+    return [here]
 
 
 def every_index():

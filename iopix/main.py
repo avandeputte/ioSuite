@@ -11,19 +11,22 @@ import logging
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from iosuite_shared import application, chores
 from iosuite_shared.fastapi import public_user
 
 from iopix.ai import analysis, models as dlmodels
 from iopix.faces import facedetect, facemgr
-from iopix import auth, config, events, jobs as bgjobs, suite_app, thumbs, users
+from iopix import auth, config, events, jobs as bgjobs, libraries, suite_app, thumbs, users
+from iopix.library import personal, scope
+from iopix.library.db import LibraryError
 from iopix.photos import consistency, edits, history, lossless, scanner, tagmanager
 from iopix.data import index as photo_index, state as appstate, appdb
 from iopix.geo import maps, places
 from iopix.ai.semantic import enabled as semantic_enabled, semantic
 from iopix.routes import auth as auth_routes, backup, browse, images, albums, editing, geo, tools, review, organize, faces, settings
-from iopix.runtime import state, kick, look, refresh, resolve, INDEX_LOOK_S, prewarmer, models_arrived, APP_NAME_DEFAULT, app_name, app_stamp, public_version
+from iopix.runtime import state, kick, look, refresh, resolve, open_library, DB_ERRORS, INDEX_LOOK_S, prewarmer, models_arrived, APP_NAME_DEFAULT, app_name, app_stamp, public_version
 from iopix import __version__ as APP_VERSION
 
 __all__ = ["app", "state", "kick", "refresh", "resolve", "prewarmer"]  # tests and iopix.mcp reach these through iopix.main
@@ -96,12 +99,36 @@ def _open_to_visitors(request: Request) -> bool:
     return False
 
 
-def _before(request: Request):
-    """Once the user is known: who the change history and private albums see, and the MCP endpoint's gate (the switch;
-    an app password or session; every tool acts as that account, as in every app of the suite)."""
+def _own_library(user: dict) -> None:
+    """The asker's own library is there to answer from: started the first time they open it, its index read."""
+    personal.ensure(user)
+    open_library()
+
+
+async def _before(request: Request):
+    """Once the user is known: who the change history and private albums see, which library the request is for,
+    and the MCP endpoint's gate (the switch; an app password or session; every tool acts as that account, as in every
+    app of the suite).
+
+    The library: the family's, unless the request says `X-Library: mine` (or `?lib=mine`, for an address that cannot
+    carry a header: a download link). Then it is the asker's own, and every read and change of the request is about
+    that library alone. The MCP endpoint always works on the family's."""
     user = request.state.user
-    history.user.set(user["name"] if user else ("MCP" if request.url.path.startswith("/mcp") else "visitor"))
+    mcp = request.url.path.startswith("/mcp")
+    history.user.set(user["name"] if user else ("MCP" if mcp else "visitor"))
     appstate.viewer.set(user)  # private albums: seen only by their owner
+    who = int(user["id"]) if user and user.get("id") is not None else None
+    libraries.asker.set(who)
+    libraries.current.set(libraries.FAMILY)
+    asked = (request.headers.get("x-library") or request.query_params.get("lib") or "").strip().lower()
+    if asked == "mine" and not mcp:
+        if who is None:
+            return JSONResponse({"detail": "Sign in to open a library of your own."}, status_code=401)
+        libraries.current.set(who)
+        try:
+            await run_in_threadpool(_own_library, user)
+        except (LibraryError, photo_index.Unavailable, *DB_ERRORS) as e:
+            return JSONResponse({"detail": f"Your own library could not be opened: {e}"}, status_code=503)
     return _mcp_gate(request)
 
 
@@ -148,6 +175,12 @@ app = application.create(
     related=False, status=_status_extra, service_worker=True,
     routers=(auth_routes.router, browse.router, images.router, albums.router, editing.router, settings.router,
              tools.router, geo.router, backup.router, review.router, organize.router, faces.router))
+
+
+@app.exception_handler(scope.NotHere)
+async def _not_here(_request: Request, exc: scope.NotHere) -> JSONResponse:
+    """A photo, folder, face or tag the request names is not in the library the request is for (library/scope.py)."""
+    return JSONResponse({"detail": str(exc)}, status_code=404)
 
 
 @app.exception_handler(photo_index.Unavailable)

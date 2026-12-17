@@ -311,7 +311,10 @@ def findings(ids: list = None) -> dict:
         rows = [tuple(r) for r in con.execute("SELECT photo_id, turn, score, stamp FROM pix_ai_rotation" + where)]
         acc = dict(con.execute("SELECT photo_id, signature FROM pix_quality_accepted WHERE check_name = 'rotation'" + where.replace(" WHERE", " AND")).fetchall())
     items, dismissed = [], 0
+    here = index.photo_ids()  # the findings are kept for every library together: these are this library's
     for pid, turn, score, stamp in rows:
+        if pid not in here:
+            continue
         if acc.get(pid) == stamp:
             dismissed += 1
             continue

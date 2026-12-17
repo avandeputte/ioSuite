@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from iosuite_shared import stamp
-from iopix import config
+from iopix import config, libraries
 from iopix.data import index, appdb
 from iopix.photos import consistency, edits
 from iopix.library.db import in_chunks
@@ -64,18 +64,22 @@ def _file_copy(path):
 
 
 def record(rows: list):
-    """rows: [{photo_id, action, summary, details?, undo?, sidecar?, path?}], one transaction. Each entry also
-    records the backed-up original of the photo's image file (file_copy) when one exists."""
+    """rows: [{photo_id, action, summary, details?, undo?, sidecar?, path?, library?}], one transaction. Each entry
+    also records the backed-up original of the photo's image file (file_copy) when one exists. An entry belongs to
+    the library its photo is in: the one the change was made in, unless the row names another (a change to one of
+    the family's tags also rewrites the sidecars of people's own photos that carry it, and each of those entries is
+    in its owner's log, not the family's)."""
     if not rows:
         return
-    now, who = int(time.time()), actor()
+    now, who, here = int(time.time()), actor(), libraries.current.get()
     try:
         with appdb.writer() as con:
-            con.executemany("INSERT INTO pix_photo_history (photo_id, created_at, user_name, action, summary, details, undo_values, sidecar_copy, path, file_copy) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            con.executemany("INSERT INTO pix_photo_history (photo_id, created_at, user_name, action, summary, details, undo_values, sidecar_copy, path, file_copy, library_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                             [(int(r["photo_id"]), now, r.get("user") or who, r["action"], r["summary"][:500],
                               json.dumps(r.get("details")) if r.get("details") is not None else None,
                               json.dumps(r.get("undo")) if r.get("undo") is not None else None,
-                              r.get("sidecar") or None, r.get("path"), r.get("file_copy") or _file_copy(r.get("path"))) for r in rows])
+                              r.get("sidecar") or None, r.get("path"), r.get("file_copy") or _file_copy(r.get("path")),
+                              int(r.get("library", here))) for r in rows])
     except Exception as e:  # the change itself stands; the log entry is what is lost
         log.warning("history: %d entries were not recorded: %s", len(rows), e)
     # each photo's record of who changed it last, with what and from where (iosuite_shared.stamp), as for every item
@@ -128,15 +132,17 @@ def _photos_of_person(tag_id: int) -> list:
 
 
 def users() -> list:
+    """Who made the changes in the current library's log."""
     with appdb.reader() as con:
-        return [r[0] for r in con.execute("SELECT DISTINCT user_name FROM pix_photo_history WHERE user_name IS NOT NULL ORDER BY user_name")]
+        return [r[0] for r in con.execute("SELECT DISTINCT user_name FROM pix_photo_history WHERE library_id = ? AND user_name IS NOT NULL ORDER BY user_name",
+                                          (libraries.current.get(),))]
 
 
 def entries(photo_id: int = None, limit: int = 100, offset: int = 0, action: str = None, q: str = None, person: int = None,
             user: str = None, since: int = None, until: int = None) -> dict:
-    """The change log, newest first. q: words in the summary, file path or name, or user; person: a person tag id
-    (photos where they are tagged or have a face); user; since / until: Unix times."""
-    where, params = [], []
+    """The change log of the current library, newest first. q: words in the summary, file path or name, or user;
+    person: a person tag id (photos where they are tagged or have a face); user; since / until: Unix times."""
+    where, params = ["library_id = ?"], [libraries.current.get()]
     if person:
         ids = _photos_of_person(person)
         if not ids:
@@ -208,7 +214,8 @@ def _deleted_backup(details_json):
 
 def get(entry_id: int) -> dict:
     with appdb.reader() as con:
-        r = con.execute("SELECT id, photo_id, action, details, undo_values, sidecar_copy, path, file_copy FROM pix_photo_history WHERE id = ?", (int(entry_id),)).fetchone()
+        r = con.execute("SELECT id, photo_id, action, details, undo_values, sidecar_copy, path, file_copy FROM pix_photo_history WHERE id = ? AND library_id = ?",
+                        (int(entry_id), libraries.current.get())).fetchone()
     if not r:
         return None
     return {"id": r[0], "photo": r[1], "action": r[2], "details": json.loads(r[3]) if r[3] else {}, "undo": json.loads(r[4]) if r[4] else None,

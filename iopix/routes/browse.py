@@ -167,7 +167,7 @@ def api_photos(request: Request):
         # live index without a new version, and a browser that kept the old answer must not be told it is still good
         # the answer is fixed by the index version and the cache key: their hash is its ETag (304 while unchanged)
         etag = 'W/"' + hashlib.blake2b(f"{state['version']}|{key}".encode(), digest_size=12).hexdigest() + '"'
-        headers = {"Cache-Control": "private, no-cache", "ETag": etag, "Vary": "Accept-Encoding, Cookie"}
+        headers = {"Cache-Control": "private, no-cache", "ETag": etag, "Vary": "Accept-Encoding, Cookie, X-Library"}
         if etag in [t.strip() for t in request.headers.get("if-none-match", "").split(",")]:
             return Response(status_code=304, headers=headers)
         body = photos_cached(state["version"], key)
@@ -180,7 +180,7 @@ def api_photos(request: Request):
 
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=8)  # a version is one library's: the family's and the libraries of the people looking at theirs
 def _meta(version: str) -> dict:
     con = db()
     try:
@@ -304,7 +304,7 @@ def _object_counts(q) -> list:
     return [[k, v] for k, v in c.most_common(80)]
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=8)
 def _events(version: str) -> list:  # `version` is only the cache key: computed once per index build
     con = db()
     try:
@@ -411,7 +411,7 @@ def api_photo(photo_id: int, request: Request):
         d["boxes"] = analysis.boxes(photo_id)
         d["versions"] = versions.versions_of(photo_id)  # the photo's version family, when there is one
         d["quality"] = _quality(d)
-        writer = users.can_write(request.state.user)  # the suggestions below are for editors; asked once
+        writer = access.keeps(request.state.user)  # the suggestions below are for whoever keeps the library; asked once
         if d.get("dprec") == 3 and writer:  # a year suggestion from the library's clues (dateclues.py), editors only
             hit = dateclues.suggestions([photo_id])["items"]
             d["dateSuggestion"] = hit[0] if hit else None

@@ -2,7 +2,6 @@
 server log are the suite's (Settings › Servers), served by iosuite_shared's suite admin panel."""
 import json
 import shutil
-import threading
 
 from fastapi import APIRouter
 from fastapi import HTTPException
@@ -10,7 +9,7 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 from iopix.ai import analysis, clothing, jerseys, jobs_meta, models as dlmodels, rotation, videos
-from iopix import access, config, events, jobs as bgjobs, users
+from iopix import access, config, events, jobs as bgjobs, libraries, users
 from iopix.library import db as libdb
 from iopix.faces import ages, facedetect, facevecs
 from iopix.photos import edits, scanner
@@ -88,13 +87,13 @@ def api_tools(request: Request):
         "writeFiles": edits.writes_files(), "appName": app_name(), "appNameSet": config.live("APP_NAME"),
         "mapProvider": config.live("MAP_PROVIDER", "osm"), "googleMapsKeySet": bool(maps.key()), "googleServerKeySet": maps.server_key_set(), "searchModel": semantic.chosen(),
         "templates": json.loads(config.live("EDIT_TEMPLATES", "[]")), "templateFields": list(edits.TEMPLATE_FIELDS),
-        "recentTags": json.loads(appstate.get_state("recent_tags", "[]")),
+        "recentTags": json.loads(appstate.get_state(libraries.key("recent_tags"), "[]")),
         "scanner": _scanner_state(),
         "notSurfaced": surfaced.rules(),
     }
     if not users.is_admin(request.state.user):
         out.pop("paths", None)
-    if not users.can_write(request.state.user):
+    if not access.keeps(request.state.user):
         out["templates"], out["recentTags"] = [], []
     return out
 
@@ -133,7 +132,7 @@ async def api_tools_run(request: Request):
         if action == "thumbs":
             await run_in_threadpool(start_prewarm)
     elif action == "covers":
-        threading.Thread(target=compute_tag_covers, args=(state.get("source"),), daemon=True).start()
+        libraries.thread(compute_tag_covers, state.get("source"), name="tag-covers").start()
     else:
         raise HTTPException(400, "Unknown action")
     return {"ok": True}

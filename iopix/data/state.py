@@ -10,6 +10,7 @@ import logging
 import threading
 import time
 
+from iopix import libraries
 from iopix.data import appdb
 from iopix.library.db import in_chunks
 
@@ -29,6 +30,7 @@ _unknown_keys = set()  # logged once each
 
 
 def _known(key: str):
+    key = key.split(".")[0]  # recent_tags.7: a person's own library keeps its own (libraries.key)
     if key not in STATE and key not in _unknown_keys:
         _unknown_keys.add(key)
         log.warning("%r is not in state.STATE (add it there with its default)", key)
@@ -70,28 +72,35 @@ def _uid(user=...):
 
 
 def _visible(user=..., alias: str = "") -> tuple:
-    """SQL condition (and its parameters) for the albums this user may see: shared ones, and their own private ones."""
+    """SQL condition (and its parameters) for the albums this user may see in the library the request is for: the
+    shared ones, and their own private ones (an album of a person's own library is always theirs alone)."""
     a, uid = (alias + ".") if alias else "", _uid(user)
+    lib = libraries.current.get()
     if uid is None:
-        return f"{a}shared = 1", []
-    return f"({a}shared = 1 OR {a}owner_id = ?)", [uid]
+        return f"{a}library_id = ? AND {a}shared = 1", [lib]
+    return f"{a}library_id = ? AND ({a}shared = 1 OR {a}owner_id = ?)", [lib, uid]
 
 
 def summary(user=...) -> dict:
     """Favorites, the viewer's albums (with size and cover), people groups and saved searches the user may see, in one call for the UI."""
     vis, vp = _visible(user, "a")
     owner = _favorites_of(user)
+    from iopix.data import index  # lazy: data.index -> data.state would be an import cycle
+    here = index.photo_ids()
     con = connect()
     try:
         return {
-            "favorites": [] if owner is None else [r[0] for r in con.execute("SELECT photo_id FROM pix_favorite_photos WHERE user_id = ? ORDER BY added_at DESC, photo_id", (owner,))],
+            # an account's favourites are one list for the family's library and its own: here, those of the library on screen
+            "favorites": [] if owner is None else [r[0] for r in con.execute("SELECT photo_id FROM pix_favorite_photos WHERE user_id = ? ORDER BY added_at DESC, photo_id", (owner,))
+                                                   if r[0] in here],
             "albums": [dict(r) for r in con.execute(
                 "SELECT a.id, a.name, a.created_at AS created, a.owner_id, a.shared, count(i.photo_id) AS n, "
                 "(SELECT photo_id FROM pix_album_photos WHERE album_id = a.id ORDER BY added_at, photo_id LIMIT 1) AS cover "
                 f"FROM pix_albums a LEFT JOIN pix_album_photos i ON i.album_id = a.id WHERE {vis} "
                 "GROUP BY a.id, a.name, a.created_at, a.owner_id, a.shared ORDER BY a.created_at DESC", vp)],
             # smart albums: a saved filter query string, listed with the albums and evaluated live
-            "searches": [dict(r) for r in con.execute("SELECT id, name, query, created_at AS created FROM pix_saved_searches ORDER BY created_at DESC")],
+            "searches": [dict(r) for r in con.execute("SELECT id, name, query, created_at AS created FROM pix_saved_searches WHERE library_id = ? ORDER BY created_at DESC",
+                                                      (libraries.current.get(),))],
         }
     finally:
         con.close()
@@ -207,15 +216,17 @@ def order_people_groups(ids: list):
 
 def create_album(name: str, owner_id: int = None, shared: bool = True) -> int:
     """A new viewer album; returns its id. owner_id None: nobody's, visible to all; shared False: the owner's alone."""
-    return write(lambda c: c.execute("INSERT INTO pix_albums (name, created_at, owner_id, shared) VALUES (?,?,?,?)",
-                                      (name, int(time.time()), owner_id, 1 if shared else 0)).lastrowid)
+    lib = libraries.current.get()
+    return write(lambda c: c.execute("INSERT INTO pix_albums (name, created_at, owner_id, shared, library_id) VALUES (?,?,?,?,?)",
+                                      (name, int(time.time()), owner_id, 1 if shared else 0, lib)).lastrowid)
 
 
 def album(album_id: int) -> dict:
-    """{id, name, owner_id, shared}, or None; no visibility check (callers decide what the user may do)."""
+    """{id, name, owner_id, shared} of an album of the library the request is for, or None; no visibility check
+    (callers decide what the user may do)."""
     con = connect()
     try:
-        r = con.execute("SELECT id, name, owner_id, shared FROM pix_albums WHERE id = ?", (int(album_id),)).fetchone()
+        r = con.execute("SELECT id, name, owner_id, shared FROM pix_albums WHERE id = ? AND library_id = ?", (int(album_id), libraries.current.get())).fetchone()
         return {"id": r[0], "name": r[1], "owner_id": r[2], "shared": bool(r[3])} if r else None
     finally:
         con.close()
@@ -242,14 +253,15 @@ def delete_album(album_id: int):
 
 def create_search(name: str, query: str) -> int:
     """Save a filter query string under a name; returns its id."""
-    return write(lambda c: c.execute("INSERT INTO pix_saved_searches (name, query, created_at) VALUES (?,?,?)", (name, query, int(time.time()))).lastrowid)
+    lib = libraries.current.get()
+    return write(lambda c: c.execute("INSERT INTO pix_saved_searches (name, query, created_at, library_id) VALUES (?,?,?,?)", (name, query, int(time.time()), lib)).lastrowid)
 
 
 def search_query(search_id: int) -> str | None:
     """A smart album's filter query string, or None when there is no such smart album."""
     con = connect()
     try:
-        r = con.execute("SELECT query FROM pix_saved_searches WHERE id = ?", (search_id,)).fetchone()
+        r = con.execute("SELECT query FROM pix_saved_searches WHERE id = ? AND library_id = ?", (search_id, libraries.current.get())).fetchone()
     finally:
         con.close()
     return r[0] if r else None
@@ -257,12 +269,14 @@ def search_query(search_id: int) -> str | None:
 
 def rename_search(search_id: int, name: str):
     """Set a saved search's name."""
-    write(lambda c: c.execute("UPDATE pix_saved_searches SET name = ? WHERE id = ?", (name, search_id)))
+    lib = libraries.current.get()
+    write(lambda c: c.execute("UPDATE pix_saved_searches SET name = ? WHERE id = ? AND library_id = ?", (name, search_id, lib)))
 
 
 def delete_search(search_id: int):
     """Remove a saved search."""
-    write(lambda c: c.execute("DELETE FROM pix_saved_searches WHERE id = ?", (search_id,)))
+    lib = libraries.current.get()
+    write(lambda c: c.execute("DELETE FROM pix_saved_searches WHERE id = ? AND library_id = ?", (search_id, lib)))
 
 
 def set_album_items(album_id: int, items: list, on: bool):

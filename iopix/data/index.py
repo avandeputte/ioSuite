@@ -624,6 +624,27 @@ def _build(dst_path: Path, source: tuple) -> dict:
     return stats
 
 
+_ids = libraries.Own(lambda: {"kept": (None, frozenset())})
+
+
+def photo_ids() -> frozenset:
+    """The numbers of the photos of the current library, as its index has them. What ioPix keeps about photos in
+    tables of its own (checks, suggestions, favourites) is one series for every library, so a list made from those
+    tables keeps only these. Read once per version of the index."""
+    version = current_version()
+    if version is None:
+        return frozenset()
+    kept_at, ids = _ids["kept"]
+    if kept_at != version:
+        con = open_index()
+        try:
+            ids = frozenset(r[0] for r in con.execute("SELECT id FROM photos"))
+        finally:
+            con.close()
+        _ids["kept"] = (version, ids)
+    return ids
+
+
 def current_version(path: Path = None):
     path = Path(path or libraries.index_path())
     if not path.exists():

@@ -52,12 +52,13 @@ TABLES = {
                   "CREATE TABLE IF NOT EXISTS pix_favorite_photos (user_id BIGINT NOT NULL DEFAULT 0, photo_id BIGINT NOT NULL, hash VARCHAR(64), added_at BIGINT, "
                   "PRIMARY KEY (user_id, photo_id), INDEX idx_pix_favorite_photos_photo (photo_id))"),
     # shared 1: everyone sees it, editors and admins change it; 0: only owner_id (an account id in the Shared ioSuite database) sees and changes it
-    "pix_albums": (["id", "name", "created_at", "owner_id", "shared"],
-                "CREATE TABLE IF NOT EXISTS pix_albums (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, created_at BIGINT, owner_id BIGINT NULL, shared INT NOT NULL DEFAULT 1)"),
+    # library_id: whose library the album's (the smart album's, the change's) photos are in: 0 the family's, an account's id their own (iopix/libraries.py)
+    "pix_albums": (["id", "name", "created_at", "owner_id", "shared", "library_id"],
+                "CREATE TABLE IF NOT EXISTS pix_albums (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, created_at BIGINT, owner_id BIGINT NULL, shared INT NOT NULL DEFAULT 1, library_id BIGINT NOT NULL DEFAULT 0)"),
     "pix_album_photos": (["album_id", "photo_id", "hash", "added_at"],
                      "CREATE TABLE IF NOT EXISTS pix_album_photos (album_id INT, photo_id BIGINT, hash VARCHAR(64), added_at BIGINT, PRIMARY KEY (album_id, photo_id))"),
-    "pix_saved_searches": (["id", "name", "query", "created_at"],
-                 "CREATE TABLE IF NOT EXISTS pix_saved_searches (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, query TEXT NOT NULL, created_at BIGINT)"),
+    "pix_saved_searches": (["id", "name", "query", "created_at", "library_id"],
+                 "CREATE TABLE IF NOT EXISTS pix_saved_searches (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, query TEXT NOT NULL, created_at BIGINT, library_id BIGINT NOT NULL DEFAULT 0)"),
     "pix_tag_rewrite_queue": (["id", "op", "path", "photo_id"],
                 "CREATE TABLE IF NOT EXISTS pix_tag_rewrite_queue (id INT AUTO_INCREMENT PRIMARY KEY, op VARCHAR(64), path TEXT, photo_id BIGINT)"),
     # ---- AI results: one row per photo and job in pix_ai_scans says which version of the file (stamp) each job
@@ -86,8 +87,8 @@ TABLES = {
                     "CREATE TABLE IF NOT EXISTS pix_ai_person_references (tag_id BIGINT, photo_id BIGINT, x INT, y INT, w INT, h INT, vec BLOB, PRIMARY KEY (photo_id, x, y, w, h))"),
     # undo_values, not "undo": UNDO is a reserved word on MariaDB and MySQL
     # file_copy: the backed-up image file (data/file-backups, the original from before the viewer first wrote into it)
-    "pix_photo_history": (["id", "photo_id", "created_at", "user_name", "action", "summary", "details", "undo_values", "sidecar_copy", "path", "file_copy"],
-                      "CREATE TABLE IF NOT EXISTS pix_photo_history (id BIGINT AUTO_INCREMENT PRIMARY KEY, photo_id BIGINT, created_at BIGINT, user_name VARCHAR(191), action VARCHAR(32), summary TEXT, details MEDIUMTEXT, undo_values MEDIUMTEXT, sidecar_copy TEXT, path TEXT, file_copy TEXT, INDEX idx_pix_photo_history_photo (photo_id))"),
+    "pix_photo_history": (["id", "photo_id", "created_at", "user_name", "action", "summary", "details", "undo_values", "sidecar_copy", "path", "file_copy", "library_id"],
+                      "CREATE TABLE IF NOT EXISTS pix_photo_history (id BIGINT AUTO_INCREMENT PRIMARY KEY, photo_id BIGINT, created_at BIGINT, user_name VARCHAR(191), action VARCHAR(32), summary TEXT, details MEDIUMTEXT, undo_values MEDIUMTEXT, sidecar_copy TEXT, path TEXT, file_copy TEXT, library_id BIGINT NOT NULL DEFAULT 0, INDEX idx_pix_photo_history_photo (photo_id))"),
     "pix_image_data_checksums": (["photo_id", "hash", "algorithm", "verified_at"],
                              "CREATE TABLE IF NOT EXISTS pix_image_data_checksums (photo_id BIGINT PRIMARY KEY, hash VARCHAR(128), algorithm VARCHAR(16), verified_at BIGINT)"),
     "pix_ai_jerseys": (["photo_id", "px", "py", "pw", "ph", "number", "score", "hue", "sat", "val"],

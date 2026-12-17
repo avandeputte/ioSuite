@@ -272,10 +272,17 @@ def look() -> None:
                 logging.getLogger("iopix.data.index").warning("index refresh failed: %s", e)
 
 
+_opening = threading.Lock()
+
+
 def open_library() -> None:
-    """Before a request is answered from a person's own library: its index is there (built now, the first time)."""
-    if not libraries.index_path().exists():
-        refresh(initial=True)
+    """Before a request is answered from a person's own library: its index is there and has been looked at since the
+    start (built now, the first time; from then on the "index" job keeps it up to date like the family's)."""
+    if state["version"] is not None:
+        return
+    with _opening:
+        if state["version"] is None:
+            refresh(initial=True)
 
 
 def models_arrived(keys: list):

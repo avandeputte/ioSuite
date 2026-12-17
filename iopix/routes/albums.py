@@ -7,7 +7,7 @@ from starlette.concurrency import run_in_threadpool
 
 from iopix.data import state as appstate
 from iopix.library.db import in_chunks
-from iopix import access, users
+from iopix import access, libraries, users
 from iosuite_shared.http import jresp, json_body
 from iopix.runtime import db
 
@@ -31,14 +31,18 @@ def _with_hashes(ids) -> list:
 
 def _album_rights(user) -> dict:
     """What this user may do with albums: shared ones are created and changed by editors and admins; private
-    ones by their owner, a member or more (a viewer only looks; with no accounts yet, every album is shared)."""
+    ones by their owner, a member or more (a viewer only looks; with no accounts yet, every album is shared). In a
+    library of one's own every album is one's own: private, and its owner's to change whatever their role."""
+    if libraries.current.get() != libraries.FAMILY:
+        return {"canShareAlbums": False, "canPrivateAlbums": True}
     return {"canShareAlbums": bool(users.can_write(user)), "canPrivateAlbums": bool(user and user.get("id") is not None and users.is_member(user))}
 
 
 def _can_change_album(a: dict, user) -> bool:
     if a["shared"]:
         return bool(users.can_write(user))
-    return bool(user) and a["owner_id"] == user.get("id") and bool(users.is_member(user))
+    own = bool(user) and a["owner_id"] == user.get("id")
+    return own and (libraries.current.get() != libraries.FAMILY or bool(users.is_member(user)))
 
 
 @router.get("/api/state", dependencies=[access.public])
@@ -52,7 +56,7 @@ def api_state(request: Request):
     return jresp(request, {"rev": appstate.rev, **s, **_album_rights(user)})
 
 
-@router.post("/api/favorites", dependencies=[access.member])
+@router.post("/api/favorites", dependencies=[access.member_or_owner])
 async def api_favorites(request: Request):
     """Body: {ids, on}: add to or take from the favorites of the account asking (with no accounts, the one list everyone shares)."""
     body = await json_body(request)
@@ -61,7 +65,7 @@ async def api_favorites(request: Request):
     return {"ok": True}
 
 
-@router.post("/api/ualbums", dependencies=[access.member])
+@router.post("/api/ualbums", dependencies=[access.member_or_owner])
 async def api_ualbum_create(request: Request):
     """Body: {name, shared: bool (default: shared when allowed), ids?}. Shared albums: editors and admins;
     private albums: a member or more, seen only by them."""
@@ -85,7 +89,7 @@ async def api_ualbum_create(request: Request):
     return await run_in_threadpool(work)
 
 
-@router.post("/api/ualbums/{album_id}", dependencies=[access.member])
+@router.post("/api/ualbums/{album_id}", dependencies=[access.member_or_owner])
 async def api_ualbum_update(album_id: int, request: Request):
     """Body: {name} to rename, {ids, on} to add or remove photos, {shared: bool} to share it or make it
     private, {delete: true} to remove the album. A shared album is changed by editors and admins, a private
@@ -100,8 +104,8 @@ async def api_ualbum_update(album_id: int, request: Request):
         if not _can_change_album(a, user):
             raise HTTPException(403, "Only editors and admins can change a shared album")
         if "shared" in body and bool(body["shared"]) != a["shared"]:
-            if bool(body["shared"]) and not users.can_write(user):
-                raise HTTPException(403, "Only editors and admins can share an album")
+            if bool(body["shared"]) and not _album_rights(user)["canShareAlbums"]:
+                raise HTTPException(403, "Only editors and admins can share an album, and only one of the family's library")
             if not bool(body["shared"]) and not (user and user.get("id") is not None):
                 raise HTTPException(403, "Sign in to keep private albums")
             appstate.set_album_sharing(album_id, bool(body["shared"]), None if body["shared"] else user["id"])
@@ -119,7 +123,7 @@ async def api_ualbum_update(album_id: int, request: Request):
 @router.post("/api/searches", dependencies=[access.signed_in])
 async def api_search_create(request: Request):
     """A smart album: {name, query} where query is the photo filter query string (as in #/photos?...)."""
-    if not users.can_write(request.state.user):  # smart albums are shared by everyone: editors and admins keep them, as with shared albums
+    if not access.keeps(request.state.user):  # the family's smart albums are shared by everyone: editors and admins keep them, as with shared albums
         raise HTTPException(403, "Only editors and admins can create smart albums")
     body = await json_body(request)
 
@@ -135,7 +139,7 @@ async def api_search_create(request: Request):
 @router.post("/api/searches/{search_id}", dependencies=[access.signed_in])
 async def api_search_update(search_id: int, request: Request):
     """Body: {name} to rename, {delete: true} to remove."""
-    if not users.can_write(request.state.user):
+    if not access.keeps(request.state.user):
         raise HTTPException(403, "Only editors and admins can change smart albums")
     body = await json_body(request)
 
