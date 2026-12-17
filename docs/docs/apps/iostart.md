@@ -70,7 +70,16 @@ messages there, marked read.
   confirmation number in the notes. When the ticket names someone of the family, the events are tagged with them. A
   hotel's check-in and check-out days become one event, and a message with a single day and time (an appointment, a
   table) an event then. Flights are found by themselves; for the others, send to `+calendar` or tap **Add to
-  ioCalendar**. A message with several days and times that are not flights is left for you.
+  ioCalendar**.
+- **Add to ioCalendar** asks which calendar: yours or one you share, such as the Family calendar. The one your mail
+  goes to by itself is chosen already (you pick it under Your addresses). On a shared calendar, a flight is tagged
+  with the family member who travels.
+- A message these rules cannot make out (a school letter with three dates, a booking in an unusual layout) is read
+  by the suite's **AI model, on your own server**, when it has one: the same small model ioRecipe reads web pages
+  with (installed with `iosuite install --extras local-ai`). Nothing is sent to an AI service. It reads mail sent to `+calendar`, or
+  a message you tap **Add to ioCalendar** on, which takes a minute or so and shows what it found before you add it.
+  Of the model's answer, only events on a day and at a time that the message itself spells out are kept, so it
+  cannot make up when something is. Without the model, such a message is left for you.
 - Anything else waits on the Inbox page, with the reason it waits, to be filed with a tap or let go.
 
 Mail is yours when it comes from your account's address or from another address you add under **Your addresses**.

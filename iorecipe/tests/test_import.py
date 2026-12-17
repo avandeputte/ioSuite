@@ -174,13 +174,13 @@ def test_ai_reads_what_the_page_does_not_lay_out(monkeypatch):
         scrape.parse(PROSE, "https://example.com/goulash")
     asked = []
 
-    def answer(text, url):
+    def answer(system, head, text, schema, anchor=""):
         asked.append(text)
         return {"found": True, "title": "My  goulash", "servings": "", "prepMinutes": 0, "cookMinutes": 0, "totalMinutes": 0,
                 "ingredients": ["two pounds of beef", "a diced onion", " ", "3 tablespoons smoked paprika"],  # the last is not on the page
                 "steps": ["Brown two pounds of beef in a little oil with a diced onion", "simmer until the pasta is tender", "Serve with sour cream."]}
     monkeypatch.setattr(ai, "state", lambda: "ready")
-    monkeypatch.setattr(ai, "_ask", answer)
+    monkeypatch.setattr(ai.MODEL, "ask", answer)
     r = scrape.parse(PROSE, "https://example.com/goulash")
     assert r["readBy"] == "ai" and r["title"] == "My goulash" and r["ingredients"] == ["two pounds of beef", "a diced onion"]
     assert r["steps"] == ["Brown two pounds of beef in a little oil with a diced onion", "simmer until the pasta is tender"] and r["prepMinutes"] is None
@@ -188,13 +188,13 @@ def test_ai_reads_what_the_page_does_not_lay_out(monkeypatch):
     # the ingredients alone were made out: the AI is asked for the steps too, and what the page gave stands when it finds nothing
     r = scrape.parse(BLOG, "https://blog.example.com/g")
     assert r["readBy"] == "page" and len(r["ingredients"]) == 10 and len(asked) == 2 and "52 comments" in asked[1]
-    monkeypatch.setattr(ai, "_ask", lambda text, url: {"found": False})
+    monkeypatch.setattr(ai.MODEL, "ask", lambda *a, **kw: {"found": False})
     r = scrape.parse(BLOG, "https://blog.example.com/g")
     assert r["readBy"] == "page" and len(r["ingredients"]) == 10
     with pytest.raises(Invalid):
         scrape.parse(PROSE, "https://example.com/goulash")
     # a page that says what its recipe is, or lays it out, is never sent anywhere
-    monkeypatch.setattr(ai, "_ask", lambda text, url: pytest.fail("asked"))
+    monkeypatch.setattr(ai.MODEL, "ask", lambda *a, **kw: pytest.fail("asked"))
     assert scrape.parse(page(LD), "https://example.com/cookies")["readBy"] == "data"
     assert scrape.parse(PLUGIN, "https://example.com/lemon-bars")["readBy"] == "page"
     assert scrape.parse(HEADED, "https://example.nl/erwtensoep")["readBy"] == "page"
@@ -232,12 +232,13 @@ def test_a_page_is_asked_for_as_a_browser_does(monkeypatch):
 
 
 def test_the_ai_model_and_where_it_is_kept(monkeypatch, tmp_path):
+    from iosuite_shared import config as machine, localmodel
     from iorecipe import ai, config
-    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(ai, "runtime", lambda: True)
+    monkeypatch.setattr(machine, "DATA_DIR", tmp_path)   # the suite's one model: in the machine's data folder, for every app
+    monkeypatch.setattr(localmodel, "runtime", lambda: True)
     monkeypatch.setattr(config, "AI", True)
     monkeypatch.setattr(config, "AI_MODEL", "")
-    assert ai.model_file() == tmp_path / "models" / "qwen2.5-1.5b-instruct-q4_k_m.gguf" and ai.state() == "missing" and not ai.available()
+    assert ai.MODEL.file() == tmp_path / "models" / "qwen2.5-1.5b-instruct-q4_k_m.gguf" and ai.state() == "missing" and not ai.available()
     assert "could not be fetched" in ai.why_not()
     monkeypatch.setattr(config, "AI", False)
     assert ai.state() == "off" and ai.why_not() == ""
@@ -245,12 +246,14 @@ def test_the_ai_model_and_where_it_is_kept(monkeypatch, tmp_path):
     mine = tmp_path / "mine.gguf"
     mine.write_bytes(b"GGUF")
     monkeypatch.setattr(config, "AI_MODEL", str(mine))
-    assert ai.model_file() == mine and ai.state() == "ready"
+    assert ai.MODEL.file() == mine and ai.state() == "ready"
     # a page longer than the model takes in: from a little before its ingredients
     lines = [f"story {i}" for i in range(400)] + ["# Ingredients", "2 eggs", "1 cup flour"] + [f"comment {i}" for i in range(400)]
-    part = ai._window(lines, lambda s: len(s.split()), 200).split("\n")
+    from iorecipe import textimport
+    anchor = rf"^(?:{textimport.HEADS['ingredients']})\b"
+    part = localmodel.window(lines, lambda s: len(s.split()), 200, anchor).split("\n")
     assert "# Ingredients" in part and "2 eggs" in part and part[0] == "story 375" and len(part) < 100
-    assert ai._window(lines[:20], lambda s: len(s.split()), 200) == "\n".join(lines[:20])
+    assert localmodel.window(lines[:20], lambda s: len(s.split()), 200, anchor) == "\n".join(lines[:20])
 
 
 def test_a_page_of_opening_brackets_is_read_in_no_time():

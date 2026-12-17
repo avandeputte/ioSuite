@@ -12,7 +12,11 @@ Read by rule, on this server, in this order; the first that finds something is t
     one time  a message that names a single day with a time (or two times that day): one event then, an hour long
               unless the second time says when it ends.
 
-A message with several days and times that are no flights is not guessed at: nothing is read, and it waits.
+A message with several days and times that are no flights is not guessed at by rule. Where the server has the
+suite's AI model (iosuite_shared.localmodel: a small model on this server, nothing leaves it), the Inbox asks it
+instead (SYSTEM, SCHEMA) and from_model() keeps of its answer only what the message itself says: a day and a time
+count only when the rules find that very day and time written in the text, so the model chooses and names the events,
+and cannot make up when they are.
 
 The same flight read again (the message forwarded twice, a changed booking) has the same UID, so ioCalendar changes the
 event it has and adds no second one.
@@ -268,6 +272,96 @@ def read(text: str, subject: str = "", sent: float | None = None) -> list:
     ref = dt.datetime.fromtimestamp(sent).date() if sent else dt.date.today()
     title = re.sub(r"\s+", " ", subject or "").strip()[:200]
     return flights(text, ref) or stay(text, title, ref) or one_time(text, title, ref)
+
+
+# ------------------------------------------------------------------ read by the suite's AI model
+
+SYSTEM = """You find the events in an email so they can be put in a calendar. Answer with JSON only.
+
+An event is something the reader will attend or must be on time for: an appointment, a reservation, a booking, a trip, \
+a show, a class, a meeting, a delivery slot, a deadline. List each one once, in the order of their dates.
+
+Copy dates and times exactly from the email; never guess one that is not written there. Leave out the date the email \
+was sent, purchase dates, and dates in headers of forwarded messages, terms and footers.
+
+- title: a short name for the event, in the email's own words ("Dentist: Dr. Lee", "Dinner at Chez Example").
+- date: the day it starts, as YYYY-MM-DD.
+- time: when it starts, 24-hour HH:MM, or "" when the email gives a day only.
+- endDate: the day it ends as YYYY-MM-DD, or "" when it ends the day it starts.
+- endTime: when it ends, 24-hour HH:MM, or "" when the email does not say.
+- place: where it is, as the email writes it, or "".
+
+events is empty when the email holds no event."""
+
+SCHEMA = {
+    "type": "object",
+    "properties": {"events": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"title": {"type": "string"}, "date": {"type": "string"}, "time": {"type": "string"},
+                       "endDate": {"type": "string"}, "endTime": {"type": "string"}, "place": {"type": "string"}},
+        "required": ["title", "date", "time", "endDate", "endTime", "place"]}}},
+    "required": ["events"],
+}
+
+
+def for_model(text: str, subject: str, sent: float | None) -> tuple[str, str]:
+    """(the line said before the text, the text) as the model is given a message."""
+    day = dt.datetime.fromtimestamp(sent) if sent else dt.datetime.now()
+    return f'An email with the subject "{subject}", sent on {day:%A, %B %-d, %Y}:', unquoted(text)[:60_000]
+
+
+def from_model(answer: dict | None, text: str, subject: str = "", sent: float | None = None) -> list:
+    """The events of the model's answer that the message bears out, the earliest first: each on a day, and at a time,
+    that the rules find written in the text (a day or time they do not find drops the event, or its end; so does the
+    day the message was sent, given with no time); a title or
+    a place that is not the message's words gives way to the subject, or to none."""
+    from iosuite_shared import localmodel
+    text = unquoted(text)[:200_000]
+    ref = dt.datetime.fromtimestamp(sent).date() if sent else dt.date.today()
+    title = re.sub(r"\s+", " ", subject or "").strip()[:200]
+    days, times = {d for _, _, d in _dates(text, ref)}, {t for _, _, t in _times(text)}
+    said = set(localmodel.words(f"{title}\n{text}"))
+
+    def day(v):
+        try:
+            d = dt.date.fromisoformat(str(v or "").strip()[:10])
+        except ValueError:
+            return None
+        return d if d in days else None
+
+    def time(v):
+        m = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", str(v or "").strip())
+        t = dt.time(int(m.group(1)), int(m.group(2))) if m and int(m.group(1)) < 24 and int(m.group(2)) < 60 else None
+        return t if t in times else None
+
+    out = []
+    for e in (answer or {}).get("events") or []:
+        if not isinstance(e, dict):
+            continue
+        d, t = day(e.get("date")), time(e.get("time"))
+        if d is None or d < ref - dt.timedelta(days=1) or (str(e.get("time") or "").strip() and t is None):
+            continue
+        if t is None and d == ref:  # a day with no time that is the day the message was sent: its date, not an event
+            continue
+        d2, t2 = day(e.get("endDate")), time(e.get("endTime"))
+        if d2 is None or not d <= d2 <= d + dt.timedelta(days=60):
+            d2 = d
+        name = " ".join(str(e.get("title") or "").split())[:200]
+        place = " ".join(str(e.get("place") or "").split())[:200]
+        if t is None:
+            start, end = d, d2 + dt.timedelta(days=1)
+        else:
+            start = dt.datetime.combine(d, t)
+            end = dt.datetime.combine(d2, t2) if t2 is not None else None
+            if end is None or not start < end:
+                end = start + dt.timedelta(hours=1)
+        ev = {"kind": "event", "title": name if name and localmodel.grounded(name, said) else title or "From the inbox",
+              "start": start, "end": end, "allDay": t is None, "location": place if place and localmodel.grounded(place, said) else None,
+              "notes": None, "travellers": []}
+        ev["uid"] = _uid("read", ev["title"], start.isoformat())
+        if not any(x["uid"] == ev["uid"] or (x["start"], x["end"]) == (start, end) for x in out):
+            out.append(ev)
+    return sorted(out, key=lambda e: (e["start"].isoformat()[:10], e["start"].isoformat()))[:MAX_EVENTS]
 
 
 def summary(found: list) -> list:

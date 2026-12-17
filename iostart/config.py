@@ -18,4 +18,10 @@ SITE_ICONS = env_flag("SITE_ICONS", True)   # SITE_ICONS=0: the server does not 
 TIMERS_LOOP = env_flag("TIMERS_LOOP", True)   # TIMERS_LOOP=0: no job that sends "timer done" notifications (timers.py; the tests call tick())
 NEWS_LOOP = env_flag("NEWS_LOOP", True)   # NEWS_LOOP=0: the server does not fetch the feeds people follow by itself (news.py; the tests call tick())
 INBOX_LOOP = env_flag("INBOX_LOOP", True)   # INBOX_LOOP=0: the suite's mailbox is not read by itself (inbox/__init__.py; the tests call tick())
+# reading mail that carries no invitation and that the rules cannot make out with AI (inbox/events.py): the suite's small
+# model, on this server (iosuite_shared.localmodel). AI=0 turns it off; AI_MODEL is another model than the suite's own
+# (a GGUF file here, or the address of one); AI_TIMEOUT is how many seconds one message may take
+AI = env_flag("AI", True)
+AI_MODEL = _own["env"]("AI_MODEL")
+AI_TIMEOUT = _own["env_int"]("AI_TIMEOUT", 300)
 TRMNL_PUSH = env_flag("TRMNL_PUSH", True)   # TRMNL_PUSH=0: the start page does not push anyone's TRMNL screens (trmnl/push.py)

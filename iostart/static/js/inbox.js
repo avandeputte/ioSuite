@@ -93,11 +93,28 @@ export async function showInbox(page, r) {
           : [h('p', { class: 'muted small' }, 'No transaction of this amount around then. It may not have come from the bank yet: it is tried again every hour for ten days.')]));
     }
     async function pickCalendar() {
-      out.replaceChildren(h('span', { class: 'muted small' }, 'Looking in ioCalendar…'));
+      let read = it.events;
+      if (!read.length && it.ai) {  // nothing the rules could read: the server's own AI model reads the message
+        out.replaceChildren(h('span', { class: 'muted small' }, 'Reading the message with the AI model on your server. This can take a minute…'));
+        try { read = (await api(`api/inbox/${id}/events`)).items; } catch (e) { out.replaceChildren(h('span', { class: 'err' }, e.message)); return; }
+        if (!read.length) { out.replaceChildren(h('p', { class: 'muted small' }, 'No event with a day the message itself names was found in it.')); return; }
+      } else out.replaceChildren(h('span', { class: 'muted small' }, 'Looking in ioCalendar…'));
       let got;
       try { got = await api('api/inbox/calendars'); } catch (e) { out.replaceChildren(h('span', { class: 'err' }, e.message)); return; }
-      const sel = h('select', { class: 't' }, got.items.map((c) => h('option', { value: c.id, selected: c.mine ? true : null }, c.name)));
-      out.replaceChildren(h('div', { class: 'multi' }, fld('Calendar', sel), h('button', { class: 'pillbtn primary noic', onclick: () => fileTo({ to: 'calendar', calendar: +sel.value }, 'the event') }, 'Add')));
+      // every calendar you may add to, yours and the family's: the one your mail goes to by itself is chosen
+      const pick = (c) => h('label', { class: 'ibcal' }, h('input', { type: 'radio', name: 'ibcal', value: c.id, checked: c.chosen ? true : null }),
+        c.color ? h('span', { class: 'ibdot', style: { background: c.color } }) : null, c.name, c.mine ? h('span', { class: 'muted small' }, 'yours') : null);
+      const cals = h('div', { class: 'ibcals' }, got.items.map(pick));
+      const shared = got.items.some((c) => !c.mine);
+      const add = h('button', { class: 'pillbtn primary noic', onclick: () => {
+        const on = cals.querySelector('input:checked');
+        if (on) fileTo({ to: 'calendar', calendar: +on.value }, read.length > 1 ? 'the events' : 'the event');
+      } }, read.length > 1 ? `Add ${read.length} events` : 'Add');
+      out.replaceChildren(...[h('h3', null, 'Which calendar'),
+        read !== it.events ? h('div', { class: 'ibevents small' }, h('b', null, read.length > 1 ? `${read.length} events read by the AI model` : 'Read by the AI model'), read.map(eventLine)) : null,
+        cals,
+        shared && it.events.length ? h('p', { class: 'muted small' }, 'On a shared calendar, a flight is tagged with the family member who travels.') : null,
+        add].filter(Boolean));
     }
 
     // an event read off the text: its day and hours as the place's own clock shows them (a flight: each airport's)
@@ -107,13 +124,14 @@ export async function showInbox(page, r) {
       if (e.allDay) return e.start === e.end ? day(e.start) : `${day(e.start)} to ${day(e.end)}`;
       return `${day(e.start)}, ${hour(e.start)} to ${e.end.slice(0, 10) === e.start.slice(0, 10) ? '' : `${day(e.end)}, `}${hour(e.end)}`;
     };
+    const eventLine = (e) => h('div', null, `${e.title} · ${whenOf(e)}`);
     const mine = it.person != null && it.person === S.user.id;
     const papers = it.files.filter((f) => f.mime !== 'text/calendar');
     const acts = [];
     if (it.status === 'waiting' && mine) {
       acts.push(h('button', { class: 'pillbtn', onclick: pickTransaction }, icon('receipt', 's'), 'On a transaction'));
       if (papers.length) acts.push(h('button', { class: 'pillbtn', onclick: () => fileTo({ to: 'docs' }, 'in ioDocs') }, icon('doc', 's'), 'Keep in ioDocs'));
-      if (it.invite || it.events.length || it.files.some((f) => f.mime === 'text/calendar')) acts.push(h('button', { class: 'pillbtn', onclick: pickCalendar }, icon('event', 's'), 'Add to ioCalendar'));
+      if (it.invite || it.events.length || it.ai || it.files.some((f) => f.mime === 'text/calendar')) acts.push(h('button', { class: 'pillbtn', onclick: pickCalendar }, icon('event', 's'), 'Add to ioCalendar'));
       acts.push(h('button', { class: 'pillbtn', onclick: async () => { if (await call('let-go')) done('Let go'); } }, icon('check', 's'), 'Nothing to file'));
     }
     if (it.status === 'waiting' && it.person == null && d.suiteAdmin) {
@@ -134,7 +152,7 @@ export async function showInbox(page, r) {
       !it.trusted && it.person != null ? h('p', { class: 'muted small' }, 'The mail server could not vouch for the sender, so nothing was filed by itself.') : null,
       it.status === 'filed' ? h('p', { class: 'small' }, filedLine(it.filed)) : it.note && it.person != null ? h('p', { class: 'small ibwarn' }, it.note) : null,
       it.events.length ? h('div', { class: 'ibevents small' }, h('b', null, it.events.length > 1 ? `${it.events.length} events read from this message` : 'Read from this message'),
-        it.events.map((e) => h('div', null, `${e.title} · ${whenOf(e)}`))) : null,
+        it.events.map(eventLine)) : null,
       papers.length || it.files.length ? h('div', { class: 'ibfiles' }, it.files.map((f) => h('a', { class: 'pillbtn noic', href: f.url, target: '_blank', rel: 'noopener' }, icon('attach', 's'), f.name))) : null,
       h('pre', { class: 'ibtext' }, it.text || '(no text)'),
       h('div', { class: 'ibacts' }, acts), out), [{ label: 'Close', value: null }], 'wide ibdialog');

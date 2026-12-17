@@ -61,7 +61,8 @@ this day, last night's sleep…).
   of its amount, a few days around the mail; one that has not come from the bank yet is tried again every hour for
   ten days), a PDF or a scan into ioDocs as a private document, an invitation into ioCalendar; a booking with no
   invitation is read from its text (one event per flight, each time in its airport's time zone; a stay's days; a
-  single day and time). That happens by itself
+  single day and time; what these rules cannot make out is read by the suite's AI model on this server, where it is
+  installed: `--extras local-ai`, switch `AI`). That happens by itself
   only when the mail server vouched for the sender (DMARC or DKIM passed in its Authentication-Results line), since
   anyone can write any From line; everything else waits on the page, with why, to be filed with a tap or let go.
   Filing is done as the person, so each app's own rules hold (private ioMoney accounts, the calendars they may

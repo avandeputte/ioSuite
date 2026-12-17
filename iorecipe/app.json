@@ -30,7 +30,7 @@
     "tesseract-ocr"
   ],
   "extras": [
-    "iorecipe-ai"
+    "local-ai"
   ],
   "compose": {
     "name": "recipes",
@@ -63,7 +63,7 @@
       "name": "AI_MODEL",
       "label": "AI model",
       "type": "text",
-      "hint": "Another model than the one the app fetches: a GGUF file on the server, or the address of one."
+      "hint": "Another model than the suite's own: a GGUF file on the server, or the address of one."
     },
     {
       "name": "AI_TIMEOUT",
