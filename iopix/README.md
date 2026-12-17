@@ -102,6 +102,7 @@ iosuite set iopix PUBLIC_URL https://photos.example.com    # no value: back to t
 | `DATA_DIR` | where the app writes on its own (`iopix/` in the machine's `DATA_DIR`) |
 | `DB_NAME` | the name of its database (`iopix`) |
 | `PHOTOS_ROOT` | photos folder of a new library. Where the library starts, at the first start only; afterwards its folders are listed under Settings › Library › Library folders. Empty: a folder named photos in the data folder |
+| `PERSONAL_ROOT` | folder for people's own libraries: each gets a folder in here, named after the account, the first time its owner opens it. Empty: a folder named personal in the data folder |
 | `APP_NAME` | what it calls itself on its pages. Empty: ioPix |
 | `WRITE_FILES` | write metadata into the picture files as well, not only into the sidecars (`1` or `0`; off by default) |
 | `SCAN_INTERVAL` | minutes between folder passes (`15`) |
@@ -170,13 +171,13 @@ Out of the box the viewer is open to anyone who can reach it. The installer asks
 | Who | Can |
 | --- | --- |
 | Not signed in | browse and search everything, read-only; display settings stay in the browser |
-| **viewer** | the same, plus their display settings kept on the server; only looks |
+| **viewer** | the same, plus their display settings kept on the server; only looks at the family's library, and has a library of their own (below) |
 | **member** (the default) | plus their own favorites and private albums kept on the server (they follow the user to another device) |
 | **without a password** | signs in with one click from the account picker (like a media-server profile). An account with no password can never be more than a member |
-| **editor** | plus every library write: edits, tags, faces, folders, uploads, GPS tracks, metadata sync |
+| **editor** | plus every write to the family's library: edits, tags, faces, folders, uploads, GPS tracks, metadata sync |
 | **admin** | plus settings, maintenance, models and backups (people, roles and updates are the suite admins', under Settings › People and Servers) |
 
-**Albums are shared or private.** A shared album is seen by everyone who can browse, and only editors and admins create, rename, fill, share or delete it. A private album is seen and changed only by the account that made it, (admins do not see other people's private albums); any member, editor or admin can make one. An editor or admin can share their private album, or make a shared album private, which makes it theirs. With no accounts yet, every album is shared.
+**Albums are shared or private.** A shared album is seen by everyone who can browse, and only editors and admins create, rename, fill, share or delete it. A private album is seen and changed only by the account that made it, (admins do not see other people's private albums); any member, editor or admin can make one. An editor or admin can share their private album, or make a shared album private, which makes it theirs. With no accounts yet, every album is shared. An album belongs to the library it was made in: albums made in Mine hold that library's photos and are always their owner's.
 
 **Settings › People, Apps, Servers and Keys** (suite admins) are the suite's admin panel, the same as on the start page and in every io app (iosuite_shared's `/api/suite-admin/ui.js`): people and their role in every app, app passwords and sign-in at the proxy; the apps (default role, sign-in required) and all their settings; updates, the certificate, the jobs and the log; the keys and tokens.
 
@@ -187,6 +188,44 @@ Out of the box the viewer is open to anyone who can reach it. The installer asks
 Each account can be linked to a person from People by a suite admin (Settings › People › People › Person in photos, in any io app: the panel reads ioPix's People through the suite's app link; an admin can also link their own account from the account dialog; the link is kept in the Shared ioSuite database). Only admins link accounts, because a linked person's face is shown on the sign-in screen. That person's face badge becomes the account's avatar in the account picker and the menu. Each account can also carry an optional email address (Settings › People › People). A reverse proxy that authenticates users (Authelia, Authentik, Cloudflare Access…) is mapped onto these accounts by the email it passes (see Sign-in at the proxy).
 
 Sign in from the person icon at the top right: the dialog shows a tile per account; a passwordless account signs in with one click, the others ask for their password. A suite admin can take an account off that list (Settings › People › People › On the sign-in list, for instance the admin account itself): it then signs in through the “Other” tile, by name and password. Sessions are random tokens in an HttpOnly cookie (`iothing_session`, shared by the apps on the domain) valid for 30 days and renewed in use; Sign out ends this browser's session, and a suite admin can end all of an account's sessions under Settings › People › People. Each session records where it began and was last seen (the visitor's address, whether it came through Cloudflare, the web app or which native app, the User-Agent): `GET /api/auth/sessions` lists your own (`DELETE /api/auth/sessions/<id>` ends one), suite admins see any account's at `GET /api/suite-admin/users/<id>/sessions`. Passwords are Argon2id-hashed and never stored in clear. The server enforces all of it: write endpoints answer 401/403 regardless of what the page shows.
+
+## Everyone's own library
+
+Beside the family's library, every account has a library of its own: photos only that person sees and changes. The
+family's library stays as it is, changed by editors and admins only; in their own library anyone with an account adds,
+edits, tags, names faces, makes folders and albums, and empties the trash, whatever their role (a viewer included).
+
+**Family / Mine.** A switch at the top of every page chooses the library on screen, and each page (Explore, Photos,
+Folders, People, Tags, Places, Map, Search, Albums, Import, Trash, the Edit log) then shows that one library. The
+choice is the browser tab's. What is added lands in the library on screen: uploads, imports, and photos sent from the
+share sheet.
+
+**Private.** Nobody else sees a person's library in ioPix: not the other accounts, not the admins, not a visitor.
+Its photos are never on the start page, on a photo wall, in the family's memories, in the suite's search or in an
+assistant's answers (the MCP server always works on the family's library). Every route and every tool is held to
+that by a test that asks for one person's photos, folders, faces and tags as everybody else
+(`tests/test_library_scope.py`). The files themselves are plain files on the server: whoever can read its disk can
+read them.
+
+**People and tags.** A person's library uses the family's people and tags as they are, and adds their own, which only
+they see (marked with a lock in the Tag manager, "only yours" on People). The family's tags and people are changed in
+the family's library.
+
+**For the family.** In Mine, **Give to the family** (the selection bar and the viewer's menu) copies or moves photos
+into the family's library, with their date, place, rating, title, caption, the family's tags and the family's people
+on their faces; a person's own tags and people stay behind. An editor or admin gives directly. Everybody else
+**offers**: the photos wait on the **Offers** page, where an editor or admin accepts or declines each, and the one who
+offered sees the answer on their own Offers page and can take an offer back while it waits.
+
+**Where the files are.** Each library is a folder of its own, apart from the family's folders: `personal/<account>`
+in the data folder, or in the folder the setting `PERSONAL_ROOT` names, made the first time that person opens Mine.
+Photos dropped into that folder by a sync tool or a file share are picked up like the family's. Settings › Library ›
+**People's own libraries** (admins) lists each library with its number of photos, its size and its folder, and points
+one at another folder (one it was moved to by hand, or a share on a NAS); it shows no photos. When an account is
+removed, the list offers to take its library out of ioPix; the files stay on the server until they are deleted there.
+
+Background analysis (thumbnails, faces, search by content, duplicates) runs on every library; each has its own search
+index (`index-personal/<account id>.db` in the data folder), as disposable as the family's.
 
 ## MCP server
 
@@ -353,19 +392,20 @@ Everything ioPix keeps lives in one MariaDB database (see *ioPix's own database*
 | Group | Tables |
 |---|---|
 | The app | `pix_state`, `pix_schema_version` (accounts and settings live in the Shared ioSuite database) |
-| Collections made in the viewer | `pix_favorite_photos`, `pix_albums`, `pix_album_photos`, `pix_saved_searches`, `pix_people_groups`, `pix_people_group_members` |
+| Collections made in the viewer | `pix_favorite_photos`, `pix_albums`, `pix_album_photos`, `pix_saved_searches`, `pix_people_groups`, `pix_people_group_members`, `pix_offers` (photos offered to the family, and the answers) |
 | The change log and the queues | `pix_photo_history` (every change, with the values before and after), `pix_tag_rewrite_queue` (sidecars to rewrite after a tag was renamed, moved or deleted), `pix_face_sidecar_queue` (sidecars to rewrite after faces changed) |
 | AI results | `pix_ai_scans` (which version of each photo every job last looked at: quality, vision, objects, captions, facedetect, looks), `pix_ai_quality` (sharpness, exposure), `pix_ai_text` (text read in the picture), `pix_ai_face_count` (faces seen and their sharpness), `pix_ai_objects`, `pix_ai_descriptions`, `pix_ai_looks` (aesthetic score, focus, faces checked for closed eyes and how many had them), `pix_ai_face_ages` (estimated ages of faces, for date suggestions), `pix_person_births` (birth years entered for date suggestions), `pix_ai_face_embeddings`, `pix_ai_person_references` (the faces each person is recognised by), `pix_ai_similar_photos`, `pix_ai_person_looks`, `pix_ai_jerseys`, `pix_ai_rotation`, `pix_video_info`, `pix_date_hints`, `pix_dismissed_suggestions`, `pix_face_rejections` (a suggested name someone said no to, for that face) |
 | Checks | `pix_metadata_check` (the metadata consistency results: one row per photo checked, the full comparison kept only where the copies disagree), `pix_quality_accepted` (Face quality findings accepted as they are), `pix_image_data_checksums` (the verified image-data hash of each file the viewer wrote into, by photo) |
-| The library itself | `pix_library_info`, `pix_roots` (the library's folders on the server), `pix_folders`, `pix_photos`, `pix_photo_camera`, `pix_photo_positions`, `pix_photo_video`, `pix_photo_credits`, `pix_photo_properties`, `pix_photo_versions`, `pix_tags` (people are tags marked as a person), `pix_photo_tags`, `pix_faces`, `pix_trash` |
+| The library itself | `pix_library_info`, `pix_roots` (the folders on the server of the family's library, and of each person's own, by owner), `pix_folders`, `pix_photos`, `pix_photo_camera`, `pix_photo_positions`, `pix_photo_video`, `pix_photo_credits`, `pix_photo_properties`, `pix_photo_versions`, `pix_tags` (people are tags marked as a person; a tag or person of somebody's own carries its owner), `pix_photo_tags`, `pix_faces`, `pix_trash` |
 
-The search index (`data/index.db`) is separate and disposable: it is rebuilt from the tables above.
+The search index (`data/index.db`, and `data/index-personal/<account id>.db` for each person's own library) is separate and disposable: it is rebuilt from the tables above.
 
 Everything the app writes outside the database and the photo folders lives in `data/` (`DATA_DIR`), which must not be inside the photo folder (the app refuses to start otherwise):
 
 | Path | Contents | Safe to delete? |
 | --- | --- | --- |
-| `index.db` | search index, built from the library and kept up to date as it changes | yes |
+| `index.db`, `index-personal/` | search index of the family's library and of each person's own, built from the library and kept up to date as it changes | yes |
+| `personal/` | people's own libraries, a folder of photos for each account (unless `PERSONAL_ROOT` names another place) | no: these are their photos |
 | `cache/t`, `cache/p`, `cache/f` | grid thumbnails, viewer previews (pruned past `PREVIEW_CACHE_MAX_MB`), face crops | yes |
 | `cache/c`, `cache/s`, `cache/vf` | cropped and small thumbnails, video chapter frames, in a fixed set of shapes and sizes (pruned past `VARIANT_CACHE_MAX_MB`) | yes |
 | `secret` | the key that signs session cookies; deleting it signs everyone out | yes |
@@ -400,10 +440,12 @@ The package `iopix/` of the repository:
 
 ```
 *.py            the server: main.py is the application (lifespan, the suite's middleware, status, mounts), access.py who may
-                call a route, config.py the settings (the suite's standard names and ioPix's own); users, auth, thumbs, jobs and the MCP server beside them
-routes/         the HTTP endpoints by area: browse, images, albums, editing, admin, review, organize, faces
+                call a route, libraries.py which library a request works on (the family's or the asker's own),
+                config.py the settings (the suite's standard names and ioPix's own); users, auth, thumbs, jobs and the MCP server beside them
+routes/         the HTTP endpoints by area: browse, images, albums, editing, admin, review, organize, faces, sharing
 library/        the library: its tables (tables), reading them (db) and the one path every change to them
-                takes (writes)
+                takes (writes); people's own libraries (personal), the check that an id a request names is in
+                the library on screen (scope), giving and offering photos to the family (sharing)
 data/           the viewer's own storage: its database (appdb), the search index (index), the query language, settings
 photos/         what photos go through: edits, metadata, organizing, folders, import, the file scanner, lossless
                 edits, versions, export, deletion, the edit log, the pixel guard, tags, consistency
@@ -412,7 +454,7 @@ ai/             background analysis and models: quality, objects, text, descript
                 duplicates, events
 geo/            places, address search, GPX tracks, map providers
 static/         the web app: index.html, app.js (the entry) and js/ (one ES module per area: core, state, search, grid,
-                actions, editing, download, pages, admin, map, filters, lightbox, main), app.css, icons, PWA manifest, service worker
+                actions, editing, download, pages, admin, map, filters, lightbox, library, main), app.css, icons, PWA manifest, service worker
 tests/          pytest suite (API on a scratch library, browser tests with Playwright)
 ```
 

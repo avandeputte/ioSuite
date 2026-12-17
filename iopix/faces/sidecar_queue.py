@@ -40,7 +40,8 @@ def _sidecar_worker():
             _side_writing.update(images)
         try:
             res = facemgr.write_regions_many(images)
-            bad = [i for i, v in res.items() if v != "written"]
+            # a photo that left the library meanwhile has no sidecar to write: done, not tried again
+            bad = [i for i, v in res.items() if v not in ("written", facemgr.GONE)]
             for i in res:
                 if i not in bad:
                     _tries.pop(i, None)
@@ -66,7 +67,7 @@ def _retry(images):
     for i in images:
         _tries[i] = _tries.get(i, 0) + 1
     if again:
-        t = threading.Timer(RETRY_SECONDS, queue_sidecars, args=(again))
+        t = threading.Timer(RETRY_SECONDS, queue_sidecars, args=(again,))
         t.daemon = True  # a pending retry must not hold the process open at shutdown
         t.start()
 

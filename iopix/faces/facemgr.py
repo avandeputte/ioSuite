@@ -25,6 +25,7 @@ from iopix.faces.facequality import NEAR
 
 log = logging.getLogger("iopix.faces.facemgr")
 
+GONE = "no such image"  # what a sidecar rewrite answers for a photo that is not in the library (any more)
 SIDECAR_FREE = ("detected", "propose")  # the operations that change nothing a sidecar holds (only named faces are written there)
 lock = threading.Lock()
 
@@ -412,7 +413,7 @@ def _region_args(src, image: int, roots: dict, tags: dict, persons: set):
         "SELECT i.name, a.root_id, a.path, i.width, i.height, i.orientation FROM pix_photos i "
         "JOIN pix_folders a ON a.id = i.folder_id WHERE i.id = ?", (image,)).fetchone()
     if not row:
-        return None, "no such image"
+        return None, GONE
     path = roots.get(row[1], "") + row[2].rstrip("/") + "/" + row[0]
     faces = [(libdb.tag_path(tags, tid).split("/")[-1], (x, y, w, h))
              for tid, x, y, w, h in src.execute("SELECT person_id, x, y, w, h FROM pix_faces WHERE photo_id = ? AND state = 'confirmed' ORDER BY id", (image,))]
