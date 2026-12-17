@@ -65,6 +65,12 @@ messages there, marked read.
   If the bank has not sent the transaction yet, the suite tries again every hour for ten days.
 - A **PDF or a scan** becomes a new ioDocs document that only you see, until you share it there.
 - An **invitation** goes into your own ioCalendar calendar, or the one you pick under Your addresses.
+- A **booking without an invitation** goes there too, read from the mail's text: a flight confirmation becomes one
+  event per flight, from take-off to landing, each time in its airport's own time zone, with the seat and the
+  confirmation number in the notes. When the ticket names someone of the family, the events are tagged with them. A
+  hotel's check-in and check-out days become one event, and a message with a single day and time (an appointment, a
+  table) an event then. Flights are found by themselves; for the others, send to `+calendar` or tap **Add to
+  ioCalendar**. A message with several days and times that are not flights is left for you.
 - Anything else waits on the Inbox page, with the reason it waits, to be filed with a tap or let go.
 
 Mail is yours when it comes from your account's address or from another address you add under **Your addresses**.

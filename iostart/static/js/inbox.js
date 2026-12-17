@@ -100,13 +100,20 @@ export async function showInbox(page, r) {
       out.replaceChildren(h('div', { class: 'multi' }, fld('Calendar', sel), h('button', { class: 'pillbtn primary noic', onclick: () => fileTo({ to: 'calendar', calendar: +sel.value }, 'the event') }, 'Add')));
     }
 
+    // an event read off the text: its day and hours as the place's own clock shows them (a flight: each airport's)
+    const whenOf = (e) => {
+      const day = (s) => new Date(`${s.slice(0, 10)}T12:00`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+      const hour = (s) => new Date(s).toLocaleTimeString([], { timeStyle: 'short' });
+      if (e.allDay) return e.start === e.end ? day(e.start) : `${day(e.start)} to ${day(e.end)}`;
+      return `${day(e.start)}, ${hour(e.start)} to ${e.end.slice(0, 10) === e.start.slice(0, 10) ? '' : `${day(e.end)}, `}${hour(e.end)}`;
+    };
     const mine = it.person != null && it.person === S.user.id;
     const papers = it.files.filter((f) => f.mime !== 'text/calendar');
     const acts = [];
     if (it.status === 'waiting' && mine) {
       acts.push(h('button', { class: 'pillbtn', onclick: pickTransaction }, icon('receipt', 's'), 'On a transaction'));
       if (papers.length) acts.push(h('button', { class: 'pillbtn', onclick: () => fileTo({ to: 'docs' }, 'in ioDocs') }, icon('doc', 's'), 'Keep in ioDocs'));
-      if (it.invite || it.files.some((f) => f.mime === 'text/calendar')) acts.push(h('button', { class: 'pillbtn', onclick: pickCalendar }, icon('event', 's'), 'Add to ioCalendar'));
+      if (it.invite || it.events.length || it.files.some((f) => f.mime === 'text/calendar')) acts.push(h('button', { class: 'pillbtn', onclick: pickCalendar }, icon('event', 's'), 'Add to ioCalendar'));
       acts.push(h('button', { class: 'pillbtn', onclick: async () => { if (await call('let-go')) done('Let go'); } }, icon('check', 's'), 'Nothing to file'));
     }
     if (it.status === 'waiting' && it.person == null && d.suiteAdmin) {
@@ -126,6 +133,8 @@ export async function showInbox(page, r) {
       it.person == null ? h('p', { class: 'small ibwarn' }, icon('warn', 's'), 'From an address nobody in the family has. Give it to someone (it is theirs to file then), or let it go.') : null,
       !it.trusted && it.person != null ? h('p', { class: 'muted small' }, 'The mail server could not vouch for the sender, so nothing was filed by itself.') : null,
       it.status === 'filed' ? h('p', { class: 'small' }, filedLine(it.filed)) : it.note && it.person != null ? h('p', { class: 'small ibwarn' }, it.note) : null,
+      it.events.length ? h('div', { class: 'ibevents small' }, h('b', null, it.events.length > 1 ? `${it.events.length} events read from this message` : 'Read from this message'),
+        it.events.map((e) => h('div', null, `${e.title} · ${whenOf(e)}`))) : null,
       papers.length || it.files.length ? h('div', { class: 'ibfiles' }, it.files.map((f) => h('a', { class: 'pillbtn noic', href: f.url, target: '_blank', rel: 'noopener' }, icon('attach', 's'), f.name))) : null,
       h('pre', { class: 'ibtext' }, it.text || '(no text)'),
       h('div', { class: 'ibacts' }, acts), out), [{ label: 'Close', value: null }], 'wide ibdialog');

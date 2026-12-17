@@ -1010,6 +1010,7 @@ body.arranging .dock .arr[data-arr="tile"] { outline-offset: -1px; }
 .dialog.ibdialog { max-width: 720px; }
 .ibitem .ibwarn { display: flex; gap: 6px; align-items: center; }
 .ibfiles { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.ibevents { display: grid; gap: 2px; margin: 8px 0; }
 .ibtext { white-space: pre-wrap; word-break: break-word; font: inherit; font-size: var(--fs-m); background: var(--bg2); border-radius: var(--r-s); padding: 12px 14px; max-height: 40vh; overflow: auto; margin: 10px 0; }
 .ibacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ibacts select { width: auto; }

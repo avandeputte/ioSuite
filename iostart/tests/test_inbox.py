@@ -1,16 +1,18 @@
 """The suite's inbox by email (iostart/inbox): taking messages apart, what kind each is, whose it is, who sees it,
 filing it as its sender (by itself only when the mail server vouched for them), and the mailbox's settings. The mail
 server and the other apps are stood in for."""
+import datetime as dt
 import json
 import time
 from email.message import EmailMessage
+from pathlib import Path
 
 import pytest
 
-from iosuite_shared import credentials, testing, users
+from iosuite_shared import credentials, family, ical as shared_ical, testing, users
 
 from iostart import db, inbox
-from iostart.inbox import mail
+from iostart.inbox import events, mail
 
 ALEX = "alex@family.example"
 GOOD = "mx.example.net; dkim=pass header.d=family.example header.s=x; spf=pass smtp.mailfrom=family.example; dmarc=pass (p=none) header.from=family.example"
@@ -336,3 +338,88 @@ def test_the_mailbox_settings_and_reading_it(client, apps, monkeypatch):
     # the password can be taken away; then the job leaves the mailbox alone
     client.put("/api/inbox/mailbox", json={"password": None})
     assert not inbox.ready() and client.post("/api/inbox/mailbox/check").status_code == 400
+
+
+# ------------------------------------------------------------------ events read off a message with no invitation
+
+FLIGHTS = (Path(__file__).parent / "mail" / "flights.txt").read_text()   # an airline's confirmation, forwarded twice
+DEC17 = dt.datetime(2026, 12, 17, 12).timestamp()
+
+
+def test_a_flight_confirmation_is_one_event_per_flight_in_each_airports_own_time():
+    found = events.read(FLIGHTS, "eTicket Itinerary and Receipt", DEC17)
+    utc = dt.timezone.utc
+    assert [(e["title"], e["start"].astimezone(utc).strftime("%m-%d %H:%M"), e["end"].astimezone(utc).strftime("%m-%d %H:%M")) for e in found] == [
+        ("UA583 PIT → SFO", "02-08 13:00", "02-08 18:56"),    # 8:00 in Pittsburgh, 10:56 in San Francisco
+        ("UA871 SFO → TPE", "02-08 21:35", "02-09 11:50"),    # lands the next day in Taipei
+        ("UA852 TPE → SFO", "03-22 14:20", "03-23 02:00"),    # lands "before" it leaves by the clock: 22:20 Taipei, 19:00 San Francisco
+        ("UA1341 SFO → PIT", "03-23 04:27", "03-23 09:15")]   # after the clocks changed in March
+    assert found[0]["notes"].splitlines()[2:] == ["Traveller: Maryemma Smith", "Seat 30C", "Confirmation K4T9QX"]
+    assert "Seat 37D" in found[2]["notes"] and found[0]["location"] == "Pittsburgh International Airport (PIT)"
+    # the same flight read again is the same event (its UID), so ioCalendar changes it and adds no second one
+    assert [e["uid"] for e in events.read(FLIGHTS.replace("08:00 AM", "08:25 AM"), "", DEC17)] == [e["uid"] for e in found]
+    # the calendar file: each end in its own zone, tagged with the family member the ticket names
+    tags = events.family_of(found[0]["travellers"], [{"displayName": "Emma Smith"}, {"displayName": "Alex Smith"}, {"displayName": "Mary Jones"}])
+    assert tags == {"Maryemma Smith": "Emma Smith"}
+    cal = shared_ical.parse(events.ics(found, tags))
+    evs = [c for c in cal.walk("VEVENT")]
+    assert len(evs) == 4 and str(evs[2]["SUMMARY"]) == "UA852 TPE → SFO"
+    assert evs[2]["DTSTART"].dt.astimezone(utc) == found[2]["start"] and evs[2]["DTEND"].dt.astimezone(utc) == found[2]["end"]
+    assert shared_ical.tz_name(evs[2]["DTSTART"].dt) == "Asia/Taipei" and shared_ical.tz_name(evs[2]["DTEND"].dt) == "America/Los_Angeles"
+    assert [str(c) for c in evs[0]["CATEGORIES"].cats] == ["Emma Smith"] and "Seat 30C" in str(evs[0]["DESCRIPTION"])
+    # two of the family with a first name in the ticket's: nobody is tagged
+    assert events.family_of(["Maryemma Smith"], [{"displayName": "Emma Smith"}, {"displayName": "Mary Smith"}]) == {}
+
+
+def test_other_ways_flights_are_written_and_what_is_no_flight():
+    def read(text, subject="Subject"):
+        return [(e["title"], f"{e['start']:%m-%d %H:%M}", f"{e['end']:%m-%d %H:%M}") for e in events.read(text, subject, DEC17)]
+    # the number after the details; a landing with no day of its own; no year; 24 hours and "07h15"
+    assert read("Depart 8 Feb 2027 08:00 PIT Pittsburgh\nArrive 10:56 SFO San Francisco\nBA 285\n\nDepart 9 Feb 14:00 SFO\nArrive 15:30 LAX\nBA 1234") == [
+        ("BA285 PIT → SFO", "02-08 08:00", "02-08 10:56"), ("BA1234 SFO → LAX", "02-09 14:00", "02-09 15:30")]
+    assert read("DL 1234\nJFK 6:05pm - LHR 6:20am (+1)\nFri, Jan 15") == [("DL1234 JFK → LHR", "01-15 18:05", "01-16 06:20")]
+    assert read("Vol AF 1280 Paris (CDG) 15 janvier 2027 07h15 - Londres (LHR) 07h40") == [("AF1280 CDG → LHR", "01-15 07:15", "01-15 07:40")]
+    # a stay: whole days, the check-out day included
+    stay = events.read("Hotel Example\nCheck-in: Tue, Feb 9, 2027 (from 3:00 PM)\nCheck-out: Fri, Feb 12, 2027 (until 11:00 AM)\nBooking reference: 12345ABC", "Your booking", DEC17)
+    assert [(e["allDay"], e["start"], e["end"]) for e in stay] == [(True, dt.date(2027, 2, 9), dt.date(2027, 2, 13))] and "12345ABC" in stay[0]["notes"]
+    assert "DTSTART;VALUE=DATE:20270209" in events.ics(stay) and events.summary(stay)[0]["end"] == "2027-02-12"
+    # one day with a time: an hour then, or until the second time; in the calendar's own zone (no zone said)
+    assert read("Your appointment with Dr. Lee is confirmed for Tuesday, January 12, 2027 at 2:30 PM.\nPlease arrive early.", "Dentist") == [
+        ("Dentist", "01-12 14:30", "01-12 15:30")]
+    assert read("Your table\nSaturday 16 January 2027, 19:30 - 21:30\n2 guests") == [("Subject", "01-16 19:30", "01-16 21:30")]
+    one = events.read("See you on Jan 12, 2027 at 2:30 PM", "Dentist", DEC17)
+    assert "DTSTART:20270112T143000" in events.ics(one)
+    # several days and times that are no flights, an order with a ZIP code, the date in a forwarded message's heading: nothing
+    assert read("Lunch on Dec 20 at 12:00 or Dec 21 at 1:00 PM?") == []
+    assert read("Thanks for your order #12345. Total 84.12 USD. Ships to 12 Main St, PA 15222.") == []
+    assert read("---------- Forwarded message ---------\nDate: Wed, Dec 23, 2026 at 9:30 AM\nSubject: Hello\n\nHow are you?") == []
+
+
+def test_a_forwarded_flight_confirmation_lands_in_the_calendar(client, apps):
+    table, calls = apps
+    alex_email()
+    users.create("emma", "pw-emma-12345", display_name="Emma Smith")
+    family.forget()
+    table[("iocalendar", "GET", "/api/calendars")] = {"items": [{"id": 2, "name": "Alex", "writable": True, "mine": True}]}
+    table[("iocalendar", "POST", "/api/calendars/2/import")] = lambda params, body, data: {"created": data.count(b"BEGIN:VEVENT"), "updated": 0, "errors": []}
+    # sent to +calendar: to the calendar by itself, although it reads like a receipt too
+    m = mail.parse(message(subject="Fwd: Fwd: eTicket Itinerary and Receipt for Confirmation K4T9QX", text=FLIGHTS, to="inbox+calendar@family.example"))
+    assert inbox.classify(m, "inbox@family.example")[0] == "invite"
+    iid = inbox.keep(m, "inbox@family.example")
+    inbox.by_itself(iid)
+    imp = next(c for c in calls if c[2] == "/api/calendars/2/import")
+    assert imp[5].count(b"BEGIN:VEVENT") == 4 and b"DTSTART;TZID=Asia/Taipei:20270322T222000" in imp[5] and b"CATEGORIES:Emma Smith" in imp[5]
+    r = db.one("SELECT status, filed FROM prt_inbox WHERE id = %s", (iid,))
+    assert r["status"] == "filed" and json.loads(r["filed"])["label"] == "UA583 PIT → SFO and 3 more in Alex"
+    # untagged, the same mail is a receipt (its total), and the page still offers the calendar: it lists what it read
+    rid = inbox.keep(mail.parse(message(subject="Fwd: eTicket Itinerary and Receipt", text=FLIGHTS)))
+    got = client.get(f"/api/inbox/{rid}").json()
+    assert got["kind"] == "receipt" and [e["title"] for e in got["events"]][0] == "UA583 PIT → SFO" and got["events"][2] == {
+        "title": "UA852 TPE → SFO", "allDay": False, "start": "2027-03-22T22:20", "end": "2027-03-22T19:00"}
+    assert client.post(f"/api/inbox/{rid}/file", json={"to": "calendar", "calendar": 2}).json()["status"] == "filed"
+    # flights with no total are plain enough untagged; a note with nothing to read says so
+    plain = FLIGHTS.split("> Purchase Summary")[0].replace("Receipt", "Trip").replace("receipt", "trip")
+    assert inbox.classify(mail.parse(message(subject="Your trip", text=plain)))[0] == "invite"
+    nid = inbox.keep(mail.parse(message(subject="Hello", text="How are you?", to="inbox+calendar@family.example")), "inbox@family.example")
+    inbox.by_itself(nid)
+    assert "no flight, stay or single day and time" in db.one("SELECT note FROM prt_inbox WHERE id = %s", (nid,))["note"]

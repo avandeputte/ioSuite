@@ -3,6 +3,9 @@
     a receipt     on the matching ioMoney transaction (the same amount, a few days around the mail), as its receipt
     a PDF, a scan in ioDocs, as a new document only the sender sees (they share it from there)
     an invitation in ioCalendar (its .ics), in the sender's own calendar
+    a booking     in ioCalendar too, read off the mail's text when it carries no invitation: one event per flight of
+                  a flight confirmation (each time in its airport's own time zone), a stay's days, an appointment's
+                  hour (iostart/inbox/events.py); tagged with the family member who travels, when the ticket names one
     the rest      waits on the Inbox page (#/inbox) to be filed by hand, or let go
 
 Whose mail it is: the sender's address, matched against the accounts' email addresses, the other addresses each
@@ -35,11 +38,11 @@ import re
 import time
 import urllib.error
 
-from iosuite_shared import admin as suite_admin, catalog, credentials, db as shared_db, links, push, sessions, stamp, users
+from iosuite_shared import admin as suite_admin, catalog, credentials, db as shared_db, family, links, push, sessions, stamp, users
 from iosuite_shared.errors import Invalid
 
 from iostart import config, db
-from iostart.inbox import mail
+from iostart.inbox import events, mail
 
 log = logging.getLogger("iostart.inbox")
 
@@ -362,6 +365,8 @@ def classify(m: dict, mailbox_addr: str = "") -> tuple[str, str | None, dict]:
         return "invite", tag, guess
     if amount is not None and _RECEIPTISH.search(words[:4000]):
         return "receipt", tag, guess
+    if not m.get("invite") and any(e["kind"] == "flight" for e in events.read(m.get("text") or "", guess["title"], m.get("sent"))):
+        return "invite", tag, guess  # flights are plain enough to go to the calendar untagged; other bookings on +calendar, or a tap
     if papers:
         return "document", tag, guess
     return "other", tag, guess
@@ -452,6 +457,7 @@ def public(r: dict, full: bool = False) -> dict:
         out["files"] = [{"id": f["id"], "name": f["name"], "mime": f["mime"], "size": f["size"],
                          "url": f"api/inbox/{r['id']}/files/{f['id']}"} for f in _files(r["id"])]
         out["invite"] = bool(r.get("invite"))
+        out["events"] = [] if out["invite"] else events.summary(_read(r))
         if out["person"] is not None:
             p = users.get(out["person"])
             out["personName"] = (p or {}).get("displayName") or ""
@@ -671,13 +677,22 @@ def calendars(req) -> list:
             for c in (got or {}).get("items", []) if c.get("writable") and (c.get("kind") or "events") == "events"]
 
 
+def _read(r: dict) -> list:
+    """The events the message's own text tells of (events.read), for one that carries no invitation."""
+    return events.read(r.get("body") or "", clean_subject(r.get("subject") or ""), r.get("sent_at") or r.get("received_at"))
+
+
 def to_calendar(req, r: dict, cid=None, uid: int = None) -> dict:
-    ics = r.get("invite")
+    ics, found = r.get("invite"), []
     if not ics:
         f = db.one("SELECT data FROM prt_inbox_files WHERE item_id = %s AND mime = 'text/calendar' ORDER BY id LIMIT 1", (r["id"],))
         ics = bytes(f["data"]).decode("utf-8", "replace") if f else None
     if not ics:
-        raise NotFiled("No invitation in this message")
+        found = _read(r)
+        if not found:
+            raise NotFiled("No invitation in this message, and no flight, stay or single day and time ioSuite could read from it")
+        names = list(dict.fromkeys(n for e in found for n in e["travellers"]))
+        ics = events.ics(found, events.family_of(names, family.members()) if names else None)
     cals = calendars(req)
     if not cals:
         raise NotFiled("No calendar this account may add to")
@@ -691,8 +706,8 @@ def to_calendar(req, r: dict, cid=None, uid: int = None) -> dict:
     if not (got or {}).get("created") and not (got or {}).get("updated"):
         raise NotFiled("; ".join((got or {}).get("errors") or []) or "ioCalendar found no event in the invitation")
     m = re.search(r"(?im)^SUMMARY[^:]*:(.*)$", ics)
-    return {"app": "iocalendar", "kind": "calendar", "id": cal["id"], "label": f"{(m.group(1).strip() if m else 'the event')[:80]} in {cal['name']}",
-            "href": None}
+    what = events.label(found) if found else (m.group(1).strip() if m else "the event")[:80]
+    return {"app": "iocalendar", "kind": "calendar", "id": cal["id"], "label": f"{what} in {cal['name']}", "href": None}
 
 
 def file_it(req, r: dict, to: str, auto: bool = False, **kw) -> dict:
