@@ -111,13 +111,13 @@ def file_stamp(path: str):
         st = os.stat(path)
     except OSError:
         return None
-    m = st.st_mtime
+    m = st.st_mtime_ns
     for side in _sidecar_names(path):
         try:
-            m = max(m, os.stat(side).st_mtime)
+            m = max(m, os.stat(side).st_mtime_ns)
         except OSError:
             pass
-    return int(m * 1000), st.st_size
+    return m // 1_000_000, st.st_size  # whole numbers all the way: a float of seconds times 1000 lands a millisecond short now and then
 
 
 def last_change_time():

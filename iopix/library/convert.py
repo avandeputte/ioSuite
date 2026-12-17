@@ -25,8 +25,9 @@ from iopix import config
 from iopix.library import tables
 
 log = logging.getLogger("iopix.library.convert")
+MARK = "pix_album_roots"  # how an unconverted library is known: this table goes at the moment the new tables hold everything
 OLD_ONLY = ("pix_photo_information", "pix_photo_metadata", "pix_video_metadata", "pix_comments", "pix_copyright", "pix_face_regions",
-            "pix_photo_relations", "pix_tag_properties", "pix_library_settings", "pix_album_roots")  # the last one goes last: it is how an unconverted library is known
+            "pix_photo_relations", "pix_tag_properties", "pix_library_settings")
 RESHAPED = ("pix_folders", "pix_photos", "pix_photo_positions", "pix_photo_tags", "pix_photo_properties", "pix_tags")
 NEW_ONLY = ("pix_roots", "pix_photo_camera", "pix_photo_video", "pix_photo_credits", "pix_faces", "pix_photo_versions", "pix_trash")
 RECT = re.compile(r'x="(-?\d+)" y="(-?\d+)" width="(\d+)" height="(\d+)"')
@@ -44,7 +45,15 @@ def _old(table: str) -> str:
 
 def pending(con) -> bool:
     """Whether the library is still in the tables of before schema 3."""
-    return "pix_album_roots" in _names(con)
+    return MARK in _names(con)
+
+
+def sweep(con):
+    """What a finished conversion leaves behind: the old tables and the setting that mapped recorded paths. Also run
+    by a start that follows a conversion cut short right after its last step."""
+    for t in (*(_old(t) for t in RESHAPED), *OLD_ONLY):
+        con.execute(f"DROP TABLE IF EXISTS {t}")
+    shared_db.set_setting("ALBUM_ROOTS", None, config.APP)
 
 
 # ---- before schema 2
@@ -99,7 +108,7 @@ def _stamp(text):
     """A file's recorded time (local ISO text) in milliseconds, as the file scanner keeps it now."""
     t = _when(text)
     try:
-        return int(t.timestamp() * 1000) if t else None
+        return int(time.mktime(t.replace(microsecond=0).timetuple())) * 1000 + t.microsecond // 1000 if t else None
     except (OverflowError, OSError, ValueError):
         return None
 
@@ -161,9 +170,9 @@ def to_own_tables(con):
         saved = {str(k).rstrip("/"): str(v).rstrip("/") for k, v in json.loads(shared_db.get_setting("ALBUM_ROOTS", "", config.APP) or "{}").items() if v}
     except (ValueError, AttributeError):
         saved = {}
-    roots = con.execute("SELECT id, label, specificPath FROM pix_album_roots").fetchall()
+    roots = con.execute(f"SELECT id, label, specificPath FROM {MARK}").fetchall()
     con.executemany("INSERT INTO pix_roots (id, path, label) VALUES (?,?,?)",
-                    [(rid, saved.get((sp or "").rstrip("/")) or (str(config.PHOTOS_ROOT) if len(roots) == 1 else (sp or "")), (label or "")[:255] or None)
+                    [(rid, saved.get((sp or "").rstrip("/")) or (str(config.PHOTOS_ROOT) if len(roots) == 1 else ((sp or "").rstrip("/") or "/")), (label or "")[:255] or None)
                      for rid, label, sp in roots])
     con.executemany("INSERT INTO pix_folders (id, root_id, path, date, caption, category, cover_id) VALUES (?,?,?,?,?,?,?)",
                     [(fid, root, path, _day(date), caption, (category or "")[:255] or None, cover)
@@ -188,9 +197,16 @@ def to_own_tables(con):
         while pid in gone:
             pid = old_tags[pid][0]
         return pid if pid in old_tags else 0
-    con.executemany("INSERT INTO pix_tags (id, parent_id, name, cover_id, person) VALUES (?,?,?,?,?)",
-                    [(tid, parent(tid), name, cover, 1 if "person" in props.get(tid, ()) else 0)
-                     for tid, (_pid, name, cover) in old_tags.items() if tid not in gone])
+    taken, rows = set(), []
+    for tid, (pid, name, cover) in sorted(old_tags.items(), key=lambda t: (t[1][0] in gone, t[0])):  # the tags that stay where they are first
+        if tid in gone:
+            continue
+        up = parent(tid)
+        if (up, name) in taken:  # a tag that moves up beside one of its name
+            name = f"{name} ({tid})"
+        taken.add((up, name))
+        rows.append((tid, up, name, cover, 1 if "person" in props.get(tid, ()) else 0))
+    con.executemany("INSERT INTO pix_tags (id, parent_id, name, cover_id, person) VALUES (?,?,?,?,?)", rows)
 
     # photos: one row each, with what the information and comment tables held
     n = 0
@@ -256,9 +272,8 @@ def to_own_tables(con):
     if todo:
         con.execute("REPLACE INTO pix_state (name, value) VALUES (?, ?)", (REWRITE, json.dumps(todo)))
     con.commit()
-    for t in (*(_old(t) for t in RESHAPED), *OLD_ONLY):
-        con.execute(f"DROP TABLE IF EXISTS {t}")
-    shared_db.set_setting("ALBUM_ROOTS", None, config.APP)
+    con.execute(f"DROP TABLE {MARK}")  # from here on the library is converted; what is left of the old tables is swept
+    sweep(con)
     log.info("library: %d photos, %d folders and %d faces are in ioPix's own tables now (%.1f s)", n, len(old_tags), len(faces), time.time() - started)
 
 
@@ -298,17 +313,21 @@ def old_trash(con):
                 continue
             name = os.path.basename(orig)
             suffix = name.rsplit(".", 1)[1] if "." in name else ""
-            src = next((f for f in (files / (f"{rec.stem}.{suffix}" if suffix else rec.stem), files / f"{rec.stem}.{name.split('.', 1)[-1]}") if f.is_file()), None)
+            src = files / (f"{rec.stem}.{suffix}" if suffix else rec.stem)  # as the old trash named it: the record's name and the file's extension
+            src = src if src.is_file() else None
             row = con.execute("SELECT status FROM pix_photos WHERE id = ?", (pid,)).fetchone() if pid else None
             if not src or not name or not row or row[0] != 3:
                 left += 1
                 continue
-            folder = os.path.dirname(orig)
-            rel = "/" + folder[len(str(root).rstrip("/")):].strip("/") if folder.startswith(str(root).rstrip("/") + "/") else next((r for r in rels if folder.endswith(r)), "/")
+            folder, here = os.path.dirname(orig).rstrip("/"), str(root).rstrip("/")
+            if folder == here or folder.startswith(here + "/"):
+                rel = "/" + folder[len(here):].strip("/")
+            else:  # recorded while the library folder was somewhere else: the longest folder of the library the path ends in
+                rel = next((r for r in rels if folder.endswith(r)), "/")
             dst = Path(root) / ".trash" / str(pid)
             try:
                 dst.mkdir(parents=True, exist_ok=True)
-                sides = [s for s in dict.fromkeys((str(src) + ".xmp", str(src.with_suffix(".xmp")), str(files / (rec.stem.split(".", 1)[0] + ".xmp")))) if os.path.isfile(s)]
+                sides = [s for s in dict.fromkeys((str(src) + ".xmp", str(src.with_suffix(".xmp")))) if os.path.isfile(s)]
                 shutil.move(str(src), str(dst / name))
                 for s in sides:
                     shutil.move(s, str(dst / (name + ".xmp" if s == str(src) + ".xmp" else os.path.splitext(name)[0] + ".xmp")))

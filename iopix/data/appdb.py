@@ -477,13 +477,13 @@ def ensure_schema(con: VConn = None):
     try:
         schema.ensure_version_table(con.raw.cursor(), PREFIX)
         was = schema.current_version(con.raw.cursor(), PREFIX)
-        old = convert.pending(con)
-        if old:
+        if convert.pending(con):
             convert.run(con, was)
         for name, (cols, ddl) in TABLES.items():
             con.execute(ddl)
         add_missing_columns(con)  # a column added to TABLES later reaches databases made before it
-        if old or 0 < was < 3:
+        if 0 < was < 3:  # also after a conversion that was cut short at its very end
+            convert.sweep(con)
             convert.old_trash(con)
         schema.record_version(con.raw.cursor(), PREFIX, SCHEMA_VERSION)
         con.commit()
