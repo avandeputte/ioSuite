@@ -57,7 +57,6 @@
     "POST /api/auth/settings",
     "GET /api/concepts",
     "POST /api/edit",
-    "POST /api/edit/revert",
     "GET /api/elevation",
     "GET /api/events",
     "GET /api/explore",
@@ -142,7 +141,6 @@
   "install": {
     "data": true,
     "extra": [
-      "--no-digikam",
       "--features",
       "none"
     ],
@@ -174,108 +172,8 @@
       "hint": "Where the photos are, when the library has a single album root. Empty: a folder named photos in the data folder."
     },
     {
-      "name": "DIGIKAM_DB_TYPE",
-      "label": "digiKam database",
-      "type": "choice",
-      "choices": [
-        "none",
-        "sqlite",
-        "mysql"
-      ],
-      "default": "none",
-      "hint": "none: no digiKam at all, ioPix keeps the library itself. sqlite: digikam4.db in the folder below. mysql: the server below.",
-      "byApp": true
-    },
-    {
-      "name": "DIGIKAM_DB_DIR",
-      "label": "Folder with digikam4.db",
-      "type": "text",
-      "byApp": true
-    },
-    {
-      "name": "DIGIKAM_DB_HOST",
-      "label": "digiKam MySQL host",
-      "type": "text",
-      "default": "127.0.0.1",
-      "byApp": true
-    },
-    {
-      "name": "DIGIKAM_DB_PORT",
-      "label": "digiKam MySQL port",
-      "type": "number",
-      "default": "3306",
-      "byApp": true
-    },
-    {
-      "name": "DIGIKAM_DB_NAME",
-      "label": "digiKam MySQL database",
-      "type": "text",
-      "default": "digikam",
-      "byApp": true
-    },
-    {
-      "name": "DIGIKAM_DB_USER",
-      "label": "digiKam MySQL user",
-      "type": "text",
-      "default": "digikam",
-      "hint": "Its password is set in ioPix under Settings › Library › digiKam database.",
-      "byApp": true
-    },
-    {
-      "name": "DIGIKAM_DB_BACKUP",
-      "label": "Back up digiKam's database before destructive operations",
-      "type": "choice",
-      "choices": [
-        "auto",
-        "skip"
-      ],
-      "default": "auto",
-      "byApp": true
-    },
-    {
-      "name": "DIGIKAM_DB_DUMP",
-      "label": "Command that dumps digiKam's MySQL database",
-      "type": "text",
-      "hint": "Used instead of mysqldump, e.g. through docker exec."
-    },
-    {
-      "name": "DIGIKAM_CHECK",
-      "label": "How to tell that digiKam is closed",
-      "type": "choice",
-      "choices": [
-        "pgrep",
-        "none"
-      ],
-      "default": "pgrep",
-      "hint": "none: digiKam runs on another machine and cannot be seen."
-    },
-    {
-      "name": "DIGIKAM_MYSQL_DATES",
-      "label": "Dates in a MySQL digiKam library",
-      "type": "choice",
-      "choices": [
-        "",
-        "utc",
-        "local"
-      ],
-      "hint": "Empty: detected."
-    },
-    {
-      "name": "SIDECAR_COMPAT",
-      "label": "Name new sidecars photo.xmp",
-      "type": "switch",
-      "default": "0",
-      "byApp": true
-    },
-    {
       "name": "EDITING",
       "label": "Allow metadata edits",
-      "type": "switch",
-      "default": "1"
-    },
-    {
-      "name": "DB_WRITE",
-      "label": "Allow “Apply to digiKam database”",
       "type": "switch",
       "default": "1"
     },
@@ -389,12 +287,6 @@
       "default": "2000"
     },
     {
-      "name": "REINDEX_POLL",
-      "label": "Seconds between checks of digiKam's database",
-      "type": "number",
-      "default": "20"
-    },
-    {
       "name": "INDEX_PATCH",
       "label": "Update the search index in place after small changes",
       "type": "switch",
@@ -425,21 +317,6 @@
       "type": "switch",
       "default": "0",
       "hint": "Tags, names and dates go into the files themselves as well, not only into the sidecars.",
-      "byApp": true
-    },
-    {
-      "name": "DIGIKAM_SYNC",
-      "label": "Read and write digiKam's database",
-      "type": "switch",
-      "default": "1",
-      "hint": "Off: ioPix works from its own copy of the library and never opens digiKam's database.",
-      "byApp": true
-    },
-    {
-      "name": "FILE_SCANNER",
-      "label": "Watch the album folders",
-      "type": "switch",
-      "hint": "Find files added, changed or removed outside ioPix. Empty: on where there is no digiKam, since nothing else finds new photos.",
       "byApp": true
     },
     {
@@ -538,10 +415,10 @@
     },
     {
       "name": "ALBUM_ROOTS",
-      "label": "Where digiKam's album roots are here",
+      "label": "Where the library's folders are on this machine",
       "type": "text",
       "byApp": true,
-      "hint": "Set in Settings › Library when the folders are mounted somewhere else than digiKam recorded."
+      "hint": "Set in Settings › Library when the folders are mounted somewhere else than where the library recorded them."
     },
     {
       "name": "EDIT_TEMPLATES",
@@ -563,14 +440,6 @@
       "name": "PHOTOS_ROOT",
       "option": "photos",
       "question": "ioPix: the folder with the photos (empty: a new, empty one in the data folder)"
-    },
-    {
-      "name": "DIGIKAM_DB_DIR",
-      "option": "digikam",
-      "question": "ioPix: the folder with digiKam's digikam4.db (empty: no digiKam, ioPix keeps the library itself)",
-      "also": {
-        "DIGIKAM_DB_TYPE": "sqlite"
-      }
     }
   ]
 }

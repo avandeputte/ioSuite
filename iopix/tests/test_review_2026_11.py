@@ -9,7 +9,6 @@ import pytest
 from starlette.requests import Request
 
 from iopix.data import appdb
-from iopix.digikam import dkdb, merge
 from iopix.geo import gpx
 
 
@@ -56,23 +55,6 @@ def test_only_retry_is_served_while_the_database_is_down(monkeypatch):
     assert code == 503 and d["needsDatabase"]
 
 
-def test_the_stored_password_goes_to_the_stored_server_only(monkeypatch):
-    """digiKam's connection test: an empty password field means the stored one only for the stored server."""
-    seen = {}
-
-    def fake_connect(**kw):
-        seen.update(kw)
-        raise OSError("not today")
-    import pymysql
-    monkeypatch.setattr(pymysql, "connect", fake_connect)
-    monkeypatch.setattr(dkdb, "settings", lambda: {"type": "mysql", "sqlite_dir": "", "host": "dk.local", "port": 3306, "database": "digikam", "user": "digikam", "password": "dk-secret"})
-    with pytest.raises(OSError):
-        dkdb.test_connection({"host": "other.example", "password": ""})
-    assert seen["host"] == "other.example" and seen["password"] == ""
-    with pytest.raises(OSError):
-        dkdb.test_connection({"password": ""})
-    assert seen["host"] == "dk.local" and seen["password"] == "dk-secret"
-
 
 def test_a_nested_reader_does_not_roll_back_the_writer_above_it():
     """Each block is lent a connection of its own out of the pool: a reader opened inside a writer's block (a setting
@@ -97,22 +79,6 @@ def test_a_nested_reader_does_not_roll_back_the_writer_above_it():
         assert con.execute("SELECT value FROM pix_state WHERE name = ?", ("zz_nested_probe",)).fetchone()[0] == "kept"
     with appdb.writer() as con:
         con.execute("DELETE FROM pix_state WHERE name LIKE 'zz_nested_probe%'")
-
-
-def test_new_tags_merge_parents_first_whatever_their_ids():
-    cols = ["id", "pid", "name", "icon", "iconkde"]
-    rows = [(100, 101, "A", None, None), (101, 0, "B", None, None), (102, 100, "C", None, None), (99, 7, "old parent", None, None)]
-    order = [r[0] for r in merge._parents_first(rows, cols)]
-    assert order.index(101) < order.index(100) < order.index(102) and order[0] == 99
-    loop = [(1, 2, "x", None, None), (2, 1, "y", None, None)]  # never hangs on a cycle
-    assert len(merge._parents_first(loop, cols)) == 2
-
-
-def test_merge_writes_the_folder_path_back_to_digikam():
-    """A folder renamed or moved with sync off: digiKam's Albums row gets the new relativePath, not only the caption."""
-    import inspect
-    src = inspect.getsource(merge._Merge.folders)
-    assert "UPDATE Albums SET relativePath = ?, date = ?, caption = ?, collection = ?" in src
 
 
 def test_gpx_doctype_check_is_case_insensitive_and_waypoints_need_no_namespace():

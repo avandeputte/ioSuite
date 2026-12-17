@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from helpers import need_tool
+from helpers import need_tool, undo_edits
 from iopix.data import appdb
 from iopix.photos import consistency
 
@@ -83,7 +83,7 @@ def test_photos_without_a_sidecar_are_listed_and_can_get_one(client, lib):
     s = client.post("/api/consistency/sync", json={"ids": [pid], "source": "db", "targets": ["sidecar"], "fields": ["rating", "title", "caption", "tags"]})
     assert s.status_code == 200 and s.json()["synced"] == 1, s.text
     assert Path(row["path"] + ".xmp").exists()
-    client.post("/api/edit/revert", json={"ids": [pid]})  # put the library back: the created sidecar is removed
+    undo_edits(client, [pid])  # put the library back: the created sidecar is removed
 
 
 def test_videos_are_checked_against_their_sidecar(client, lib):

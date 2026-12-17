@@ -1,13 +1,12 @@
 """The change log: every change is recorded with before/after, and can be undone or restored from backups."""
 import os
 import shutil
-import sqlite3
 import time
 from pathlib import Path
 
 import pytest
 
-from helpers import need_tool
+from helpers import need_tool, library, undo_edits
 from iopix.photos import edits
 from iopix.data import index
 
@@ -25,9 +24,9 @@ def test_an_edit_is_logged_and_can_be_undone(client, lib):
     assert "sidecar" in e["restore"] or not os.path.exists(e.get("path", "") + ".xmp")
     r = client.post(f"/api/history/{e['id']}/restore", json={"kind": "undo"})
     assert r.status_code == 200, r.text
-    assert (client.get(f"/api/photo/{pid}").json()["title"] or "") == (title or ""), "the title is back (the edit resolved itself: digiKam agrees again)"
+    assert (client.get(f"/api/photo/{pid}").json()["title"] or "") == (title or ""), "the title is back"
     assert client.get("/api/history", params={"photo": pid}).json()["entries"][0]["action"] == "restore"
-    client.post("/api/edit/revert", json={"ids": [pid]})
+    undo_edits(client, [pid])
 
 
 def test_a_deleted_photo_can_be_restored(client, lib):
@@ -50,7 +49,7 @@ def test_a_deleted_photo_can_be_restored(client, lib):
     assert r.status_code == 200, r.text
     new_id = r.json()["id"]
     assert os.path.exists(path)
-    db = sqlite3.connect(lib["db"])
+    db = library(lib)
     assert db.execute("SELECT album, name FROM Images WHERE id = ?", (new_id,)).fetchone()[0] == album
     db.close()
     lib["ids"][lib["ids"].index(pid)] = new_id
@@ -63,8 +62,7 @@ def test_a_deleted_photo_can_be_restored(client, lib):
 
 
 def _face_rows(db, pid):
-    import sqlite3 as _s
-    con = _s.connect(db)
+    con = library(db)
     try:
         return sorted(con.execute("SELECT tagid, property, value FROM ImageTagProperties WHERE imageid = ?", (pid,)).fetchall())
     finally:
@@ -77,17 +75,17 @@ def test_face_changes_can_be_undone(client, lib, op):
     import re
     from iopix.faces import facemgr
     pid = lib["with_faces"][4]
-    before = _face_rows(lib["db"], pid)
+    before = _face_rows(lib, pid)
     val = next(v for t, p, v in before if p == "tagRegion")
     x, y, w, h = map(int, re.search(r'x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"', val).groups())
     body = {"op": op, "image": pid, "rect": [x, y, w, h]} | ({"new_rect": [x + 5, y, w, h]} if op == "move" else {})
     assert client.post("/api/faces/op", json=body).status_code == 200
-    assert _face_rows(lib["db"], pid) != before
+    assert _face_rows(lib, pid) != before
     e = client.get(f"/api/history?photo={pid}&limit=1").json()["entries"][0]
     assert "undo" in e["restore"], e
     r = client.post(f"/api/history/{e['id']}/restore", json={"kind": "undo"})
     assert r.status_code == 200, r.text
-    assert _face_rows(lib["db"], pid) == before
+    assert _face_rows(lib, pid) == before
     for _ in range(100):
         if not facemgr.sidecars_pending():
             break
@@ -152,20 +150,16 @@ def test_an_edit_shows_in_the_photo_answer_at_once(client, lib):
         after = client.get(f"/api/photo/{pid}", headers={"If-None-Match": before.headers["etag"]})
         assert after.status_code == 200 and after.json()["rating"] == 4 and after.json()["title"] == "Fresh probe", after.text[:200]
     finally:
-        client.post("/api/edit/revert", json={"ids": [pid]})
+        undo_edits(client, [pid])
 
 
-def test_undo_right_after_an_edit_works_before_the_index_has_it(client, lib):
-    """Revert straight after an edit (the index not rebuilt yet) still puts the photo back."""
+def test_undo_right_after_an_edit_puts_the_photo_back_at_once(client, lib):
+    """Undo in the change log straight after an edit: the library and the index have the old value when it answers."""
     con = index.open_index()
     pid, title = con.execute("SELECT id, title FROM photos WHERE video = 0 AND id IN (%s) LIMIT 1 OFFSET 2" % ",".join(map(str, lib["ids"][3:]))).fetchone()
     con.close()
     assert client.post("/api/edit", json={"ids": [pid], "changes": {"title": "Undo probe"}}).status_code == 200
-    r = client.post("/api/edit/revert", json={"ids": [pid]})
-    assert r.status_code == 200 and r.json()["reverted"] == 1, r.text
-    assert edits.pending_one(pid) is None, "the remembered edit is gone"
-    for _ in range(60):  # the index drops the edit on its next rebuild
-        if (client.get(f"/api/photo/{pid}").json()["title"] or "") == (title or ""):
-            break
-        time.sleep(0.25)
+    assert client.get(f"/api/photo/{pid}").json()["title"] == "Undo probe"
+    assert undo_edits(client, [pid]) == 1
     assert (client.get(f"/api/photo/{pid}").json()["title"] or "") == (title or "")
+

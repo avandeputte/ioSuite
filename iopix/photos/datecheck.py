@@ -9,7 +9,7 @@ import subprocess
 from collections import Counter
 
 from iopix.photos import edits, paths
-from iopix.digikam.dkdb import chunked
+from iopix.library.db import chunked
 from iopix.data import index
 from iopix.faces import facequality
 

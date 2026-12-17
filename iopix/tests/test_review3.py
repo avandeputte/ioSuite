@@ -9,7 +9,7 @@ from iopix.routes import backup, images, organize, settings, tools
 def test_a_backup_is_made_by_a_post():
     """It writes a dump of hundreds of megabytes: a link or an image on another site cannot start one."""
     routes = [r for r in backup.router.routes if isinstance(r, APIRoute)]
-    assert [(r.path, sorted(r.methods)) for r in routes] == [("/api/backup/{which}", ["POST"])]
+    assert [(r.path, sorted(r.methods)) for r in routes] == [("/api/backup", ["POST"])]
     assert access.declared(routes[0])[0] == "admin"
 
 

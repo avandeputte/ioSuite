@@ -18,7 +18,7 @@ import time
 
 from iopix import config, jobproc, jobs, thumbs
 from iopix.ai import models
-from iopix.digikam.dkdb import chunked
+from iopix.library.db import chunked
 
 log = logging.getLogger(__name__)
 MODEL_DIR = config.DATA_DIR / "models"

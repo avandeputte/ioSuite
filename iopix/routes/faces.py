@@ -8,9 +8,9 @@ from fastapi import Request
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from iopix import access, config, events, iocontact, thumbs, users
-from iopix.digikam import dbsync
-from iopix.digikam.dkdb import in_chunks
+from iopix import access, events, iocontact, thumbs, users
+from iopix.library import writes
+from iopix.library.db import in_chunks
 from iopix.photos import edits
 from iopix.faces import ages, facedetect, facemgr, facevecs
 from iopix.ai import clothing, dateclues, dismissed, jerseys, neardups
@@ -20,6 +20,7 @@ from iopix.guards import face_detect_allowed
 from iosuite_shared.http import jresp, json_body
 from iopix.http import IMG_CACHE, photo_row
 from iopix.runtime import DB_ERRORS, db
+from iopix.data import index
 
 
 router = APIRouter()
@@ -35,7 +36,7 @@ async def api_faces_detect(request: Request):
         photos = await run_in_threadpool(facedetect.select_photos, ids)
         try:
             r = await run_in_threadpool(facedetect.detect, photos)
-        except dbsync.SyncError as e:
+        except writes.LibraryError as e:
             raise HTTPException(409, str(e))
         if r["added"]:
             await run_in_threadpool(events.after_write)
@@ -54,22 +55,22 @@ async def api_faces_detect(request: Request):
 
 
 # --------------------------------------------------------------------------
-# Faces (digiKam's database; digiKam must be closed)
+# Faces
 # --------------------------------------------------------------------------
 
 @router.post("/api/faces/op", dependencies=[access.editor_write])
 async def api_face_op(request: Request):
-    """One face change (see facemgr.apply). Writes digiKam's database; digiKam must be closed."""
-    if not (config.DB_WRITE and edits.available()):
-        raise HTTPException(403, "Face management needs editing and database writes enabled")
+    """One face change (see facemgr.apply)."""
+    if not (edits.available()):
+        raise HTTPException(403, "Face management needs editing enabled")
     op = await json_body(request)
     try:
-        res = await run_in_threadpool(facemgr.apply, op, None, True, True)  # sidecar written after the answer
-    except dbsync.SyncError as e:
+        res = await run_in_threadpool(facemgr.apply, op, True)  # sidecar written after the answer
+    except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     except (*DB_ERRORS, ValueError, KeyError, TypeError) as e:
         raise HTTPException(500, f"The change failed and was rolled back: {e}")
-    events.kick()
+    await run_in_threadpool(events.after_photo_write)  # the index has the change before the page asks again
     return res
 
 
@@ -137,7 +138,7 @@ async def api_people_group_update(group_id: int, request: Request):
 
 @router.delete("/api/people/groups/{group_id}", dependencies=[access.editor])
 def api_people_group_delete(group_id: int, request: Request):
-    """The group goes; the people in it stay where they are in digiKam."""
+    """The group goes; the people in it stay where they are in the tag tree."""
     _groups_writer(request)
     appstate.delete_people_group(group_id)
     return {"ok": True}
@@ -167,19 +168,22 @@ def api_faces_nearby(photo: int, limit: int = 12):
 @router.post("/api/faces/batch", dependencies=[access.editor_write])
 async def api_face_batch(request: Request):
     """Many face changes in one transaction with one backup: {ops: [...]} (see facemgr.apply_many)."""
-    if not (config.DB_WRITE and edits.available()):
-        raise HTTPException(403, "Face management needs editing and database writes enabled")
+    if not (edits.available()):
+        raise HTTPException(403, "Face management needs editing enabled")
     body = await json_body(request)
     ops = [o for o in (body.get("ops") or []) if isinstance(o, dict)][:2000]
     if not ops:
         raise HTTPException(400, "No operations")
     try:
-        res = await run_in_threadpool(facemgr.apply_many, ops, None, True, True)
-    except dbsync.SyncError as e:
+        res = await run_in_threadpool(facemgr.apply_many, ops, True)
+    except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     except (*DB_ERRORS, ValueError, KeyError, TypeError) as e:
         raise HTTPException(500, f"The change failed and was rolled back: {e}")
-    events.kick()
+    if len({o.get("image") for o in ops}) <= index.PATCH_MAX:
+        await run_in_threadpool(events.after_photo_write)  # the index has the change before the page asks again
+    else:
+        events.kick()
     return {"results": res, "done": sum(1 for r in res if "error" not in r), "failed": [r for r in res if "error" in r]}
 
 
@@ -228,15 +232,15 @@ def facecrop(photo_id: int, x: int, y: int, w: int, h: int):
 @router.post("/api/faces/person", dependencies=[access.editor_write])
 async def api_face_person(request: Request):
     """Create a new person tag: {name, parent} (parent = a People family tag id, or 0)."""
-    if not (config.DB_WRITE and edits.available()):
-        raise HTTPException(403, "Needs editing and database writes enabled")
+    if not (edits.available()):
+        raise HTTPException(403, "Needs editing enabled")
     body = await json_body(request)
     name = str(body.get("name", "")).strip()
     if not name:
         raise HTTPException(400, "A name is needed")
     try:
         tid = await run_in_threadpool(facemgr.create_person, name, int(body.get("parent") or 0))
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     events.kick()
     return {"id": tid}

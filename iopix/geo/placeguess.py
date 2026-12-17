@@ -21,7 +21,7 @@ import math
 import threading
 
 from iopix.data import index
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import in_chunks
 from iopix.ai.semantic import semantic, enabled
 
 log = logging.getLogger(__name__)

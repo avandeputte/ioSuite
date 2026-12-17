@@ -1,10 +1,9 @@
 """The app's own writable state: favorites, app-side albums, what it wrote down for itself (STATE), users, the
-pending-edit and tag-manager queues, and (through analysis.py and consistency.py,
+tag-manager queue, and (through analysis.py and consistency.py,
 which share the database) the analysis results.
 
-Everything lives in the viewer's own database (appdb.py: MariaDB or MySQL, since v1.113 nothing
-else), never in digiKam's database. Photos are referenced by digiKam image id; the file hash is
-stored alongside so entries could be re-matched if digiKam ever renumbers its images.
+Everything lives in ioPix's database (appdb.py: MariaDB or MySQL). Photos are referenced by their id in the
+library; the file's content hash is stored alongside.
 """
 import contextvars
 import logging
@@ -12,7 +11,7 @@ import threading
 import time
 
 from iopix.data import appdb
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import in_chunks
 
 rev = 0  # bumped on every write so cached query results can be invalidated
 lock = threading.Lock()
@@ -22,7 +21,6 @@ log = logging.getLogger("iopix.data.state")
 # What the app writes down for itself (pix_state): not settings, which are the suite's one home for them (declared
 # in iopix/app.json, in the Shared ioSuite database, read as they are now with config.live). {key: (default, what)}
 STATE = {
-    "digikam_closed_until": ("0", "epoch seconds until which the admin vouched that digiKam is closed (dbsync writes without checking)"),
     "face_vectors_built": ("sface", "the face vector model the stored vectors were made with (a change rebuilds them)"),
     "near_dups_gen": ("", "the generation the near-duplicate groups were computed for; empty: compute again"),
     "recent_tags": ("[]", "the last tags used in the Edit panel, newest first (at most 12)"),
@@ -155,7 +153,7 @@ def set_favorites(items: list, on: bool, user=...):
     return True
 
 
-# ---- People groups (the People page's sections; digiKam is not touched)
+# ---- People groups (the People page's sections)
 
 def people_groups() -> list:
     """[{id, name, members: [tag ids in order]}] in the order chosen."""
@@ -195,7 +193,7 @@ def update_people_group(group_id: int, name: str = None, members: list = None) -
 
 
 def delete_people_group(group_id: int):
-    """Remove a people group and its memberships (the people themselves are digiKam tags and stay)."""
+    """Remove a people group and its memberships (the people themselves are tags and stay)."""
     def go(c):
         c.execute("DELETE FROM pix_people_group_members WHERE group_id = ?", (group_id,))
         c.execute("DELETE FROM pix_people_groups WHERE id = ?", (group_id,))
@@ -268,7 +266,7 @@ def delete_search(search_id: int):
 
 
 def set_album_items(album_id: int, items: list, on: bool):
-    """Add (on) or remove the photos to an album. items: [(photo id, digiKam hash)]; the hash lets a renumbered photo be found again (index.remap)."""
+    """Add (on) or remove the photos to an album. items: [(photo id, content hash)]."""
     now = int(time.time())
     if on:
         write(lambda c: c.executemany("INSERT OR IGNORE INTO pix_album_photos VALUES (?,?,?,?)",

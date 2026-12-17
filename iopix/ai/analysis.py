@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 from iopix import config, jobs, thumbs
-from iopix.digikam.dkdb import chunked, in_chunks
+from iopix.library.db import chunked, in_chunks
 from iopix.data import appdb
 from iopix.ai import caption, detector as det, looks
 

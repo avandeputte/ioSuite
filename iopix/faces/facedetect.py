@@ -29,7 +29,7 @@ import time
 from iopix.ai import analysis, models
 from iopix.data import index, appdb
 from iopix import jobs, thumbs
-from iopix.digikam.dkdb import chunked, in_chunks
+from iopix.library.db import chunked, in_chunks
 
 try:
     import numpy as np

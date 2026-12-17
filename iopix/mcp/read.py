@@ -10,9 +10,9 @@ from mcp.server.mcpserver import Image
 from mcp.server.mcpserver.exceptions import ToolError
 
 from iopix import thumbs
-from iopix.data import index, state as appstate
+from iopix.data import state as appstate
 from iopix.data.query import SORTS
-from iopix.mcp.base import (FILTER_DOC, PICKS, READ_ONLY, VIEWER, anon_paths_ok, clamp_limit, db, list_rows,
+from iopix.mcp.base import (FILTER_DOC, READ_ONLY, VIEWER, anon_paths_ok, clamp_limit, db, list_rows,
                           resolve_tag, server, where_for)
 
 LARGE_EDGE = 1568  # view_photo "large": the long edge a vision model reads detail at without a larger upload
@@ -26,7 +26,6 @@ def _summary(con, r) -> dict:
         "type": "video" if r["video"] else "photo", "title": r["title"], "caption": r["caption"],
         "people": [t["name"] for t in tags if t["person"]], "tags": [t["name"] for t in tags if not t["person"]],
         "camera": r["camera"], "rating": r["rating"] if r["rating"] and r["rating"] > 0 else None,
-        "pick_label": PICKS[r["pick"]] if r["pick"] else None,
         "location": [round(r["lat"], 5), round(r["lon"], 5)] if r["lat"] is not None else None,
         "viewer_url": f"{VIEWER}/#/photos?p={r['id']}",
     }
@@ -50,7 +49,6 @@ def library_overview() -> dict:
             "top_level_tags": [r[0] for r in q("SELECT name FROM tags WHERE pid IS NULL ORDER BY n_all DESC")],
             "items_per_year": {str(r[0]): r[1] for r in q("SELECT year, count(*) FROM photos GROUP BY 1 ORDER BY 1")},
             "cameras": {r[0]: r[1] for r in q("SELECT camera, count(*) FROM photos WHERE camera IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 15")},
-            "pick_labels": {PICKS[r[0]]: r[1] for r in q("SELECT pick, count(*) FROM photos GROUP BY 1")},
             "web_viewer": VIEWER,
         }
     finally:
@@ -63,7 +61,7 @@ def search_photos(
     date_from: Optional[str] = None, date_to: Optional[str] = None, year: Optional[int] = None,
     month: Optional[int] = None, month_day: Optional[str] = None, camera: Optional[str] = None,
     lens: Optional[str] = None, photographer: Optional[str] = None, file_format: Optional[str] = None,
-    min_rating: Optional[int] = None, pick_label: Optional[Literal["none", "pending", "accepted"]] = None,
+    min_rating: Optional[int] = None,
     media_type: Optional[Literal["photo", "video"]] = None,
     has_location: Optional[bool] = None, untagged: bool = False, bbox: Optional[list[float]] = None,
     iso_min: Optional[float] = None, iso_max: Optional[float] = None, aperture_min: Optional[float] = None,
@@ -78,7 +76,7 @@ def search_photos(
         "text": text, "people": people, "tags": tags, "exclude_tags": exclude_tags, "album": album,
         "date_from": date_from, "date_to": date_to, "year": year, "month": month, "month_day": month_day,
         "camera": camera, "lens": lens, "photographer": photographer, "file_format": file_format,
-        "min_rating": min_rating, "pick_label": pick_label, "media_type": media_type,
+        "min_rating": min_rating, "media_type": media_type,
         "has_location": has_location, "untagged": untagged, "bbox": bbox,
         "iso_min": iso_min, "iso_max": iso_max, "aperture_min": aperture_min, "aperture_max": aperture_max,
         "focal_min": focal_min, "focal_max": focal_max, "place": place, "region": region, "country": country,
@@ -107,7 +105,7 @@ server.tool(annotations=READ_ONLY)(search_photos)
 
 
 def count_by(
-    field: Literal["year", "month", "day", "person", "tag", "album", "camera", "lens", "rating", "pick_label",
+    field: Literal["year", "month", "day", "person", "tag", "album", "camera", "lens", "rating",
                    "file_format", "photographer", "media_type", "place", "region", "country"],
     text: Optional[str] = None, people: Optional[list[str]] = None, tags: Optional[list[str]] = None,
     exclude_tags: Optional[list[str]] = None, album: Optional[str] = None,
@@ -136,12 +134,12 @@ def count_by(
             sql = f"SELECT a.path, count(*) FROM photos p JOIN albums a ON a.id = p.album_id WHERE p.id IN {sel} GROUP BY a.id ORDER BY 2 DESC LIMIT ?"
         else:
             col = {"year": "year", "month": "substr(day, 1, 7)", "day": "day", "camera": "camera", "lens": "lens",
-                   "rating": "max(rating, 0)", "pick_label": "pick", "place": "place", "region": "region", "country": "country", "file_format": "fmt", "photographer": "creator",
+                   "rating": "max(rating, 0)", "place": "place", "region": "region", "country": "country", "file_format": "fmt", "photographer": "creator",
                    "media_type": "CASE video WHEN 1 THEN 'video' ELSE 'photo' END"}[field]
             order = "1 DESC" if field in ("year", "month", "day") else "2 DESC"
             sql = f"SELECT {col}, count(*) FROM photos WHERE id IN {sel} GROUP BY 1 ORDER BY {order} LIMIT ?"
         rows = con.execute(sql, params + [limit]).fetchall()
-        label = (lambda v: PICKS[v]) if field == "pick_label" else (lambda v: "unknown" if v is None else str(v))
+        label = lambda v: "unknown" if v is None else str(v)  # noqa: E731
         return {"field": field, "counts": {label(r[0]): r[1] for r in rows}}
     finally:
         con.close()
@@ -172,7 +170,6 @@ def get_photo(photo_id: int) -> dict:
         for k in ("hash", "ts", "mts", "md", "day", "ntags", "album_id"):
             d.pop(k, None)
         d["width"], d["height"] = d.pop("w"), d.pop("h")
-        d["pick_label"], d["color_label"] = PICKS[d.pop("pick")], index.COLORS[d.pop("color")].lower()
         d["rating"] = max(d["rating"], 0)
         d["tags"] = [x[0] for x in con.execute(
             "SELECT t.full FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id = ? AND t.person = 0", (photo_id,))]
@@ -213,7 +210,7 @@ def list_tags(query: str = "", parent: Optional[str] = None, limit: int = 200) -
 
 @server.tool(annotations=READ_ONLY)
 def list_albums(query: str = "", limit: int = 400) -> list[dict]:
-    """digiKam's folders ("albums" in digiKam's vocabulary: the directories on disk) with item counts including sub-folders and the date range they cover."""
+    """The library's folders (the directories on disk; the tools call them albums) with item counts including sub-folders and the date range they cover."""
     return list_rows("SELECT a.id, a.path, a.n_all AS items, "
                      "(SELECT min(day) FROM photos p JOIN album_closure c ON c.album = p.album_id WHERE c.anc = a.id) AS first_day, "
                      "(SELECT max(day) FROM photos p JOIN album_closure c ON c.album = p.album_id WHERE c.anc = a.id) AS last_day "
@@ -230,14 +227,14 @@ def list_places(query: str = "", limit: int = 200) -> list[dict]:
 
 @server.tool(annotations=READ_ONLY)
 def list_app_albums() -> list[dict]:
-    """Albums made in the web viewer: groupings that exist only there, separate from digiKam's folders; plus the count of your favorites."""
+    """Albums made in the web viewer: groupings of photos, separate from the folders on disk; plus the count of your favorites."""
     s = appstate.summary()  # of the account asking (main._mcp_user)
     return [{"id": a["id"], "name": a["name"], "items": a["n"]} for a in s["albums"]] + [{"name": "favorites", "items": len(s["favorites"])}]
 
 
 @server.tool(annotations=READ_ONLY)
 def find_duplicates(limit: int = 100) -> dict:
-    """Sets of byte-identical files (same digiKam content hash and size), largest first."""
+    """Sets of byte-identical files (same content hash and size), largest first."""
     rows = list_rows("SELECT p.id, p.hash, p.size, p.name, a.path AS album FROM photos p JOIN albums a ON a.id = p.album_id "
                      "WHERE (p.hash, p.size) IN (SELECT hash, size FROM photos WHERE hash IS NOT NULL AND hash != '' "
                      "GROUP BY hash, size HAVING count(*) > 1) ORDER BY p.size DESC, p.hash, a.path, p.name")

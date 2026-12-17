@@ -22,7 +22,7 @@ from iopix import jobs, thumbs
 from iopix.ai import analysis, detector  # analysis as a module, not its names: it is still loading when the index imports this (a cycle)
 from iopix.ai.scanjob import ScanJob
 from iopix.data import index, appdb
-from iopix.digikam.dkdb import chunked, in_chunks
+from iopix.library.db import chunked, in_chunks
 
 log = logging.getLogger(__name__)
 MIN_BOX = 0.02        # of the frame: smaller people carry no readable number

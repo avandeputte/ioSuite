@@ -24,10 +24,10 @@ import time
 from pathlib import Path
 
 from iopix import config
-from iopix.digikam import dbsync, dkdb
+from iopix.library import db as libdb, writes
 from iopix.photos import edits, folders, history
-from iopix.digikam.dbsync import SyncError
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import LibraryError
+from iopix.library.db import in_chunks
 from iopix.data import index
 from iopix.faces import facemgr
 from iosuite_shared import admin as suite_admin
@@ -102,7 +102,7 @@ def folder_for(when: str, key: str = None) -> str:
 # ---- staging
 def _dir(token: str) -> Path:
     if not _TOKEN.match(token or ""):
-        raise SyncError("Unknown import")
+        raise LibraryError("Unknown import")
     return STAGING / token
 
 
@@ -116,7 +116,7 @@ def stage(files: list, token: str = None) -> str:
         name = os.path.basename(name or "") or "photo"
         try:
             name = folders.clean_name(name, "file")
-        except SyncError:
+        except LibraryError:
             name = "photo-" + secrets.token_hex(3) + os.path.splitext(name)[1]
         dst = d / folders.free_name(d, name)
         _store(dst, data)
@@ -217,7 +217,7 @@ def plan(token: str, key: str = None) -> dict:
     """What importing the staged files would do: [{name, size, when, folder, duplicate_of, kind}]."""
     d = _dir(token)
     if not d.is_dir():
-        raise SyncError("Those files are no longer staged (imports are kept for two days)")
+        raise LibraryError("Those files are no longer staged (imports are kept for two days)")
     files = sorted(p for p in d.iterdir() if p.is_file() and not p.name.startswith("."))
     sizes = {p.stat().st_size for p in files}
     same = _same_size(sizes)
@@ -227,7 +227,7 @@ def plan(token: str, key: str = None) -> dict:
         ext = p.name.rsplit(".", 1)[-1].lower() if "." in p.name else ""
         try:
             kind = folders.category(ext)
-        except SyncError as e:
+        except LibraryError as e:
             items.append({"name": p.name, "size": p.stat().st_size, "error": str(e)})
             continue
         dup = None
@@ -248,38 +248,36 @@ def plan(token: str, key: str = None) -> dict:
 
 
 # ---- doing it
-def root_folder(root_id: int = None, require_digikam_closed: bool = True) -> dict:
+def root_folder(root_id: int = None) -> dict:
     """The album root folder (relativePath '/') to import under: the given root, else the first mounted one.
     digiKam always has that row; if it is missing (a root digiKam has not scanned yet), it is added."""
-    with dkdb.reader() as con:
-        roots = dkdb.root_paths(con)
+    with libdb.reader() as con:
+        roots = libdb.root_paths(con)
         if root_id is not None:
             roots = {k: v for k, v in roots.items() if k == int(root_id)}
         if not roots:
-            raise SyncError("No album root to import into (Settings › Album roots)")
+            raise LibraryError("No album root to import into (Settings › Album roots)")
         rows = con.execute("SELECT id, albumRoot FROM Albums WHERE relativePath = '/'").fetchall()
         rows = [r for r in rows if r[1] in roots]
     if rows:
         r = rows[0]
         return {"id": r[0], "root": r[1], "dir": Path(roots[r[1]])}
     root = sorted(roots)[0]
-    db_path = dkdb.sqlite_path()
-    dkdb.backup(db_path)
-    with dbsync.write_transaction(db_path, require_digikam_closed) as con:
+    with writes.write_transaction() as con:
         cur = con.execute("INSERT INTO Albums (albumRoot, relativePath, date, caption, collection) VALUES (?, '/', ?, NULL, NULL)",
                           (root, time.strftime("%Y-%m-%d")))
         return {"id": cur.lastrowid, "root": root, "dir": Path(roots[root])}
 
 
-def ensure_folder(rel: str, root: dict, require_digikam_closed: bool) -> int:
+def ensure_folder(rel: str, root: dict) -> int:
     """The Albums id for /a/b under the root, creating a and a/b (directories and rows) when missing."""
-    with dkdb.reader() as con:
+    with libdb.reader() as con:
         row = con.execute("SELECT id FROM Albums WHERE albumRoot = ? AND relativePath = ?", (root["root"], rel)).fetchone()
     if row:
         return row[0]
     parent_rel = rel.rsplit("/", 1)[0] or "/"
-    parent_id = root["id"] if parent_rel == "/" else ensure_folder(parent_rel, root, require_digikam_closed)
-    return folders.create(parent_id, rel.rsplit("/", 1)[1], require_digikam_closed)["id"]
+    parent_id = root["id"] if parent_rel == "/" else ensure_folder(parent_rel, root)
+    return folders.create(parent_id, rel.rsplit("/", 1)[1])["id"]
 
 
 def make_sidecar(path: str) -> bool:
@@ -305,9 +303,9 @@ def sidecars_from_db(ids: list):
     ids = [int(i) for i in ids]
     if not ids:
         return
-    vals = edits.db_state(ids)
+    vals = edits.library_state(ids)
     jobs = []
-    for pid, path in dbsync.photo_paths(ids):
+    for pid, path in writes.photo_paths(ids):
         side, v = edits.sidecar_path(path), vals.get(pid) or {}
         if not os.path.exists(side):
             continue
@@ -323,14 +321,12 @@ def sidecars_from_db(ids: list):
     facemgr.write_regions_many(ids, files=False)  # tags and faces
 
 
-def run(token: str, key: str = None, include: list = None, skip_duplicates: bool = True, root_id: int = None, require_digikam_closed: bool = True) -> dict:
+def run(token: str, key: str = None, include: list = None, skip_duplicates: bool = True, root_id: int = None) -> dict:
     """Import the staged files (all, or the names in include). Returns {added: [{id, name, path, folder}], skipped: [{name, reason}]}."""
     p = plan(token, key)
     want = set(include) if include is not None else None
     d = _dir(token)
-    db_path = dkdb.sqlite_path()
-    dbsync.preflight(db_path, require_digikam_closed, "the photo list")
-    root = root_folder(root_id, require_digikam_closed)
+    root = root_folder(root_id)
     added, skipped = [], []
     by_folder = {}
     for it in p["items"]:
@@ -346,8 +342,8 @@ def run(token: str, key: str = None, include: list = None, skip_duplicates: bool
             by_folder.setdefault(it["folder"], []).append(it)
     for rel, items in by_folder.items():
         try:
-            album_id = ensure_folder(rel, root, require_digikam_closed)
-        except SyncError as e:
+            album_id = ensure_folder(rel, root)
+        except LibraryError as e:
             skipped += [{"name": it["name"], "reason": f"folder {rel}: {e}"} for it in items]
             continue
         target = root["dir"] / rel.strip("/")
@@ -359,12 +355,12 @@ def run(token: str, key: str = None, include: list = None, skip_duplicates: bool
                 shutil.move(str(d / it["name"]), dst)
                 make_sidecar(str(dst))
                 staged.append((final, 2 if it["kind"] == "video" else 1, final.rsplit(".", 1)[-1].lower(), dst, folders.probe(dst)))
-            except (OSError, SyncError) as e:
+            except (OSError, LibraryError) as e:
                 skipped.append({"name": it["name"], "reason": str(e)})
         if staged:
-            regs = folders.register(album_id, staged, require_digikam_closed)
+            regs = folders.register(album_id, staged)
             from iopix.photos import scanner  # lazy: photos.scanner -> photos.importer would be an import cycle
-            scanner.complete([a["id"] for a in regs], require_digikam_closed)  # the full rows digiKam's scan would write
+            scanner.complete([a["id"] for a in regs])  # the full rows digiKam's scan would write
             sidecars_from_db([a["id"] for a in regs])
             for a, (final, _c, _e, dst, _i) in zip(regs, staged):
                 added.append({"id": a["id"], "name": final, "path": str(dst), "folder": rel})

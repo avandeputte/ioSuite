@@ -3,11 +3,11 @@ and their sidecars, and everything the viewer keeps about them."""
 import json
 import os
 import shutil
-import sqlite3
 from pathlib import Path
 
 from iopix import config
 from iopix.data import index, state
+from helpers import library
 
 
 def test_delete_needs_confirmation(client, lib):
@@ -27,8 +27,8 @@ def test_delete_removes_file_sidecar_rows_and_viewer_data_after_a_backup(client,
     shutil.copy2(path, keep)  # to put the scratch library back
     keep_side = Path(side + ".keep"); shutil.copy2(side, keep_side)
     state.set_favorites([(pid, uhash)], True)
-    db = Path(lib["db"])
-    dk = sqlite3.connect(db)
+    db = lib
+    dk = library(db)
     dump = {t: dk.execute(f"SELECT * FROM {t} WHERE {'id' if t == 'Images' else 'imageid'} = ?", (pid,)).fetchall()
             for t in ("Images", "ImageInformation", "ImageTags", "ImageTagProperties", "ImageComments")}
     dk.close()
@@ -41,7 +41,7 @@ def test_delete_removes_file_sidecar_rows_and_viewer_data_after_a_backup(client,
     assert m["photos"][0]["id"] == pid and any(f.endswith(".xmp") for f in m["photos"][0]["files"])
     assert all((backup / f).exists() for f in m["photos"][0]["files"]), "the files and sidecar were copied first"
     assert not os.path.exists(path) and not os.path.exists(side), "file and sidecar are gone"
-    dk = sqlite3.connect(db)
+    dk = library(db)
     assert not dk.execute("SELECT 1 FROM Images WHERE id = ?", (pid,)).fetchone()
     assert not dk.execute("SELECT 1 FROM ImageTags WHERE imageid = ?", (pid,)).fetchone()
     assert not dk.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ?", (pid,)).fetchone()

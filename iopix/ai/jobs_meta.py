@@ -40,7 +40,7 @@ def rows(total: int, stills: int, signed_in: bool) -> list:
          "done": facevecs.coverage()[0], "total": facevecs.coverage()[1], "running": facevecs.progress["running"], "enabled": config.ANALYSIS and facevecs.available(), "rerun": True},
         {"key": "facedetect", "label": "Face detection", "detail": f"Finds faces nothing has marked yet ({mname('face_detector')}) and adds them as unnamed faces, ready for grouping and naming. Existing face regions, from digiKam or any other tool, are kept: a face that overlaps one is not added again, even when the two rectangles differ. Runs only when you start it (here for the library, or from a folder or a photo); writes to digiKam's database, backed up first."
          + (f" Last run: {nf(facedetect.progress['added'])} new faces in {nf(facedetect.progress['photos_with_new'])} photos." if facedetect.progress.get("started") else ""),
-         "done": facedetect.coverage(), "total": stills, "running": facedetect.progress["running"], "enabled": facedetect.available() and config.DB_WRITE, "rerun": True},
+         "done": facedetect.coverage(), "total": stills, "running": facedetect.progress["running"], "enabled": facedetect.available(), "rerun": True},
         {"key": "looks", "label": "Photo quality", "detail": "How sharp the sharpest part of each photo is (so a soft background is fine), "
          + ("an aesthetic score (" + dlmodels.REGISTRY["aesthetic"]["label"] + ")" if looks.aesthetic_available() else "an aesthetic score once its model is installed")
          + (" and closed eyes on faces seen from the front" if looks.eyes_available() else ", and closed eyes once the eye model and a face detection model are installed")

@@ -1,6 +1,5 @@
 """Face detection: existing face regions, from digiKam or any tool, are honoured even when the detector's
 rectangle differs; only faces nothing marked become new unknown regions in digiKam's database."""
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -9,6 +8,7 @@ from iopix.faces import facedetect
 from iopix.data import index
 from iopix.ai import models
 from iopix.tests.helpers import pixsetting
+from helpers import library
 
 # a folder holding the detector files under their registry names (symlinks are fine); tests skip what is missing
 MODELS = Path("/private/tmp/claude-501/-Users-alex-Pictures/cd6ab508-dd1f-4df1-999c-d6fe0a83fe5c/scratchpad/models")
@@ -69,15 +69,15 @@ def test_detect_endpoint_adds_only_unmarked_faces(client, lib, monkeypatch):
         fresh = (x + 3 * w, y, w, h, 0.9)
     monkeypatch.setattr(facedetect, "available", lambda: True)
     monkeypatch.setattr(facedetect, "detect_photo", lambda path, W, H: [overlapping, fresh])
-    db = Path(lib["db"])
-    c = sqlite3.connect(db)
+    db = lib
+    c = library(db)
     before = c.execute("SELECT count(*) FROM ImageTagProperties WHERE imageid = ?", (pid,)).fetchone()[0]
     c.close()
     r = client.post("/api/faces/detect", json={"ids": [pid]})
     assert r.status_code == 200, r.text
     j = r.json()
     assert j["done"] and j["found"] == 2 and j["added"] == 1, j
-    c = sqlite3.connect(db)
+    c = library(db)
     rows = c.execute("SELECT property, value FROM ImageTagProperties WHERE imageid = ?", (pid,)).fetchall()
     assert len(rows) == before + 1
     assert any(p == "autodetectedFace" and f'x="{fresh[0]}" y="{fresh[1]}"' in v for p, v in rows), rows

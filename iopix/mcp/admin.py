@@ -1,6 +1,6 @@
 """The maintenance tools, for admins: what the web app's Settings and Explore pages
 offer, so an assistant can run the same reports, suggestions, edits and background jobs. Each tool
-calls the module the page calls, with the same checks (read-only mode, digiKam closed, editing on),
+calls the module the page calls, with the same checks (read-only mode, editing on),
 so a change made here is logged and undoable exactly like one made in the browser."""
 import contextvars
 import threading
@@ -10,16 +10,16 @@ from typing import Literal, Optional
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from iopix import config, events, jobs
+from iopix import events, jobs
 from iopix.photos import consistency, datecheck, dateprecision, edits, organize, tagmanager
 from iopix.data import index
 from iopix.ai.semantic import enabled as semantic_enabled
-from iopix.digikam.dkdb import chunked, in_chunks
-from iopix.digikam import dbsync
+from iopix.library.db import chunked, in_chunks
+from iopix.library import writes
 from iopix.ai import clothing, dateclues, jerseys, rotation
 from iopix.faces import ages, facemgr, facequality
 from iopix.geo import placeguess
-from iopix.digikam.dbsync import SyncError
+from iopix.library.db import LibraryError
 from iopix.http import MAX_IDS
 from iopix.mcp.base import READ_ONLY, WRITES, clamp_limit, db, need_admin, resolve_album, server
 from iopix.routes.editing import current_dates
@@ -35,7 +35,7 @@ TAG_WAIT_SECONDS = 120  # how long tag_op waits for the previous change's sideca
 @server.tool(annotations=READ_ONLY)
 def consistency_report(field: str = "", offset: int = 0, limit: int = 500) -> dict:
     """The metadata consistency report (Settings › Library › Metadata consistency): photos whose rating, title,
-    caption or tags differ between digiKam's database, the XMP sidecar and the image file, with each
+    caption or tags differ between the library, the XMP sidecar and the image file, with each
     source's value. field narrows it to one of rating|title|caption|tags. Admins only."""
     need_admin()
     return {"progress": dict(consistency.progress), "summary": consistency.summary(),
@@ -44,10 +44,10 @@ def consistency_report(field: str = "", offset: int = 0, limit: int = 500) -> di
 
 @server.tool(annotations=WRITES)
 def edit_photos(photo_ids: list[int], taken: Optional[str] = None, caption: Optional[str] = None, title: Optional[str] = None,
-                rating: Optional[int] = None, apply_to_database: bool = True) -> dict:
+                rating: Optional[int] = None) -> dict:
     """Change the date taken ("YYYY-MM-DDTHH:MM:SS"), caption, title or rating of these photos exactly as the web app
-    does: written to each sidecar (and the file when the viewer writes into files), in the edit log with undo, and with
-    apply_to_database written into digiKam's database right away (digiKam closed). Admins only."""
+    does: saved in the library at once, written to each sidecar (and the file when ioPix writes into files), and in
+    the edit log with undo. Admins only."""
     need_admin()
     import re
     ch = {}
@@ -67,14 +67,7 @@ def edit_photos(photo_ids: list[int], taken: Optional[str] = None, caption: Opti
         photos = [dict(r) for r in in_chunks(con, "SELECT id, path FROM photos WHERE id IN ({ids})", map(int, photo_ids))]
     finally:
         con.close()
-    res = edits.apply(photos, ch)
-    if apply_to_database and res["edited"]:
-        pend = edits.pending()
-        try:
-            res["database"] = dbsync.apply_pending(pending={p["id"]: pend[p["id"]] for p in photos if p["id"] in pend})
-        except dbsync.SyncError as e:
-            res["database"] = {"error": str(e)}
-    return res
+    return edits.apply(photos, ch)
 
 
 @server.tool(annotations=STARTS_JOB)
@@ -95,23 +88,22 @@ def consistency_scan(rescan_all: bool = False) -> dict:
 @server.tool(annotations=WRITES)
 def consistency_sync(photo_ids: list[int], source: str, targets: list[str], fields: list[str]) -> dict:
     """Copy the given fields of the given photos from one source (db|sidecar|file) to the targets, exactly
-    as the consistency page's Sync does: sidecars and files are backed up first; writing the database needs
-    digiKam closed and is backed up too. Returns {synced, skipped}. Admins only."""
+    as the consistency page's Sync does: sidecars and files are backed up first. Returns {synced, skipped}. Admins only."""
     need_admin()
     try:
         return consistency.sync([int(i) for i in photo_ids][:MAX_IDS], source, targets, fields)
-    except (ValueError, dbsync.SyncError) as e:
+    except (ValueError, writes.LibraryError) as e:
         raise ToolError(str(e))
 
 
 @server.tool(annotations=WRITES)
 def rewrite_sidecars(photo_ids: list[int]) -> dict:
-    """Rewrite these photos' XMP sidecars (tag list and face regions) from digiKam's database, as the viewer does
-    after a tag or face change: for when the database was changed outside the viewer. Each sidecar is backed up
+    """Rewrite these photos' XMP sidecars (tag list and face regions) from the library, as ioPix does
+    after a tag or face change: for a sidecar that fell behind. Each sidecar is backed up
     before its first change. Returns {photos, tags_failed, regions}. Admins only."""
     need_admin()
     ids = [int(i) for i in photo_ids][:REWRITE_SIDECARS_MAX]
-    paths = dict(dbsync.photo_paths(ids))
+    paths = dict(writes.photo_paths(ids))
     failed = edits.rewrite_tags([{"id": i, "path": p} for i, p in paths.items()])
     regions = facemgr.write_regions_many(list(paths))
     return {"photos": len(paths), "tags_failed": failed, "regions": {str(k): v for k, v in regions.items()}}
@@ -128,7 +120,7 @@ def face_quality() -> dict:
 
 @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False))
 def rename_folder(folder: str, new_name: str) -> dict:
-    """Rename a folder (its last path segment) on disk and in digiKam's database, exactly as the Folders page does:
+    """Rename a folder (its last path segment) on disk and in the library, exactly as the Folders page does:
     subfolders and sidecars follow, backups move with it. folder: its id or path (e.g. "2022/20221008 Soccer").
     digiKam must be closed. Admins only."""
     need_admin()
@@ -139,7 +131,7 @@ def rename_folder(folder: str, new_name: str) -> dict:
         con.close()
     try:
         r = organize.rename_folder(aid, new_name)
-    except SyncError as e:
+    except LibraryError as e:
         raise ToolError(str(e))
     events.after_write()
     return r
@@ -148,21 +140,20 @@ def rename_folder(folder: str, new_name: str) -> dict:
 @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False))
 def tag_op(op: Literal["person", "notperson", "merge", "rename", "move", "add"], tag_id: int = 0,
            into: int = 0, name: str = "", parent: int = 0) -> dict:
-    """Change a tag exactly as the Tags page does (digiKam's database backed up first, sidecars rewritten after, an
+    """Change a tag exactly as the Tags page does (sidecars rewritten after, an
     Edit log entry per photo): person = mark a keyword tag as a person; notperson = undo that; merge = move everything
     on tag_id (photos, face boxes) to the person or tag `into`, then remove tag_id; rename (name); move (parent, 0 = top
-    level); add (name inside parent). Ids are those of list_tags/list_people. digiKam must be closed unless the viewer
-    runs without it. Admins only."""
+    level); add (name inside parent). Ids are those of list_tags/list_people. Admins only."""
     need_admin()
-    if not (config.DB_WRITE and edits.available()):
-        raise ToolError("Tag management is turned off (needs DB_WRITE and EDITING)")
+    if not (edits.available()):
+        raise ToolError("Tag management is turned off (EDITING=0)")
     body = {"op": op, "id": tag_id, "into": into, "name": name, "parent": parent or None}
     until = time.time() + TAG_WAIT_SECONDS  # the previous change's sidecars are still being written: wait for them, as a person would
     while tagmanager.pending_jobs() and time.time() < until:
         time.sleep(0.5)
     try:
         r = tagmanager.apply(body)
-    except (SyncError, ValueError) as e:
+    except (LibraryError, ValueError) as e:
         raise ToolError(str(e))
     events.kick()
     return r
@@ -316,7 +307,7 @@ def set_date_hint(folder: str, not_before: Optional[int] = None, not_after: Opti
 @server.tool(annotations=WRITES)
 def run_analysis(job: str = "all", reset: bool = False) -> dict:
     """Start a background analysis as Settings › AI does: job is all, embeddings, quality, vision, objects,
-    captions, looks, faces, ages, jerseys, clothing, rotation, videos or facedetect (facedetect writes faces into digiKam's database). Without reset only
+    captions, looks, faces, ages, jerseys, clothing, rotation, videos or facedetect (facedetect writes faces into the library). Without reset only
     new or changed photos are looked at; with reset that analysis starts over. A job that job_queue lists as paused
     runs again when it is named here (or with all). Follow it with job_queue. Admins only."""
     need_admin()
@@ -330,14 +321,12 @@ def run_analysis(job: str = "all", reset: bool = False) -> dict:
 @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False))
 def face_cleanup(files: bool = False) -> dict:
     """Remove the near-duplicate face regions, exactly as Settings › Library › Face quality > Remove duplicates: one region
-    of each group is kept, digiKam's database is backed up first, those photos' sidecars are rewritten (not the
+    of each group is kept, those photos' sidecars are rewritten (not the
     image files) and each photo gets a change-log entry. files=True, once that has finished: the image files of
     the cleaned photos that still carry the duplicates are rewritten too (each backed up first, pixels checked
     unchanged). Runs in the background; face_quality shows progress. Admins only."""
     need_admin()
-    if not config.DB_WRITE:
-        raise ToolError("Writing to digiKam's database is turned off")
     try:
         return {"photos": facequality.fix_files() if files else facequality.fix_near_duplicates()}
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         raise ToolError(str(e))

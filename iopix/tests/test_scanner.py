@@ -1,7 +1,6 @@
-"""The file scanner: digiKam's unique hash reproduced, full rows for uploads, and the collection scan finding new,
+"""The file scanner: a file's fingerprint, full rows for uploads, and the scan of the library's folders finding new,
 changed and vanished files and folders, with the guard against an unmounted disk."""
 import shutil
-import sqlite3
 import subprocess
 from pathlib import Path
 
@@ -9,10 +8,11 @@ import pytest
 
 from iopix.photos import edits, scanner
 from iopix.data import index
+from helpers import library
 
 
 def _db(lib):
-    return sqlite3.connect(lib["db"])
+    return library(lib)
 
 
 def _path(lib, rel, name):
@@ -20,7 +20,7 @@ def _path(lib, rel, name):
 
 
 def _photo_with(lib, where: str):
-    """(id, path, album id) of a JPEG digiKam scanned whose file is unchanged since (same size)."""
+    """(id, path, album id) of a JPEG in the library whose file is unchanged since it was taken in (same size)."""
     con = _db(lib)
     try:
         for iid, rel, name, size, album in con.execute(
@@ -35,42 +35,42 @@ def _photo_with(lib, where: str):
 
 
 def _forget(lib, ids, files=()):
-    from helpers import forget_identity
     con = _db(lib)
     for t in ("ImageInformation", "ImageMetadata", "ImagePositions", "ImageComments", "ImageCopyright", "ImageTags", "ImageTagProperties", "VideoMetadata", "ImageProperties"):
         con.executemany(f"DELETE FROM {t} WHERE imageid = ?", [(i,) for i in ids])
     con.executemany("DELETE FROM Images WHERE id = ?", [(i,) for i in ids])
     con.commit(); con.close()
-    forget_identity(ids)
     for f in files:
         Path(f).unlink(missing_ok=True); Path(str(f) + ".xmp").unlink(missing_ok=True)
     index.build()
 
 
-def test_unique_hash_is_digikams(lib):
-    """Against the source library the fixture is cut from (read only): files digiKam hashed and nobody changed since."""
-    from conftest import SRC_DB, SRC_ROOT, SYNTHETIC
-    if SYNTHETIC:
-        pytest.skip("needs files digiKam itself hashed: the library made from scratch has its hashes from the same formula")
-    con = sqlite3.connect(f"file:{SRC_DB}?mode=ro", uri=True)
-    try:
-        version = int((con.execute("SELECT value FROM Settings WHERE keyword = 'uniqueHashVersion'").fetchone() or ["1"])[0])
-        rows = con.execute("SELECT a.relativePath, i.name, i.uniqueHash, i.fileSize FROM Images i JOIN Albums a ON a.id = i.album "
-                           "WHERE i.status = 1 AND i.uniqueHash IS NOT NULL ORDER BY i.id DESC LIMIT 400").fetchall()
-    finally:
-        con.close()
-    if version < 2:
-        pytest.skip("the source library uses digiKam's old Exif-based hash")
-    checked = 0
-    for rel, name, uh, size in rows:
-        p = Path(SRC_ROOT) / rel.strip("/") / name
-        if p.exists() and p.stat().st_size == size:
-            assert scanner.unique_hash(str(p), version) == uh, p
-            checked += 1
-    assert checked >= 10, checked
+def test_the_fingerprint_reads_the_start_of_a_file_and_five_blocks_of_the_rest(tmp_path):
+    """Version 3: the first 100 kB and five 25 kB blocks spread over what follows, so a large video is fingerprinted
+    without being read through. Version 2: the first and the last 100 kB."""
+    import hashlib
+    import random
+    data = random.Random(7).randbytes(1_000_000)
+    f = tmp_path / "big.bin"
+    f.write_bytes(data)
+    head, block = 100 * 1024, 25 * 1024
+    step = (len(data) - head - block) // 5 + 1
+    want = hashlib.md5(data[:head])
+    for k in range(1, 6):
+        at = min(step * k + head, len(data) - block)
+        want.update(data[at:at + block])
+    assert scanner.unique_hash(str(f), 3) == want.hexdigest()
+    assert scanner.unique_hash(str(f), 2) == hashlib.md5(data[:head] + data[-head:]).hexdigest()
+    small = tmp_path / "small.bin"
+    small.write_bytes(data[:5000])
+    assert scanner.unique_hash(str(small), 3) == hashlib.md5(data[:5000]).hexdigest(), "a small file is read whole"
+    changed = bytearray(data); changed[head + step + 10] ^= 1
+    f.write_bytes(bytes(changed))
+    assert scanner.unique_hash(str(f), 3) != want.hexdigest(), "a byte inside a block changes it"
+    assert scanner.unique_hash(str(tmp_path / "missing.bin"), 3) is None
 
 
-def test_upload_gets_the_rows_digikams_scan_writes(client, lib, tmp_path):
+def test_an_upload_gets_every_row_a_scanned_photo_has(client, lib, tmp_path):
     src_id, src, album = _photo_with(lib, "i.id IN (SELECT imageid FROM ImageMetadata WHERE make IS NOT NULL) AND i.id IN (SELECT imageid FROM ImagePositions)")
     con = _db(lib)
     meta = con.execute("SELECT make, model, lens, aperture, focalLength, exposureTime, sensitivity FROM ImageMetadata WHERE imageid = ?", (src_id,)).fetchone()
@@ -90,7 +90,7 @@ def test_upload_gets_the_rows_digikams_scan_writes(client, lib, tmp_path):
     try:
         con = _db(lib)
         img = con.execute("SELECT uniqueHash, fileSize, modificationDate FROM Images WHERE id = ?", (nid,)).fetchone()
-        assert img[0] == scanner.unique_hash(str(dest), scanner.hash_version()) and img[1] == dest.stat().st_size and img[2], "digiKam's hash, size and time"
+        assert img[0] == scanner.unique_hash(str(dest), scanner.hash_version()) and img[1] == dest.stat().st_size and img[2], "the fingerprint, size and time"
         m2 = con.execute("SELECT make, model, lens, aperture, focalLength, exposureTime, sensitivity FROM ImageMetadata WHERE imageid = ?", (nid,)).fetchone()
         assert m2[:3] == meta[:3] and abs(m2[3] - meta[3]) < 0.01 and abs(m2[4] - meta[4]) < 0.01 and m2[6] == meta[6], (m2, meta)
         p2 = con.execute("SELECT latitudeNumber, longitudeNumber FROM ImagePositions WHERE imageid = ?", (nid,)).fetchone()
@@ -103,7 +103,8 @@ def test_upload_gets_the_rows_digikams_scan_writes(client, lib, tmp_path):
         tid = r.json()["added"][0]["id"]
         con = _db(lib)
         tags = lambda i: sorted(t for (t,) in con.execute("SELECT tagid FROM ImageTags WHERE imageid = ?", (i,)))
-        assert tags(tid) == tags(src_id), "a copy of a known file keeps its tags, faces and labels"
+        same = con.execute("SELECT id, album, status, name FROM Images WHERE uniqueHash = (SELECT uniqueHash FROM Images WHERE id = ?)", (src_id,)).fetchall()
+        assert tags(tid) == tags(src_id), f"a copy of a known file keeps its tags and faces (rows with its fingerprint: {same})"
         con.close()
         _forget(lib, [tid], [_path(lib, f["rel"], "zz-scan-twin.jpg")])
     finally:
@@ -118,9 +119,8 @@ def test_scan_finds_new_changed_and_vanished_files(client, lib, tmp_path):
     added = newdir / "found.jpg"
     shutil.copy(src, added)
     subprocess.run([*edits.exiftool_cmd(), "-q", "-overwrite_original", "-Comment=found by the scanner", str(added)], check=True)
-    assert client.post("/api/settings", json={"file_scanner": True, "scan_interval": 5}).status_code == 200
-    st = client.get("/api/scan").json()
-    assert st["enabled"] and st["interval"] == 5
+    assert client.post("/api/settings", json={"scan_interval": 5}).status_code == 200
+    assert client.get("/api/scan").json()["interval"] == 5
     try:
         s = scanner.scan()
         assert s["error"] is None and s["added"] == 1 and s["folders"] >= 2, s  # and the root folder row, when the library had none
@@ -142,7 +142,7 @@ def test_scan_finds_new_changed_and_vanished_files(client, lib, tmp_path):
         con = _db(lib)
         assert con.execute("SELECT fileSize FROM Images WHERE id = ?", (nid,)).fetchone()[0] == added.stat().st_size
         con.close()
-        # gone from disk: status 3 and no album, as digiKam's scanner leaves it
+        # gone from disk: status 3 and no album
         added.unlink()
         s = scanner.scan()
         assert s["removed"] == 1, s
@@ -150,7 +150,7 @@ def test_scan_finds_new_changed_and_vanished_files(client, lib, tmp_path):
         assert con.execute("SELECT status, album FROM Images WHERE id = ?", (nid,)).fetchone() == (3, None)
         con.close()
     finally:
-        client.post("/api/settings", json={"file_scanner": False})
+        client.post("/api/settings", json={"scan_interval": 15})
         shutil.rmtree(root / "zz-scan-new", ignore_errors=True)
         con = _db(lib)
         ids = [r[0] for r in con.execute("SELECT id FROM Images WHERE name = 'found.jpg'")]
@@ -159,26 +159,26 @@ def test_scan_finds_new_changed_and_vanished_files(client, lib, tmp_path):
 
 
 def test_an_empty_or_missing_root_is_left_alone(lib, monkeypatch, tmp_path):
-    from iopix.digikam import dkdb
+    from iopix.library import db as libdb
     empty = tmp_path / "unmounted"
     empty.mkdir()
-    con = dkdb.connect()
+    con = library()
     try:
-        roots = dkdb.root_paths(con)
+        roots = libdb.root_paths(con)
     finally:
         con.close()
-    con = sqlite3.connect(lib["db"])
+    con = library(lib)
     present = con.execute("SELECT count(*) FROM Images WHERE status = 1").fetchone()[0]
     con.close()
-    monkeypatch.setattr(dkdb, "root_paths", lambda con: {k: str(empty) for k in roots})
+    monkeypatch.setattr(libdb, "root_paths", lambda con: {k: str(empty) for k in roots})
     s = scanner.scan()
     assert s["removed"] == 0 and any("unmounted" in x or "left alone" in x for x in s["skipped"]), s
-    con = sqlite3.connect(lib["db"])
+    con = library(lib)
     assert present and con.execute("SELECT count(*) FROM Images WHERE status = 1").fetchone()[0] == present, "nothing was marked removed"
     con.close()
 
 
-def test_regions_are_read_as_digikam_reads_them():
+def test_regions_are_read_in_the_file_s_own_pixel_grid():
     """MWG regions, then MP regions for names MWG lacks (name-only ones too); the whole frame and non-faces left out;
     a list without its size placed on the file's size; "/" in a name becomes a backslash."""
     from iopix.photos import scanner
@@ -224,15 +224,14 @@ def test_apple_regions_on_the_sensor_grid_land_on_the_face():
 def test_faces_from_a_file_use_its_own_keyword_and_unnamed_faces_assign_no_tag(lib):
     """A face named "Zz Kw Person" on a photo that has the keyword People/Zz Fam/Zz Kw Person: that keyword becomes the
     person (one tag, not two); an unnamed face is an Unknown face without the Unknown tag on the photo."""
-    import sqlite3
-    from iopix.digikam import dbsync, dkdb
+    from iopix.library import writes
     from iopix.photos import scanner
     from iopix.faces.facemgr import special_tags
-    d = {"ImageWidth": 1000, "ImageHeight": 500, "TagsList": ["People/Zz Fam/Zz Kw Person"],
+    d = {"ImageWidth": 1000, "ImageHeight": 500, "HierarchicalSubject": ["People|Zz Fam|Zz Kw Person"],
          "RegionInfo": {"AppliedToDimensions": {"W": 1000, "H": 500}, "RegionList": [
              {"Name": "Zz Kw Person", "Type": "Face", "Area": {"X": 0.5, "Y": 0.5, "W": 0.1, "H": 0.2}},
              {"Type": "Face", "Area": {"X": 0.2, "Y": 0.5, "W": 0.1, "H": 0.2}}]}}
-    dk = sqlite3.connect(lib["db"])
+    dk = library(lib)
     album = dk.execute("SELECT album FROM Images WHERE status = 1 LIMIT 1").fetchone()[0]
     iid = dk.execute("INSERT INTO Images (album, name, status, category) VALUES (?, 'zz-scan-probe.jpg', 1, 1)", (album,)).lastrowid
     dk.commit(); dk.close()
@@ -241,9 +240,9 @@ def test_faces_from_a_file_use_its_own_keyword_and_unnamed_faces_assign_no_tag(l
     _I.new("RGB", (1000, 500)).save(probe)
     try:
         rows = scanner.rows_for(str(probe), d, 1)
-        with dbsync.write_transaction(dkdb.sqlite_path(), False) as con:
+        with writes.write_transaction() as con:
             scanner.write_rows(con, iid, rows, scanner.Tags(con), special_tags(con), full=True)
-        dk = sqlite3.connect(lib["db"])
+        dk = library(lib)
         tags = {r[1]: r[0] for r in dk.execute("SELECT id, name FROM Tags WHERE name = 'Zz Kw Person'")}
         assert len(dk.execute("SELECT id FROM Tags WHERE name = 'Zz Kw Person'").fetchall()) == 1, "one tag, not two"
         tid = tags["Zz Kw Person"]
@@ -255,7 +254,7 @@ def test_faces_from_a_file_use_its_own_keyword_and_unnamed_faces_assign_no_tag(l
         dk.close()
     finally:
         probe.unlink(missing_ok=True)
-        dk = sqlite3.connect(lib["db"])
+        dk = library(lib)
         for t in ("ImageTags", "ImageTagProperties", "ImageInformation", "ImageMetadata", "ImagePositions", "ImageComments", "ImageCopyright"):
             dk.execute(f"DELETE FROM {t} WHERE imageid = ?", (iid,))
         dk.execute("DELETE FROM Images WHERE id = ?", (iid,))
@@ -266,12 +265,12 @@ def test_faces_from_a_file_use_its_own_keyword_and_unnamed_faces_assign_no_tag(l
 
 
 def test_a_file_of_an_unknown_kind_is_not_reported_gone(lib, tmp_path):
-    """digiKam knows more formats than the viewer reads: a .crw row stays as it is, and a present file whose name
+    """A library can hold formats ioPix does not read: a .crw row stays as it is, and a present file whose name
     the listing spells in NFD is not "gone" either: its row takes the folder's spelling (so its path is the file's)
     and the file is not added a second time."""
     from iopix.photos import scanner
-    import sqlite3, unicodedata
-    con = sqlite3.connect(lib["db"])
+    import unicodedata
+    con = library(lib)
     pid, name, album = con.execute("SELECT i.id, i.name, i.album FROM Images i WHERE i.status = 1 LIMIT 1").fetchone()
     rel = con.execute("SELECT relativePath FROM Albums WHERE id = ?", (album,)).fetchone()[0]
     con.close()
@@ -279,27 +278,27 @@ def test_a_file_of_an_unknown_kind_is_not_reported_gone(lib, tmp_path):
     src = folder / name
     crw = folder / "old.crw"; shutil.copy2(src, crw)
     nfd = folder / unicodedata.normalize("NFD", "café.jpg"); shutil.copy2(src, nfd)
-    con = sqlite3.connect(lib["db"])
+    con = library(lib)
     con.execute("INSERT INTO Images (album, name, status, category, modificationDate, fileSize, uniqueHash) VALUES (?, 'old.crw', 1, 1, '2020-01-01T00:00:00', 1, 'x')", (album,))
     con.execute("INSERT INTO Images (album, name, status, category, modificationDate, fileSize, uniqueHash) VALUES (?, ?, 1, 1, '2020-01-01T00:00:00', 1, 'y')", (album, unicodedata.normalize("NFC", "café.jpg")))
     con.commit(); con.close()
     try:
-        scanner.scan(require_digikam_closed=False)
-        con = sqlite3.connect(lib["db"])
+        scanner.scan()
+        con = library(lib)
         both = (unicodedata.normalize("NFC", "café.jpg"), unicodedata.normalize("NFD", "café.jpg"))
         rows = {r[0]: r[1] for r in con.execute("SELECT name, status FROM Images WHERE album = ? AND name IN ('old.crw', ?, ?)", (album, *both))}
         con.close()
         assert rows == {"old.crw": 1, both[1]: 1}, rows
     finally:
         crw.unlink(missing_ok=True); nfd.unlink(missing_ok=True)
-        con = sqlite3.connect(lib["db"]); con.execute("DELETE FROM Images WHERE name IN ('old.crw', ?, ?)", (unicodedata.normalize("NFC", "café.jpg"), unicodedata.normalize("NFD", "café.jpg"))); con.commit(); con.close()
+        con = library(lib); con.execute("DELETE FROM Images WHERE name IN ('old.crw', ?, ?)", (unicodedata.normalize("NFC", "café.jpg"), unicodedata.normalize("NFD", "café.jpg"))); con.commit(); con.close()
 
 
 def test_a_stale_twin_whose_file_another_row_holds_is_removed(lib):
     """Two rows for one file, "café.jpg" spelled both ways, the folder holding the decomposed one (what an older
     scanner left behind): the row whose spelling is not on disk goes, as a vanished file's does; the other stays."""
-    import sqlite3, unicodedata
-    con = sqlite3.connect(lib["db"])
+    import unicodedata
+    con = library(lib)
     pid, name, album = con.execute("SELECT i.id, i.name, i.album FROM Images i WHERE i.status = 1 LIMIT 1").fetchone()
     rel = con.execute("SELECT relativePath FROM Albums WHERE id = ?", (album,)).fetchone()[0]
     nfc, nfd = unicodedata.normalize("NFC", "twin-é.jpg"), unicodedata.normalize("NFD", "twin-é.jpg")
@@ -311,15 +310,15 @@ def test_a_stale_twin_whose_file_another_row_holds_is_removed(lib):
     kept = cur.lastrowid
     con.commit(); con.close()
     try:
-        s = scanner.scan(require_digikam_closed=False)
+        s = scanner.scan()
         assert s["error"] is None and s["added"] == 0, s
-        con = sqlite3.connect(lib["db"])
+        con = library(lib)
         st = dict(con.execute("SELECT id, status FROM Images WHERE id IN (?, ?)", (stale, kept)).fetchall())
         con.close()
         assert st == {stale: 3, kept: 1}, st
     finally:
         (folder / nfd).unlink(missing_ok=True)
-        con = sqlite3.connect(lib["db"]); con.execute("DELETE FROM Images WHERE id IN (?, ?)", (stale, kept)); con.commit(); con.close()
+        con = library(lib); con.execute("DELETE FROM Images WHERE id IN (?, ?)", (stale, kept)); con.commit(); con.close()
 
 
 def test_a_file_name_is_never_read_as_exiftool_arguments(tmp_path, monkeypatch):

@@ -189,10 +189,6 @@ def download_photos(root: Path) -> int:
 
 
 def seed(people: dict) -> None:
-    from iopix.digikam import dkdb
-    if not dkdb.no_digikam():
-        log.info("demo: ioPix works on a digiKam library here; no demo photos are added to it")
-        return
     root = Path(config.PHOTOS_ROOT)
     root.mkdir(parents=True, exist_ok=True)
     try:
@@ -204,11 +200,11 @@ def seed(people: dict) -> None:
     if not n:
         n = write_photos(root)
     from iopix.photos import scanner
-    res = scanner.scan(require_digikam_closed=False)
+    res = scanner.scan()
     log.info("demo: %d photos written, the scanner added %s", n, res.get("added"))
     from iopix.hooks import set_person
-    from iopix.digikam import library
-    con = library.connect()
+    from iopix.library import tables
+    con = tables.connect()
     try:
         top = con.execute("SELECT id FROM Tags WHERE name = 'People' AND pid = 0").fetchone()
         tags = {r[1]: r[0] for r in con.execute("SELECT id, name FROM Tags WHERE pid = ?", (top[0],))} if top else {}

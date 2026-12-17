@@ -1,15 +1,12 @@
-"""Metadata consistency: compares what digiKam's database, the XMP sidecar and
-the image file itself say about each photo, and can bring them into line in a
-direction you choose.
+"""Metadata consistency: compares what the library, the XMP sidecar and the image file itself say about
+each photo, and can bring them into line in a direction you choose.
 
-Compared fields: rating, pick label, color label, title, caption, tags.
-Values are read with exiftool from the sidecar and from the file (its embedded
-XMP), and straight from digiKam's database (read-only). Results are stored in
-the viewer's own database (appdb.py) so the report can be browsed without rescanning.
+Compared fields: rating, title, caption, tags, date taken, position.
+Values are read with exiftool from the sidecar and from the file (its embedded XMP), and straight from the
+library. Results are stored in ioPix's database (appdb.py) so the report can be browsed without rescanning.
 
-Syncing writes with the same code paths as editing: digiKam's writers for the
-sidecar / file (edits.write_args), and dbsync for the database (digiKam closed,
-backup first).
+Syncing writes with the same code paths as editing: edits.write_args for the sidecar and the file, and
+writes.apply_edits for the library.
 """
 import contextvars
 import json
@@ -23,24 +20,24 @@ import time
 
 from iopix import config, jobs
 from iopix.ai import analysis
-from iopix.digikam import dbsync, dkdb
+from iopix.library import db as libdb, writes
 from iopix.photos import edits, history
 from iopix.data import index, appdb
-from iopix.digikam.dkdb import chunked, in_chunks
+from iopix.library.db import chunked, in_chunks
 from iosuite_shared.errors import Invalid
 
 CHECK_VERSION = 2  # bumped when the check compares more: every photo is looked at again by "Check new and changed photos"
-FIELDS = ["rating", "title", "caption", "tags", "taken", "gps"]  # what the viewer shows and edits (digiKam's pick and colour labels are not offered)
+FIELDS = ["rating", "title", "caption", "tags", "taken", "gps"]  # what ioPix shows and edits
 SOURCES = ["db", "sidecar", "file"]
 log = logging.getLogger("iopix.photos.consistency")
 progress = jobs.Progress("consistency", mismatched=0, scanned_at=None)
 READ_TIMEOUT = 30  # a read of the viewer database may wait behind a job's long write transaction (as analysis.READ_TIMEOUT)
-TAGS_XMP = ["XMP-digiKam:TagsList", "XMP-microsoft:LastKeywordXMP", "XMP-lr:HierarchicalSubject", "XMP-mediapro:CatalogSets"]
-READ_TAGS = ["-XMP-xmp:Rating", "-XMP-digiKam:PickLabel", "-XMP-digiKam:ColorLabel", "-XMP-dc:Title", "-XMP-dc:Description",
+TAGS_XMP = ["XMP-lr:HierarchicalSubject", "XMP-microsoft:LastKeywordXMP", "XMP-mediapro:CatalogSets"]
+READ_TAGS = ["-XMP-xmp:Rating", "-XMP-dc:Title", "-XMP-dc:Description",
              *["-" + t for t in TAGS_XMP], "-DateTimeOriginal", "-GPSLatitude", "-GPSLongitude", "-GPSAltitude"]
-# exiftool's JSON keys for READ_TAGS; the tag lists in the order digiKam prefers them
-TAG_KEYS = ("TagsList", "LastKeywordXMP", "HierarchicalSubject", "CatalogSets")
-VALUE_KEYS = ("Rating", "PickLabel", "ColorLabel", "Title", "Description", *TAG_KEYS)
+# exiftool's JSON keys for READ_TAGS; the tag lists in the order they are preferred (as the file scanner reads them)
+TAG_KEYS = ("HierarchicalSubject", "LastKeywordXMP", "CatalogSets")
+VALUE_KEYS = ("Rating", "Title", "Description", *TAG_KEYS)
 
 
 def init():
@@ -53,7 +50,7 @@ def init():
 
 def _blank() -> dict:
     """What a photo with no metadata at all looks like (a fresh copy each time: tags is a list)."""
-    return {"rating": 0, "pick": 0, "color": 0, "title": "", "caption": "", "tags": [], "taken": None, "gps": "none"}
+    return {"rating": 0, "title": "", "caption": "", "tags": [], "taken": None, "gps": "none"}
 
 
 def _taken(v):
@@ -98,16 +95,16 @@ def same_value(field: str, a, b) -> bool:
 
 
 def edit_value(field: str, v):
-    """A normalised value as an edit carries it (edits.write_args / dbsync)."""
+    """A normalised value as an edit carries it (edits.write_args / writes)."""
     if field == "gps":
         return _gps_parts(v)
     return v
 
 
 def norm(field: str, v):
-    """A comparable form of a value: labels 0/absent/-1 are all 'none', text is stripped,
+    """A comparable form of a value: a rating 0/absent/-1 is 0, text is stripped,
     tags are a sorted list of paths."""
-    if field in ("rating", "pick", "color"):
+    if field == "rating":
         try:
             n = int(float(v)) if v not in (None, "") else 0
         except (TypeError, ValueError):
@@ -124,44 +121,37 @@ def norm(field: str, v):
 
 
 def _boxed_people(ids: list) -> dict:
-    """{photo id: {tag paths of the people with a face box on it}}, from digiKam's database."""
+    """{photo id: {tag paths of the people with a face box on it}}, from the library."""
     out = {}
     if not ids:
         return out
-    src = dkdb.connect()
+    src = libdb.connect()
     try:
-        tags = dkdb.tag_tree(src)
+        tags = libdb.tag_tree(src)
         for part in chunked(ids, 500):
             chunk = ",".join(str(int(x)) for x in part)
             for pid, tid in src.execute(f"SELECT imageid, tagid FROM ImageTagProperties WHERE imageid IN ({chunk}) AND property IN ('tagRegion', 'autodetectedFace')"):
                 if tid in tags:
-                    out.setdefault(pid, set()).add(dkdb.tag_path(tags, tid))
+                    out.setdefault(pid, set()).add(libdb.tag_path(tags, tid))
     finally:
         src.close()
     return out
 
 
 def db_values(photo_ids: list) -> dict:
-    """{id: {field: value}} from digiKam's database (read-only), as digiKam itself would write them."""
-    src = dkdb.connect(write=False)
+    """{id: {field: value}} from the library."""
+    src = libdb.connect()
     out = {}
     try:
-        tags = dkdb.tag_tree(src)
-        internal = {r[0] for r in src.execute("SELECT tagid FROM TagProperties WHERE property = 'internalTag'")}
-        pick_ids = {tid: index.PICK[n] for tid, (_, n) in tags.items() if n in index.PICK and tid in internal}
-        color_ids = {tid: index.COLOR[n] for tid, (_, n) in tags.items() if n in index.COLOR and tid in internal}
+        tags = libdb.tag_tree(src)
         for part in chunked(photo_ids, 500):
             chunk = ",".join(str(int(x)) for x in part)
             for pid, rating in src.execute(f"SELECT imageid, rating FROM ImageInformation WHERE imageid IN ({chunk})"):
                 out[pid] = {**_blank(), "rating": rating}
             for pid, tid in src.execute(f"SELECT imageid, tagid FROM ImageTags WHERE imageid IN ({chunk})"):
                 d = out.setdefault(pid, _blank())
-                if tid in pick_ids:
-                    d["pick"] = pick_ids[tid]
-                elif tid in color_ids:
-                    d["color"] = color_ids[tid]
-                elif tid in tags and tid not in internal:
-                    d["tags"].append(dkdb.tag_path(tags, tid))
+                if tid in tags:
+                    d["tags"].append(libdb.tag_path(tags, tid))
             for pid, typ, text in src.execute(
                     f"SELECT imageid, type, comment FROM ImageComments WHERE language = 'x-default' AND type IN (1, 3) "
                     f"AND imageid IN ({chunk}) ORDER BY CASE WHEN author IS NULL OR author = '' THEN 0 ELSE 1 END, id"):
@@ -204,7 +194,7 @@ def exif_read(paths: list) -> dict:
                 tags = r[key] if isinstance(r[key], list) else [r[key]]
                 break
         out[r.get("SourceFile")] = {
-            "rating": r.get("Rating"), "pick": r.get("PickLabel"), "color": r.get("ColorLabel"),
+            "rating": r.get("Rating"),
             "title": r.get("Title"), "caption": r.get("Description"), "tags": tags if tags is not None else [],
             # date and position: only when the copy has them (a sidecar without a date says nothing about it)
             "taken": _taken(r.get("DateTimeOriginal")),
@@ -216,7 +206,7 @@ def exif_read(paths: list) -> dict:
 
 
 def _can_hold_metadata(path: str) -> bool:
-    """A format digiKam writes into (whether or not this copy is writable right now)."""
+    """A format metadata is written into (whether or not this copy is writable right now)."""
     return os.path.splitext(path)[1].lower() in edits.INFILE_EXT
 
 
@@ -254,8 +244,8 @@ def compare(photos: list) -> list:
 # --------------------------------------------------------------------------
 
 def _cstamp(p: dict) -> str:
-    """The image file's stamp plus the sidecar's size and time: a sidecar rewritten by the viewer or by
-    digiKam (the image untouched) makes the photo "changed" for "Check new and changed photos"."""
+    """The image file's stamp plus the sidecar's size and time: a sidecar rewritten by ioPix or by
+    another program (the image untouched) makes the photo "changed" for "Check new and changed photos"."""
     try:
         st = os.stat(edits.sidecar_path(p["path"]))
         side = f"{st.st_size}.{int(st.st_mtime)}"
@@ -267,7 +257,7 @@ def _cstamp(p: dict) -> str:
 def scan(photos: list, rescan_all: bool = True):
     """Compare every given photo (rows with id, path, name, hash, size, modified) in the background."""
     init()
-    todo = list(photos)  # videos too: their sidecar against digiKam (the file itself is not read)
+    todo = list(photos)  # videos too: their sidecar against the library (the file itself is not read)
     if not rescan_all:
         con = appdb.connect(timeout=READ_TIMEOUT)
         try:
@@ -321,7 +311,7 @@ def summary() -> dict:
         scanned, mism, no_side, last = con.execute(
             "SELECT count(*), sum(mismatch > 0), sum(has_sidecar = 0), max(checked_at) FROM pix_metadata_check").fetchone()
         by_field = {f: 0 for f in FIELDS}
-        mism = 0  # counted from the stored records: a result kept from before a field was dropped (pick, colour) may name it
+        mism = 0  # counted from the stored records: a result kept from before a field was dropped may name it
         for (data,) in con.execute("SELECT data FROM pix_metadata_check WHERE mismatch > 0"):
             fs = [f for f in json.loads(data)["mismatch"] if f in by_field]
             for f in fs:
@@ -401,7 +391,7 @@ def forget(photo_ids: list):
 # --------------------------------------------------------------------------
 
 def _changes_from(values: dict, fields: list, db_tags: list) -> dict:
-    """An edit dict (as edits.apply / dbsync use) that makes a target look like `values`."""
+    """An edit dict (as edits.apply / writes use) that makes a target look like `values`."""
     ch = {}
     for f in fields:
         if f == "tags":
@@ -450,8 +440,8 @@ def sync(photo_ids: list, source: str, targets: list, fields: list = None) -> di
         v = read.get(src_path(p))
         return v if v and v.get("_present") else None  # no metadata block at all: nothing to copy (never "blank")
 
-    # a person with a face box on the photo is there because of the box, which lives in digiKam's database only: a
-    # sync never adds or removes such a person in a sidecar or file tag list, nor takes them off the database. A
+    # a person with a face box on the photo is there because of the box, which lives in the library only: a
+    # sync never adds or removes such a person in a sidecar or file tag list, nor takes them off the library. A
     # person without a box (tagged on a video, or on a photo without marking a face) is a keyword like any other
     boxed = _boxed_people([p["id"] for p in photos]) if "tags" in fields else {}
     is_person = (lambda pid, t: t in boxed.get(pid, ()))
@@ -462,7 +452,7 @@ def sync(photo_ids: list, source: str, targets: list, fields: list = None) -> di
         return [f for f in fields if f != "tags" or source == "db" or src_vals.get("_tags_present")]
 
     if "db" in targets:
-        pending = {}
+        changes = {}
         for p in photos:
             src_vals = source_values(p)
             if src_vals is None:
@@ -476,10 +466,10 @@ def sync(photo_ids: list, source: str, targets: list, fields: list = None) -> di
                 ch["add_tags"] = [t for t in ch["add_tags"] if not is_person(p["id"], t)]
             if "caption" in ch:
                 ch["caption_date"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-            pending[p["id"]] = ch
-        if pending:
-            res = dbsync.apply_pending(pending=pending)  # raises SyncError if digiKam is running
-            done += [pid for pid in pending if not any(s["id"] == pid for s in res["skipped"])]
+            changes[p["id"]] = ch
+        if changes:
+            res = writes.apply_edits(changes)
+            done += res["applied"]
             skipped += res["skipped"]
 
     file_targets = [t for t in targets if t in ("sidecar", "file")]
@@ -518,10 +508,8 @@ def sync(photo_ids: list, source: str, targets: list, fields: list = None) -> di
         skipped += [{"id": i, "reason": "exiftool could not write this file"} for i in failed]
         done += [i for i in dict.fromkeys(owner.values()) if i not in failed]
     done = sorted(set(done))
-    if source == "db" and done:  # the database was chosen as the truth: edits not in it yet are given up for these fields
-        edits.drop_pending_fields(done, fields)
     recheck(done)
-    labels = {"db": "the database", "sidecar": "the sidecar", "file": "the image file"}
+    labels = {"db": "the library", "sidecar": "the sidecar", "file": "the image file"}
     history.record([{"photo_id": pid, "action": "sync", "summary": f"Synced {', '.join(fields)} from {labels[source]} to {' and '.join(labels[t] for t in targets)}",
                      "path": stored.get(pid, {}).get("path")} for pid in done])
     return {"synced": len(done), "skipped": skipped}

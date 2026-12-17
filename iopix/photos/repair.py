@@ -12,8 +12,8 @@ import shutil
 import subprocess
 import tempfile
 
-from iopix.digikam import dbsync, dkdb
-from iopix.digikam.dbsync import SyncError
+from iopix.library import db as libdb, writes
+from iopix.library.db import LibraryError
 from iopix.photos import edits, history, scanner
 from iopix.data import index
 from iopix import thumbs
@@ -55,7 +55,7 @@ def _blank(src: str, dst: str, offset: int):
 
 def rewrap(path: str, work: str, ff: str):
     """(a clean copy of path in work, how it was made): the streams remuxed without re-encoding from the file as it
-    is, or with one of its movie headers set aside, whichever first decodes in full. SyncError when none does."""
+    is, or with one of its movie headers set aside, whichever first decodes in full. LibraryError when none does."""
     heads = [(k, off) for k, off, _n in _boxes(path) if k in ("moov", "hoov")]
     tries = [("as it is", None)] + [(f"the {k} header at byte {off} set aside", off) for k, off in heads]
     ext = os.path.splitext(path)[1]
@@ -69,27 +69,26 @@ def rewrap(path: str, work: str, ff: str):
                               "-map_metadata", "0", "-movflags", "+faststart+use_metadata_tags", out], capture_output=True, text=True, timeout=600)
         if res.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0 and _decodes(ff, out):
             return out, label
-    raise SyncError("No repair made it play: the video data itself may be damaged; the file was left as it is")
+    raise LibraryError("No repair made it play: the video data itself may be damaged; the file was left as it is")
 
 
-def video(pid: int, require_digikam_closed: bool = True) -> dict:
+def video(pid: int) -> dict:
     """Repair one video in place. Returns {id, fixed_by, size_before, size_after, duration}."""
     ff = shutil.which("ffmpeg")
     if not ff:
-        raise SyncError("ffmpeg is not installed on the server")
+        raise LibraryError("ffmpeg is not installed on the server")
     con = index.open_index()
     try:
         r = con.execute("SELECT path, video FROM photos WHERE id = ?", (int(pid),)).fetchone()
     finally:
         con.close()
     if not r:
-        raise SyncError("That photo is not in the library")
+        raise LibraryError("That photo is not in the library")
     path, is_video = r
     if not is_video:
-        raise SyncError("Only videos are repaired here")
+        raise LibraryError("Only videos are repaired here")
     if _decodes(ff, path):
         return {"id": pid, "fixed_by": None, "note": "it already plays: nothing to repair"}
-    dbsync.preflight(dkdb.sqlite_path(), require_digikam_closed, "the video")
     work = tempfile.mkdtemp(prefix=".iopix-repair-", dir=os.path.dirname(path))
     try:
         out, label = rewrap(path, work, ff)
@@ -97,7 +96,7 @@ def video(pid: int, require_digikam_closed: bool = True) -> dict:
         subprocess.run([*edits.exiftool_cmd(), "-q", "-m", "-overwrite_original", "-tagsfromfile", path, "-all:all", "-Keys:all", out],
                        capture_output=True, text=True, timeout=300)
         if not _decodes(ff, out):
-            raise SyncError("The repaired copy did not play after its metadata was copied back; the file was left as it is")
+            raise LibraryError("The repaired copy did not play after its metadata was copied back; the file was left as it is")
         before = os.path.getsize(path)
         backup = edits.backup_original(path)  # the original, kept (the change log's "Restore original file")
         shutil.copystat(path, out)
@@ -106,8 +105,8 @@ def video(pid: int, require_digikam_closed: bool = True) -> dict:
         shutil.rmtree(work, ignore_errors=True)
     meta = scanner.read([path]).get(path) or {}
     rows = scanner.rows_for(path, meta, 2)
-    st = dkdb.file_stamp(path)
-    with dbsync.write_transaction(dkdb.sqlite_path(), require_digikam_closed) as con:
+    st = libdb.file_stamp(path)
+    with writes.write_transaction() as con:
         version = scanner.hash_version(con)
         con.execute("UPDATE Images SET uniqueHash = ?, fileSize = ?, modificationDate = ? WHERE id = ?",
                     (scanner.unique_hash(path, version), st[1] if st else None, st[0] if st else None, int(pid)))

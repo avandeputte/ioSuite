@@ -6,7 +6,7 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 from iopix.data import state as appstate
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import in_chunks
 from iopix import access, users
 from iosuite_shared.http import jresp, json_body
 from iopix.runtime import db

@@ -29,7 +29,7 @@ import time
 from iopix import config
 from iopix.ai.semantic import enabled, semantic
 from iopix.data import index, appdb
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import in_chunks
 from iopix.faces import ages
 from iopix.photos import history
 from iosuite_shared.errors import Invalid

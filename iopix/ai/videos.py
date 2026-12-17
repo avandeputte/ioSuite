@@ -29,7 +29,7 @@ from iopix import jobs, thumbs
 from iopix.ai import analysis, models  # the module, not its names: analysis is still loading when the index imports this (a cycle)
 from iopix.ai.scanjob import ScanJob
 from iopix.data import appdb
-from iopix.digikam.dkdb import chunked
+from iopix.library.db import chunked
 
 try:
     import numpy as np

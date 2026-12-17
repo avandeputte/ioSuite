@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers import need_tool
+from helpers import need_tool, library, undo_edits
 
 need_tool("playwright", module_level=True)
 from playwright.sync_api import TimeoutError as PWTimeout, expect  # noqa: E402
@@ -496,8 +496,7 @@ def test_face_quality_page_and_adjusting_a_box(page, server):
 
 def test_accept_as_it_is_removes_only_that_entry(page, server, lib):
     """Accepting one photo folds its entry away in place: the page is not redrawn, so the spot is kept."""
-    import sqlite3 as _s
-    dk = _s.connect(lib["db"])
+    dk = library(lib)
     unknown = dk.execute("SELECT tagid FROM TagProperties WHERE property = 'unknownPerson'").fetchone()[0]
     pids = [i for i in lib["ids"][30:] if i not in lib["with_faces"]][:2]
     saved = {p: dk.execute("SELECT imageid, tagid, property, value FROM ImageTagProperties WHERE imageid = ?", (p,)).fetchall() for p in pids}
@@ -518,7 +517,7 @@ def test_accept_as_it_is_removes_only_that_entry(page, server, lib):
         assert sec.locator(".hrow").count() == before - 1
         assert page.evaluate("document.querySelector('.qsec').dataset.mark") == "kept", "the page was not redrawn"
     finally:
-        dk = _s.connect(lib["db"])
+        dk = library(lib)
         for p in pids:
             dk.execute("DELETE FROM ImageTagProperties WHERE imageid = ?", (p,))
             dk.executemany("INSERT INTO ImageTagProperties VALUES (?,?,?,?)", saved[p])
@@ -718,7 +717,7 @@ def test_map_place_mode_shows_the_tray(page, server):
             return d if d.get("extra", {}).get("gpsAccuracy") else None
         d = _eventually(placed) or _get(server, f"/api/photo/{pid}")
         assert d["extra"]["gpsAccuracy"] == 5000 and d["alt"] is None, d.get("extra")
-        _post(server, "/api/edit/revert", {"ids": [pid]})
+        undo_edits(server, [pid])
     page.locator(".mapbar button:has-text('Done placing')").click()
     page.wait_for_selector(".mapbar button:has-text('Place photos')", timeout=10000)
     assert page.locator(".maptray").count() == 0
@@ -810,7 +809,7 @@ def test_several_unlocated_photos_get_one_location_together(page, server, lib):
         for i in ids:
             assert _eventually(lambda: abs((_get(server, f"/api/photo/{i}").get("lat") or 0) - 40.3834) < 1e-4), "saved on the server"
     finally:
-        _post(server, "/api/edit/revert", {"ids": ids})
+        undo_edits(server, ids)
 
 def test_quality_page_keeps_its_place_after_an_edit_in_the_viewer(page, server, lib):
     """A photo opened from the No location report and given a place in the viewer: closing the viewer must not draw the
@@ -846,7 +845,7 @@ def test_quality_page_keeps_its_place_after_an_edit_in_the_viewer(page, server, 
         page.wait_for_timeout(800)  # a fixed wait on purpose: the report must NOT be drawn again, and nothing marks a redraw that does not happen
         assert page.evaluate("document.querySelector('.qsec[data-check=nolocation]')?.dataset.mark") == "kept", "closing the viewer drew the report again"
     finally:
-        _post(server, "/api/edit/revert", {"ids": [pid]})
+        undo_edits(server, [pid])
 
 def test_badges_on_thumbnails_outside_the_photos_grid(page, server):
     """The favorite, face-tag and GPS badges of the Photos grid also mark the thumbnails of Explore › Rediscover
@@ -934,7 +933,7 @@ def test_a_library_change_does_not_redraw_the_page_being_looked_at(browser, serv
         now = page.evaluate(_WHAT_IS_THERE)
         assert now == seen, f"{view}: Show changes moved the page (scroll {top} -> {page.locator('#main').evaluate('m => m.scrollTop')}): {seen} / {now}"
     finally:
-        call("/api/edit/revert", {"ids": [pid]})
+        undo_edits(server, [pid])
         ctx.close()
     assert not errors, "uncaught JS errors: " + "; ".join(errors)[:500]
 
@@ -1094,7 +1093,7 @@ def test_date_suggestions_use_saves_the_year_only(page, server, lib):
         expect(_cards(page)).to_have_count(1, timeout=10000)
         assert _cards(page).locator(f".tile[data-id='{other}']").count() == 1, "only the undated photo is suggested now"
     finally:
-        _post(server, "/api/edit/revert", {"ids": [pid]})
+        undo_edits(server, [pid])
 
 
 def test_place_suggestions_use_saves_an_approximate_position(page, server, lib):
@@ -1124,7 +1123,7 @@ def test_place_suggestions_use_saves_an_approximate_position(page, server, lib):
         expect(_cards(page)).to_have_count(1, timeout=10000)
         assert _cards(page).locator(f".tile[data-id='{other}']").count() == 1, "only the photo without a position is suggested now"
     finally:
-        _post(server, "/api/edit/revert", {"ids": [pid]})
+        undo_edits(server, [pid])
 
 
 def _person_and_photos(server, lib, n):

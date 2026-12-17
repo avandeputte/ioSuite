@@ -1,10 +1,9 @@
-"""Face management, mirroring digiKam's FaceTagsEditor row for row.
+"""Face management: the faces on photos, who they are, and the regions written to the sidecars.
 
-Face data lives in digiKam's database (ImageTagProperties + ImageTags), so
-every operation here writes it, with the same safeguards as the tag manager:
-digiKam closed, database backed up first, one transaction, integrity check.
+Face data lives in the library (ImageTagProperties + ImageTags). Every operation here writes it in one
+transaction, and the search index follows in place.
 
-Row shapes (digiKam 9.1, see facetagseditor.cpp / facetagsiface.cpp):
+Row shapes:
   confirmed  (image, person, 'tagRegion', rect) + (image, person, 'faceToTrain', rect) + ImageTags(image, person)
   unknown    (image, Unknown tag, 'autodetectedFace', rect)
   suggested  (image, person, 'autodetectedFace', rect)
@@ -12,19 +11,17 @@ Row shapes (digiKam 9.1, see facetagseditor.cpp / facetagsiface.cpp):
   ignored    (image, Ignored tag, 'ignoredFace', rect)
 A region is '<rect x=".." y=".." width=".." height=".."/>' in upright pixels.
 
-After a change the photo's sidecar gets digiKam's face-region XMP rewritten
-(MetadataHub::writeFaceTagsMap / DMetadata::setItemFacesMap): every confirmed
-face as an mwg-rs region and an MP region, with the rectangle rotated back to
-the file's own orientation and normalised to its unrotated size.
+After a change the photo's sidecar gets its face-region XMP rewritten: every confirmed face as an mwg-rs
+region and an MP region, with the rectangle rotated back to the file's own orientation and normalised to its
+unrotated size.
 """
 import logging
 import threading
-from pathlib import Path
 
-from iopix.digikam import dbsync, dkdb
+from iopix.library import db as libdb, writes
 from iopix.photos import edits, history, tagmanager
 from iopix.data import index
-from iopix.digikam.dbsync import SyncError
+from iopix.library.db import LibraryError
 from iopix.faces import sidecar_queue
 from iopix.faces.facequality import NEAR
 
@@ -44,7 +41,7 @@ def special_tags(con) -> dict:
     for tid, prop in con.execute("SELECT tagid, property FROM TagProperties WHERE property IN ('unknownPerson', 'ignoredPerson', 'unconfirmedPerson')"):
         out[prop] = tid
     if len(out) < 3:
-        raise SyncError("digiKam's Unknown / Unconfirmed / Ignored face tags were not found in the database")
+        raise LibraryError("The library's Unknown / Unconfirmed / Ignored face tags were not found")
     return out
 
 
@@ -56,15 +53,15 @@ def _is_person(con, tid: int) -> bool:
 
 def _person_tag(con, tid: int, what: str = "Choose a person."):
     """A face (or a person without a face box) takes a person: a tag marked as one, or any tag under People (marked
-    when used, as digiKam does). A keyword tag elsewhere ("Activity/Soccer") is refused."""
+    when used). A keyword tag elsewhere ("Activity/Soccer") is refused."""
     if not con.execute("SELECT 1 FROM Tags WHERE id = ?", (tid,)).fetchone():
-        raise SyncError(what)
+        raise LibraryError(what)
     if not _is_person(con, tid) and not (_full(con, tid) + "/").startswith("People/"):
-        raise SyncError(f"“{_full(con, tid)}” is a keyword tag, not a person: choose a person, or a tag under People.")
+        raise LibraryError(f"“{_full(con, tid)}” is a keyword tag, not a person: choose a person, or a tag under People.")
 
 
 def _full(con, tid: int) -> str:
-    return dkdb.tag_path(dkdb.tag_tree(con), tid)
+    return libdb.tag_path(libdb.tag_tree(con), tid)
 
 
 def _ensure_person(con, tid: int):
@@ -119,15 +116,15 @@ def _find(con, sp, image, rect):
     return None, None
 
 
-def apply(op: dict, db_path=None, require_digikam_closed: bool = True, background: bool = False) -> dict:
+def apply(op: dict, background: bool = False) -> dict:
     """One face change (see apply_many for the operations)."""
-    return apply_many([op], db_path, require_digikam_closed, background)[0]
+    return apply_many([op], background)[0]
 
 
 # the background sidecar rewrites live in sidecar_queue; these names stay for the callers (main, tagmanager, metaedit, tests)
-def queue_sidecars(images: list, db_path=None, remember: bool = True):
+def queue_sidecars(images: list, remember: bool = True):
     """Rewrite these photos' sidecar regions in the background (sidecar_queue.queue_sidecars)."""
-    return sidecar_queue.queue_sidecars(images, db_path, remember)
+    return sidecar_queue.queue_sidecars(images, remember)
 
 
 def resume_queue():
@@ -145,12 +142,12 @@ def flush_sidecar(pid: int):
     return sidecar_queue.flush_sidecar(pid)
 
 
-def apply_many(ops: list, db_path=None, require_digikam_closed: bool = True, background: bool = False) -> list:
-    """Several face changes in one transaction with one backup. Each op:
+def apply_many(ops: list, background: bool = False) -> list:
+    """Several face changes in one transaction. Each op:
     {op: name|confirm|ignore|unknown|remove|add|move, image, rect: [x,y,w,h], tag?, new_rect?}
     name:    give the face at rect (unknown, suggested or confirmed) the person `tag`
     confirm: accept a suggestion as it is
-    ignore:  mark the face as not a person to name (digiKam's Ignored)
+    ignore:  mark the face as not a person to name
     unknown: forget the name, keep the region as an unknown face
     remove:  delete the region entirely
     add:     a new region for person `tag`
@@ -161,33 +158,30 @@ def apply_many(ops: list, db_path=None, require_digikam_closed: bool = True, bac
     Returns one summary per op; a failed op has an "error" and the others still apply.
     background: return right after the database write and rewrite the sidecars afterwards (what the web app
     asks for, so a face change shows at once); otherwise each op carries its sidecar outcome."""
-    db_path = Path(db_path or dkdb.sqlite_path())
     if not ops:
         return []
     for op in ops:
         if op.get("op") not in ("name", "confirm", "ignore", "unknown", "remove", "add", "move", "detected", "suggest", "untag", "tagonly"):
-            raise SyncError("Unknown face operation")
-    dbsync.preflight(db_path, require_digikam_closed, "faces")
+            raise LibraryError("Unknown face operation")
     results, touched = [], []
     with lock:
-        backup = None  # face changes take no full database copy; each is in the change log
-        with index.writing(touched), dbsync.write_transaction(db_path, require_digikam_closed) as con:  # (the index rewrites these photos' rows only)
+        with index.writing(touched), writes.write_transaction() as con:  # (the index rewrites these photos' rows only)
             sp = special_tags(con)
             for op in ops:
                 try:
                     results.append(_apply_one(con, sp, op))
                     touched.append(int(op.get("image") or 0))
-                except SyncError as e:
+                except LibraryError as e:
                     results.append({"op": op.get("op"), "image": op.get("image"), "error": str(e)})
             if not any("error" not in r for r in results):
-                raise SyncError(results[0]["error"])
+                raise LibraryError(results[0]["error"])
     labels = {"name": "Face named {name}", "confirm": "Suggested face confirmed as {name}", "ignore": "Face marked as ignored", "unknown": "Face name removed (now unknown)",
               "remove": "Face region removed", "add": "Face added for {name}", "move": "Face region moved", "detected": "Unnamed face added by face detection",
               "suggest": "Suggestion for {name} put back", "untag": "{name} taken off the photo (no face box)",
               "tagonly": "{name} added to the photo (no face box)"}
     done = [r for r in results if "error" not in r and not r.get("skipped")]
     try:
-        paths = dict(dbsync.photo_paths(list({r["image"] for r in done})))
+        paths = dict(writes.photo_paths(list({r["image"] for r in done})))
     except Exception:
         paths = {}
     rows = []
@@ -208,22 +202,21 @@ def apply_many(ops: list, db_path=None, require_digikam_closed: bool = True, bac
     # a person tagged without a box lives in the sidecar's tag list, not its regions: rewrite that list too
     tag_only = list(dict.fromkeys(r["image"] for r in done if r.get("op") in ("untag", "tagonly")))
     if tag_only:  # now, not queued (a video or a photo without a sidecar gets one)
-        write_regions_many(tag_only, db_path)
+        write_regions_many(tag_only)
     if background:
-        queue_sidecars(list(dict.fromkeys(touched)), db_path)
+        queue_sidecars(list(dict.fromkeys(touched)))
         for r in results:
             if "error" not in r:
                 r["sidecar"] = "queued"
         return results
     for image in dict.fromkeys(touched):
         try:
-            status = write_regions(image, db_path)
+            status = write_regions(image)
         except Exception as e:  # the database change stands; the sidecar can be rewritten later
             status = "error: " + str(e)[:200]
         for r in results:
             if r.get("image") == image and "error" not in r:
                 r["sidecar"] = status
-                r["backup"] = str(backup) if backup else None
     return results
 
 
@@ -281,20 +274,20 @@ def _apply_one(con, sp: dict, op: dict) -> dict:
     image = int(op.get("image") or 0)
     rect = rect_xml(*op["rect"]) if op.get("rect") else None
     if not con.execute("SELECT 1 FROM Images WHERE id = ? AND status = 1", (image,)).fetchone():
-        raise SyncError("That photo is not in the digiKam database.")
+        raise LibraryError("That photo is not in the library.")
     tag, kind = _find(con, sp, image, rect) if rect else (None, None)
     summary = {"op": kind_op, "image": image}
-    if kind_op == "detected":  # FaceTagsEditor::add for an unnamed face: the Unknown tag's autodetectedFace row
+    if kind_op == "detected":  # an unnamed face: the Unknown tag's autodetectedFace row
         if kind is not None:
             summary.update(skipped=True)
             return summary
         _add_prop(con, image, sp["unknownPerson"], "autodetectedFace", rect)
         return summary
-    if kind_op == "suggest":  # a suggestion for person `tag` (digiKam's unconfirmed face), as undo puts one back
+    if kind_op == "suggest":  # a suggestion for person `tag` (an unconfirmed face), as undo puts one back
         new_tag = int(op.get("tag") or 0)
         _person_tag(con, new_tag)
         if kind is not None:
-            raise SyncError("There is already a face at exactly that rectangle.")
+            raise LibraryError("There is already a face at exactly that rectangle.")
         _add_prop(con, image, new_tag, "autodetectedFace", rect)
         _add_prop(con, image, sp["unconfirmedPerson"], "autodetectedPerson", f"{new_tag},autodetectedFace,{rect}")
         summary.update(tag=new_tag, name=_full(con, new_tag))
@@ -302,51 +295,50 @@ def _apply_one(con, sp: dict, op: dict) -> dict:
     if kind_op in ("untag", "tagonly"):
         person = int(op.get("tag") or 0)
         if person in sp.values():
-            raise SyncError("Choose a person.")
+            raise LibraryError("Choose a person.")
         _person_tag(con, person)
         if kind_op == "tagonly":
             _ensure_person(con, person)  # picked as a person: marked as one, as naming a face with it would
         elif not _is_person(con, person):
-            raise SyncError("That is not a person.")
+            raise LibraryError("That is not a person.")
         if con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property IN ('tagRegion', 'autodetectedFace')", (image, person)).fetchone():
-            raise SyncError("A face box carries that person: remove or rename the face instead.")
+            raise LibraryError("A face box carries that person: remove or rename the face instead.")
         if kind_op == "untag":
             if not con.execute("SELECT 1 FROM ImageTags WHERE imageid = ? AND tagid = ?", (image, person)).fetchone():
-                raise SyncError("That person is not on the photo.")
+                raise LibraryError("That person is not on the photo.")
             con.execute("DELETE FROM ImageTags WHERE imageid = ? AND tagid = ?", (image, person))
         else:
             con.execute("REPLACE INTO ImageTags (imageid, tagid) VALUES (?,?)", (image, person))
         full = _full(con, person)
-        edits.drop_pending_tag(image, full)  # a pending edit that adds or removes this very tag would undo the click at the next apply
         summary.update(tag=person, name=full)
         return summary
     if kind_op == "add":
         new_tag = int(op.get("tag") or 0)
         if new_tag in sp.values():
-            raise SyncError("Choose a person for the new face.")
+            raise LibraryError("Choose a person for the new face.")
         _person_tag(con, new_tag, "Choose a person for the new face.")
         if kind is not None:
-            raise SyncError("There is already a face at exactly that rectangle.")
+            raise LibraryError("There is already a face at exactly that rectangle.")
         if _person_already_there(con, image, new_tag, op["rect"]):
-            raise SyncError("That person already has a face there; a second region would list them twice.")
+            raise LibraryError("That person already has a face there; a second region would list them twice.")
         _add_confirmed(con, image, new_tag, rect)
         summary.update(tag=new_tag, name=_full(con, new_tag))
         return summary
     if kind is None:
-        raise SyncError("No face was found at that rectangle; the photo may have changed in digiKam.")
+        raise LibraryError("No face was found at that rectangle; the photo may have changed meanwhile.")
     if kind_op == "name":
         new_tag = int(op.get("tag") or 0)
         if new_tag in sp.values():
-            raise SyncError("Choose a person.")
+            raise LibraryError("Choose a person.")
         _person_tag(con, new_tag)
         if new_tag != tag and _person_already_there(con, image, new_tag, op["rect"]):
-            raise SyncError("That person already has a face there; remove this region instead of naming it.")
+            raise LibraryError("That person already has a face there; remove this region instead of naming it.")
         _remove_face(con, sp, image, tag, kind, rect, touch_tags=(tag != new_tag))
         _add_confirmed(con, image, new_tag, rect)
         summary.update(tag=new_tag, name=_full(con, new_tag), was=kind)
     elif kind_op == "confirm":
         if kind != "suggested":
-            raise SyncError("Only a suggested face can be confirmed.")
+            raise LibraryError("Only a suggested face can be confirmed.")
         _remove_face(con, sp, image, tag, kind, rect, touch_tags=False)
         _add_confirmed(con, image, tag, rect)
         summary.update(tag=tag, name=_full(con, tag))
@@ -374,13 +366,13 @@ def _apply_one(con, sp: dict, op: dict) -> dict:
 def _same_name_under_people(name: str):
     """A tag under People (or a person anywhere) with this name, whatever its letter case: the person already exists
     (typing "nathan Belcufine" must not make a second Nathan Belcufine)."""
-    con = dkdb.connect(write=False)
+    con = libdb.connect(write=False)
     try:
-        tree = dkdb.tag_tree(con)
+        tree = libdb.tag_tree(con)
         persons = {r[0] for r in con.execute("SELECT tagid FROM TagProperties WHERE property = 'person'")}
         want = " ".join(name.split()).lower()
-        hits = [t for t in tree if dkdb.tag_path(tree, t).split("/")[-1].lower() == want
-                and (t in persons or dkdb.tag_path(tree, t).startswith("People/"))
+        hits = [t for t in tree if libdb.tag_path(tree, t).split("/")[-1].lower() == want
+                and (t in persons or libdb.tag_path(tree, t).startswith("People/"))
                 and not any(r[0] == t for r in tree.values())]  # a family group (a tag with tags in it) is not a person
         return min(hits, key=lambda t: (t not in persons, t)) if hits else None
     finally:
@@ -395,19 +387,17 @@ def create_person(name: str, parent: int = 0) -> int:
         tid = existing
     else:
         tid = int(tagmanager.apply({"op": "add", "parent": parent, "name": name})["id"])
-    # tagmanager.apply just ran every check and took the backup; this follow-up row is tiny, but it goes through the
-    # same guarded transaction as every other write (version check, integrity check, digiKam not started meanwhile)
-    with dbsync.write_transaction(dkdb.sqlite_path()) as con:
+    with writes.write_transaction() as con:
         _ensure_person(con, tid)
     return tid
 
 
 # --------------------------------------------------------------------------
-# sidecar regions (what digiKam writes with "Save face tags" on)
+# sidecar regions
 # --------------------------------------------------------------------------
 
 def unrotate(x, y, w, h, up_w, up_h, orientation):
-    """TagRegion::reverseToOrientation: an upright rectangle back to the file's own pixel grid."""
+    """An upright rectangle back to the file's own pixel grid."""
     o = orientation or 1
     if o == 1:
         return x, y, w, h, up_w, up_h
@@ -438,9 +428,9 @@ def _struct(v) -> str:
     return s.replace("|", "||").replace(",", "|,").replace("}", "|}").replace("]", "|]")
 
 
-def write_regions(image: int, db_path=None) -> str:
+def write_regions(image: int) -> str:
     """Rewrite the sidecar's (and file's, if enabled) face regions from the database."""
-    return write_regions_many([image], db_path).get(int(image), "failed")
+    return write_regions_many([image]).get(int(image), "failed")
 
 
 def _region_args(src, image: int, roots: dict, tags: dict, persons: set):
@@ -455,16 +445,16 @@ def _region_args(src, image: int, roots: dict, tags: dict, persons: set):
     for tid, val in src.execute("SELECT tagid, value FROM ImageTagProperties WHERE imageid = ? AND property = 'tagRegion'", (image,)):
         m = index.RECT_RE.search(val or "")
         if m:
-            faces.append((dkdb.tag_path(tags, tid).split("/")[-1], tuple(map(int, m.groups()))))
-    # people assigned without a region are written as name-only MP regions, as digiKam does
+            faces.append((libdb.tag_path(tags, tid).split("/")[-1], tuple(map(int, m.groups()))))
+    # people assigned without a region are written as name-only MP regions
     with_region = {n for n, _ in faces}
     for (tid,) in src.execute("SELECT tagid FROM ImageTags WHERE imageid = ?", (image,)):
         if tid in persons:
-            n = dkdb.tag_path(tags, tid).split("/")[-1]
+            n = libdb.tag_path(tags, tid).split("/")[-1]
             if n not in with_region:
                 faces.append((n, None))
     w, h, orient = row[3] or 0, row[4] or 0, row[5] or 1
-    if not w or not h:  # digiKam has no size for it yet: the file's own (stored, unrotated, as digiKam keeps it)
+    if not w or not h:  # the library has no size for it yet: the file's own (stored, unrotated)
         try:
             from PIL import Image
             with Image.open(path) as im:
@@ -492,30 +482,29 @@ def _region_args(src, image: int, roots: dict, tags: dict, persons: set):
     return path, args
 
 
-def write_regions_many(images: list, db_path=None, files: bool = None, sidecars: bool = True) -> dict:
+def write_regions_many(images: list, files: bool = None, sidecars: bool = True) -> dict:
     """Rewrite the face regions and the tag list of these photos' sidecars (and image files when `files`, by default
     the "write into files" setting) from the database, in one exiftool run. Returns {image: written|failed|why}."""
-    db_path = Path(db_path or dkdb.sqlite_path())
     files = edits.writes_files() if files is None else files
     out, jobs, owner = {}, [], {}
-    src = dkdb.connect(write=False, db_path=db_path)
+    src = libdb.connect(write=False)
     try:
-        roots, tags = dkdb.root_paths(src), dkdb.tag_tree(src)
+        roots, tags = libdb.root_paths(src), libdb.tag_tree(src)
         persons = {r[0] for r in src.execute("SELECT tagid FROM TagProperties WHERE property = 'person'")}
         built = {int(i): _region_args(src, int(i), roots, tags, persons) for i in dict.fromkeys(images)}
     finally:
         src.close()
-    # the tag list goes with the regions, as digiKam writes it: a named face is also a People/... tag on the photo,
+    # the tag list goes with the regions: a named face is also a People/... tag on the photo,
     # and a sidecar with the regions but not the tags reads as a mismatch (and loses the name on a rescan)
     ok = [i for i, (path, _a) in built.items() if path is not None]
     paths = {}
-    with edits.lock:  # pending edits read and the sidecars written as one step: a tag edit made meanwhile is kept
-        db_tags, pend = edits.digikam_tag_paths(ok) if ok else {}, edits.pending()
+    with edits.lock:  # the tags read and the sidecars written as one step: a tag edit made meanwhile is kept
+        db_tags = index.tag_paths(ok) if ok else {}
         for image, (path, args) in built.items():
             if path is None:
                 out[image] = args
                 continue
-            tag_paths = edits.effective_tags(db_tags.get(image, []), pend.get(image, {}))
+            tag_paths = db_tags.get(image, [])
             try:
                 if sidecars:
                     side = edits.prepare(path)
@@ -532,8 +521,5 @@ def write_regions_many(images: list, db_path=None, files: bool = None, sidecars:
         failed = {owner[t] for t in edits.run_exiftool(jobs)} if jobs else set()
     for image in paths:
         out[image] = "failed" if image in failed else "written"
-    # digiKam need not rescan a file that now says what its database says
-    stamped = [(i, p) for i, p in paths.items() if i not in failed]
-    with index.writing([i for i, _p in stamped]):
-        dkdb.stamp_files(stamped)
+    writes.stamp_files([(i, p) for i, p in paths.items() if i not in failed])  # ioPix's own write: nothing for the file scanner to read again
     return out

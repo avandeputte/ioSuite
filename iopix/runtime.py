@@ -1,7 +1,6 @@
 """What the running server shares: the index connection the API answers from, the state the
-pages poll, the refresh loop that rebuilds the index when digiKam (or the viewer's own edits)
-changed it, the background jobs that restart when the library changes (thumbnail prewarm,
-analysis, embeddings, tag covers), and the automatic apply of waiting edits.
+pages poll, the refresh loop that brings the index up to date when the library changed, and the
+background jobs that restart when it did (thumbnail prewarm, analysis, embeddings, tag covers).
 
 Nothing here is HTTP: the response helpers live in iopix/http.py and the write gates in
 iopix/guards.py. The route modules import from those two; the background modules (filecheck,
@@ -10,28 +9,29 @@ import logging
 import os
 import sqlite3
 import threading
-import time
 import traceback
 from urllib.parse import quote
 
 from iopix.ai import analysis, concepts
 from iopix import config, events, jobs, thumbs
-from iopix.digikam import dbsync, dkdb
-from iopix.photos import edits
 from iopix.faces import ages, facevecs
 from iopix.data import index, appdb
 from iopix.ai.semantic import enabled as semantic_enabled, semantic
 from iopix.data.query import build_where
 from iosuite_shared import admin as suite_admin, live
 
+# how often the index looks at the library on its own. A change made by this process reaches the index as it is
+# written (index.writing); the look is for the ones another process made (a background job, a second worker)
+INDEX_LOOK_S = 20
+
 CACHES: list = []  # lru caches cleared when the index changes (the browsing routes register theirs)
 
 THUMB_COLS = "id, path, video, duration, w, h, hash, size, modified"
-# what a failed write to digiKam's database (SQLite or MySQL) or to the file system raises; the
+# what a failed write to the library or to the file system raises; the
 # writers roll back on any of these, so the route can report the failure as such
 DB_ERRORS = (*appdb.Error, OSError)
 
-# version: the index build the API answers from; source: digiKam's database as of
+# version: the index build the API answers from; source: the library as of
 # that build (background jobs restart only when this changes)
 state = {"version": None, "error": None, "source": None}
 prewarmer = thumbs.Prewarmer()  # the thumbnail cache filler; Settings › Storage and backups and the MCP diagnostics read its progress
@@ -170,7 +170,7 @@ def compute_tag_covers(version: str):
                 return
             ids = [r[0] for r in con.execute(
                 "SELECT DISTINCT pt.photo_id FROM photo_tags pt JOIN tag_closure c ON c.tag = pt.tag_id "
-                "JOIN photos p ON p.id = pt.photo_id WHERE c.anc = ? AND p.video = 0 AND p.pick != 1", (t["id"],))]
+                "JOIN photos p ON p.id = pt.photo_id WHERE c.anc = ? AND p.video = 0", (t["id"],))]
             best = concepts.representative(ids, t["name"])
             if best:
                 found[t["id"]] = best
@@ -197,13 +197,8 @@ def public_version() -> str:
 
 
 def refresh(initial=False):
-    """Rebuild the index when digiKam's database (or the viewer's own edits) changed."""
+    """Bring the index up to date when the library changed."""
     try:
-        if not initial and dkdb.busy_recently():
-            # digiKam (or this viewer) wrote the file seconds ago: look again shortly rather than
-            # waiting for the next poll, so a write made here shows up without a long delay
-            t = threading.Timer(3.5, kick.set); t.daemon = True; t.start()
-            return
         rebuilt = index.ensure_fresh()
         state["error"] = None
         version = index.current_version()
@@ -220,49 +215,16 @@ def refresh(initial=False):
                 state["source"] = source
                 start_prewarm()
                 threading.Thread(target=compute_tag_covers, args=(source,), daemon=True).start()
-        auto_apply()
-    except (*DB_ERRORS, index.Unavailable) as e:  # e.g. database busy, MySQL unreachable and no copy yet; try again later
+    except (*DB_ERRORS, index.Unavailable) as e:  # e.g. the database is unreachable; try again later
         state["error"] = str(e)
         if initial and not os.access(config.INDEX_DB, os.R_OK):
             # nothing to answer from at all: the app says why it could not start rather than serving sqlite errors
             raise index.Unavailable(why_not_readable(e)) from e
 
 
-auto = {"at": 0.0, "timer": None}
-
-
-def auto_apply():
-    """Sync with digiKam on, digiKam reachable and closed, edits waiting: write them into digiKam's
-    database, what "Apply to digiKam database" does by hand. A minute after the last edit, so a run
-    of edits goes in one transaction with one backup, and at most every five minutes."""
-    # with no digiKam at all, the library tables are where the edits end up, the same way
-    if not (config.DB_WRITE and (dkdb.no_digikam() or index.sync_enabled() and index.last_source["kind"] == "digikam")):
-        return
-    if not edits.pending_count():
-        return
-    due = max(edits.newest_pending() + 60, auto["at"] + 300)
-    now = time.time()
-    if now < due:
-        if not auto["timer"] or not auto["timer"].is_alive():
-            t = threading.Timer(due - now + 1, kick.set)
-            t.daemon = True
-            t.start()
-            auto["timer"] = t
-        return
-    auto["at"] = now
-    if dbsync.digikam_running():
-        return
-    try:
-        r = dbsync.apply_pending()
-        logging.getLogger("iopix.sync").info("edits applied to digiKam's database (automatically): %d photos, %d skipped", r.get("applied", 0), len(r.get("skipped", [])))
-        threading.Thread(target=update_after_write, daemon=True).start()
-    except (dbsync.SyncError, *DB_ERRORS) as e:
-        logging.getLogger("iopix.sync").warning("edits were not applied to digiKam's database: %s", e)
-
-
 def look() -> None:
-    """One look at whether the index is up to date (the copy's job "index": every REINDEX_POLL seconds, and at once
-    when kicked). A look that fails (a wrong database setting, MySQL unreachable) is said in the log and on the
+    """One look at whether the index is up to date (the copy's job "index": every INDEX_LOOK_S seconds, and at once
+    when kicked). A look that fails (a wrong database setting, the database unreachable) is said in the log and on the
     status, and the next one still happens."""
     kicked = kick.take()
     try:
@@ -281,7 +243,7 @@ def models_arrived(keys: list):
                     suite_admin.set_setting(config.APP, "SEARCH_MODEL", k)
                     break
             start_prewarm()
-        except Exception as e:  # no index yet (digiKam unreachable on a first start): the watcher starts the jobs later
+        except Exception as e:  # no index yet (the database unreachable on a first start): the watcher starts the jobs later
             logging.getLogger("iopix.runtime").warning("models arrived but the jobs could not start yet: %s", e)
         kick.set()
 
@@ -305,8 +267,8 @@ def app_stamp() -> str:
 
 
 def rebuild_after_write():
-    """The viewer just wrote into digiKam's database: rebuild the index now rather than wait for the
-    change to be noticed, so applied edits stop showing as waiting at once. Done before the caller
+    """The library was just written: rebuild the index now rather than wait for the
+    change to be noticed. Done before the caller
     answers: what it reports (counts, what is in the trash) comes from the rebuilt index."""
     try:
         index.build()

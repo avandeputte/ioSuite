@@ -77,8 +77,8 @@ def face(tag_id: int):
             f"SELECT f.x, f.y, f.w AS fw, f.h AS fh, {', '.join('p.' + c.strip() for c in THUMB_COLS.split(','))} "
             "FROM faces f JOIN photos p ON p.id = f.photo_id JOIN tags t ON t.id = f.tag_id "
             "WHERE f.tag_id = ? AND f.kind = 'confirmed' AND p.video = 0 "
-            # the photo chosen in digiKam (or here) wins; otherwise a good, large, recent face
-            "ORDER BY (p.id = t.icon) DESC, (p.pick = 1), (min(f.w, f.h) >= 160) DESC, p.rating DESC, p.ts DESC LIMIT 1",
+            # the photo someone chose wins; otherwise a good, large, recent face
+            "ORDER BY (p.id = t.icon) DESC, (min(f.w, f.h) >= 160) DESC, p.rating DESC, p.ts DESC LIMIT 1",
             (tag_id,)).fetchone()
     finally:
         con.close()

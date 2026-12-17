@@ -3,11 +3,10 @@ rest of the library tests): a background trash names who did it, a half-failed m
 waits for the rotates and crops from that entry on to be undone, and the scanner rereads a file the viewer changed."""
 import os
 import shutil
-import sqlite3
 
 from iopix.data import index
 from iopix.photos import edits, lossless, organize, scanner
-from helpers import _face_jpeg, need_tool
+from helpers import _face_jpeg, need_tool, library
 
 
 def _path(pid):
@@ -20,7 +19,7 @@ def _path(pid):
 
 
 def _row(db, pid):
-    con = sqlite3.connect(db)
+    con = library(db)
     try:
         return con.execute("SELECT album, name, status, modificationDate, uniqueHash FROM Images WHERE id = ?", (pid,)).fetchone()
     finally:
@@ -45,7 +44,7 @@ def test_a_move_whose_sidecar_cannot_follow_goes_back(client, lib, monkeypatch):
     made = not os.path.exists(side)
     if made:
         open(side, "w").write("<x:xmpmeta xmlns:x='adobe:ns:meta/'/>\n")
-    before = _row(lib["db"], pid)
+    before = _row(lib, pid)
     folders = client.get("/api/folders").json()["folders"]
     other = next(f for f in folders if f["id"] != before[0] and f["rel"] != "/")
     real = shutil.move
@@ -59,7 +58,7 @@ def test_a_move_whose_sidecar_cannot_follow_goes_back(client, lib, monkeypatch):
         r = client.post("/api/photos/move", json={"ids": [pid], "album": other["id"]})
         assert r.status_code == 200 and r.json()["failed"] and not r.json()["moved"], r.text
         assert os.path.exists(path) and os.path.exists(side), "the file came back beside its sidecar"
-        assert _row(lib["db"], pid)[:3] == before[:3]
+        assert _row(lib, pid)[:3] == before[:3]
     finally:
         monkeypatch.undo()
         if made:
@@ -97,11 +96,11 @@ def test_the_scanner_rereads_a_file_the_viewer_changed(client, lib):
     assert client.post("/api/photos/transform", json={"ids": [pid], "op": "left"}).status_code == 200
     e = client.get(f"/api/history?photo={pid}&limit=1").json()["entries"][0]
     try:
-        assert _row(lib["db"], pid)[3] is None
+        assert _row(lib, pid)[3] is None
         s = scanner.scan()
         assert s["error"] is None and s["modified"] >= 1, s
-        row = _row(lib["db"], pid)
-        con = sqlite3.connect(lib["db"])
+        row = _row(lib, pid)
+        con = library(lib)
         version = scanner.hash_version(con)
         con.close()
         assert row[3] and row[4] == scanner.unique_hash(str(path), version)

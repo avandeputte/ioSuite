@@ -1,17 +1,17 @@
-"""The viewer's own database: MariaDB (or MySQL), and nothing else since v1.113.
+"""ioPix's database: MariaDB (or MySQL).
 
-Every module that keeps viewer data (state, users, edits, tagmanager, analysis, consistency, the library
-copy) gets its connection here. The code is written in the SQLite dialect it grew up in (? placeholders,
-INSERT OR REPLACE / OR IGNORE, COLLATE NOCASE); the wrapper translates it for MySQL and
-hands back rows that answer to both an index and a column name. Keeping the translation rather than
-rewriting a thousand statements is deliberate: the digiKam side (dkdb.py) still speaks both dialects, and
-the statements stay readable.
+Every module that keeps data (the library, state, users, tagmanager, analysis, consistency) gets its connection
+here. The code is written in the SQLite dialect it grew up in (? placeholders, INSERT OR REPLACE / OR IGNORE,
+COLLATE NOCASE); the wrapper translates it for MySQL and hands back rows that answer to both an index and a
+column name. Keeping the translation rather than rewriting a thousand statements is deliberate: the search
+index is SQLite and shares many of them, and the statements stay readable.
 
 The database sits beside the Shared ioSuite database, on the same server and under the same login (the machine's file
-names them; DB_NAME names another database than `iopix`). While that server does not answer, the viewer starts in its
+names them; DB_NAME names another database than `iopix`). While that server does not answer, ioPix starts in its
 "database needed" state (main.py) and says so until it does. The search index (index.db) is a rebuilt cache and stays
 a file.
 """
+import datetime as _dt
 import logging
 import os
 import re
@@ -26,8 +26,7 @@ from pathlib import Path
 from iosuite_shared import db as shared_db, schema
 
 from iopix import config
-from iopix.digikam import library as _library
-from iopix.digikam.dkdb import Conn, Cursor, norm_plain
+from iopix.library import tables as _library
 
 log = logging.getLogger("iopix.data.appdb")
 KEYS = ("type", "host", "port", "database", "user", "password")
@@ -59,8 +58,6 @@ TABLES = {
                      "CREATE TABLE IF NOT EXISTS pix_album_photos (album_id INT, photo_id BIGINT, hash VARCHAR(64), added_at BIGINT, PRIMARY KEY (album_id, photo_id))"),
     "pix_saved_searches": (["id", "name", "query", "created_at"],
                  "CREATE TABLE IF NOT EXISTS pix_saved_searches (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, query TEXT NOT NULL, created_at BIGINT)"),
-    "pix_pending_edits": (["photo_id", "data", "updated_at"],
-              "CREATE TABLE IF NOT EXISTS pix_pending_edits (photo_id BIGINT PRIMARY KEY, data MEDIUMTEXT, updated_at BIGINT)"),
     "pix_tag_rewrite_queue": (["id", "op", "path", "photo_id"],
                 "CREATE TABLE IF NOT EXISTS pix_tag_rewrite_queue (id INT AUTO_INCREMENT PRIMARY KEY, op VARCHAR(64), path TEXT, photo_id BIGINT)"),
     # ---- AI results: one row per photo and job in pix_ai_scans says which version of the file (stamp) each job
@@ -109,21 +106,16 @@ TABLES = {
                            "CREATE TABLE IF NOT EXISTS pix_face_sidecar_queue (photo_id BIGINT PRIMARY KEY, created_at BIGINT)"),
     "pix_ai_similar_photos": (["photo_id", "similar_photo_id", "score"],
                   "CREATE TABLE IF NOT EXISTS pix_ai_similar_photos (photo_id BIGINT, similar_photo_id BIGINT, score DOUBLE, INDEX idx_pix_ai_similar_photos_photo (photo_id))"),
-    # ---- the library itself (library.py): digiKam's columns under names that say what they hold
+    # ---- the library itself (library/tables.py)
     "pix_library_info": (["name", "value"],
                      "CREATE TABLE IF NOT EXISTS pix_library_info (name VARCHAR(191) PRIMARY KEY, value MEDIUMTEXT)"),
     **_library.tables(),
-    # the viewer's own identity for a photo: digiKam's id is the working key everywhere, this row remembers
-    # which file it stood for (digiKam's uniqueHash + size), so viewer data can follow a photo if digiKam renumbers
-    "pix_photo_identity": (["id", "dk_id", "hash", "size", "path", "name", "first_seen_at", "last_seen_at"],
-                  "CREATE TABLE IF NOT EXISTS pix_photo_identity (id INT AUTO_INCREMENT PRIMARY KEY, dk_id BIGINT, hash VARCHAR(64), size BIGINT, path TEXT, name VARCHAR(255), first_seen_at BIGINT, last_seen_at BIGINT, "
-                  "INDEX idx_pix_photo_identity_dk (dk_id), INDEX idx_pix_photo_identity_hash (hash, size))"),
     # a Face quality finding the owner accepted as it is (check_name, not "check": a reserved word on MariaDB);
     # signature: what the photo's faces were then, so a photo whose faces change is looked at again
     "pix_quality_accepted": (["photo_id", "check_name", "signature", "user_name", "created_at"],
                          "CREATE TABLE IF NOT EXISTS pix_quality_accepted (photo_id BIGINT, check_name VARCHAR(32), signature VARCHAR(191), user_name VARCHAR(191), created_at BIGINT, PRIMARY KEY (photo_id, check_name))"),
-    # the People page's own groups (Family, Friends, Classmates...): digiKam's person tags (tag ids), in the order
-    # chosen; a person may be in several groups. Nothing here is written to digiKam.
+    # the People page's own groups (Family, Friends, Classmates...): person tags (tag ids), in the order
+    # chosen; a person may be in several groups.
     "pix_people_groups": (["id", "name", "position", "created_at"],
                       "CREATE TABLE IF NOT EXISTS pix_people_groups (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(191) NOT NULL, position INT NOT NULL DEFAULT 0, created_at BIGINT)"),
     "pix_people_group_members": (["group_id", "tag_id", "position"],
@@ -191,33 +183,71 @@ def _row_class(keys: tuple):
     return type("Row", (_Row,), {"__slots__": (), "_keys": keys})
 
 
-class _VCursor(Cursor):
+_INSERT_IGNORE = re.compile(r"\bINSERT\s+OR\s+IGNORE\b", re.I)
+_INSERT_REPLACE = re.compile(r"\bINSERT\s+OR\s+REPLACE\b", re.I)
+
+
+def norm_plain(v):
+    """Dates as ISO text, without any time-zone conversion."""
+    if isinstance(v, _dt.datetime):
+        return v.strftime("%Y-%m-%dT%H:%M:%S.") + f"{v.microsecond // 1000:03d}"
+    if isinstance(v, _dt.date):
+        return v.strftime("%Y-%m-%dT00:00:00.000")
+    return v
+
+
+class _VCursor:
+    """Cursor-like result: fetchone / fetchall / fetchmany / iteration / lastrowid / rowcount, its rows answering
+    to an index and to a column name."""
+
     def __init__(self, cur):
-        super().__init__(cur, True)
+        self._cur = cur
         desc = getattr(cur, "description", None)
         self._cls = _row_class(tuple(d[0] for d in desc)) if desc else tuple
 
     def _fix(self, row):
         return None if row is None else self._cls(norm_plain(v) for v in row)
 
+    def fetchone(self):
+        return self._fix(self._cur.fetchone())
 
-class VConn(Conn):
+    def fetchall(self):
+        return [self._fix(r) for r in self._cur.fetchall()]
+
+    def fetchmany(self, n: int = 1000):
+        return [self._fix(r) for r in self._cur.fetchmany(n)]
+
+    def __iter__(self):
+        for r in self._cur:
+            yield self._fix(r)
+
+    @property
+    def lastrowid(self):
+        return self._cur.lastrowid
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+
+class VConn:
     """The dialect bridge for the viewer's own SQL, written in the SQLite dialect it grew up in, on MariaDB/MySQL."""
 
-    def _sql(self, sql: str) -> str:
-        return super()._sql(sql).replace(" COLLATE NOCASE", "")
+    def __init__(self, raw):
+        self.raw = raw
 
-    def _params(self, params):  # text stamps stay text: no datetime coercion here
-        return tuple(params)
+    def _sql(self, sql: str) -> str:
+        sql = _INSERT_REPLACE.sub("REPLACE", _INSERT_IGNORE.sub("INSERT IGNORE", sql))
+        return sql.replace("%", "%%").replace("?", "%s").replace(" COLLATE NOCASE", "")
 
     def execute(self, sql: str, params=()):
         cur = self.raw.cursor()
-        cur.execute(self._sql(sql), self._params(params))
+        cur.execute(self._sql(sql), tuple(params))
         return _VCursor(cur)
 
     def executemany(self, sql: str, rows):
         cur = self.raw.cursor()
-        rows = [self._params(r) for r in rows]
+        rows = [tuple(r) for r in rows]
         if rows:
             cur.executemany(self._sql(sql), rows)
         return _VCursor(cur)
@@ -226,6 +256,27 @@ class VConn(Conn):
         for stmt in script.split(";"):
             if stmt.strip():
                 self.execute(stmt)
+
+    def begin_write(self):
+        self.raw.cursor().execute("START TRANSACTION")
+
+    def begin_read(self):
+        self.raw.cursor().execute("START TRANSACTION WITH CONSISTENT SNAPSHOT")
+
+    def commit(self):
+        self.raw.commit()
+
+    def rollback(self):
+        self.raw.rollback()
+
+    def close(self):
+        self.raw.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
 
 def _mysql_raw(c: dict):
@@ -283,7 +334,7 @@ def connect(timeout: float = 10, cfg: dict = None) -> VConn:
     """The configured viewer database (out of the pool), or a given configuration (its own connection, for
     tests and switching). `timeout` is kept for the callers that pass one (the server's own timeouts apply)."""
     c = cfg or settings()
-    return VConn(_mysql_raw(c) if cfg is not None else _lend(c), True, True)
+    return VConn(_mysql_raw(c) if cfg is not None else _lend(c))
 
 
 write_lock = threading.Lock()  # one writer at a time in this process: the jobs and the requests take turns, never wait on row locks
@@ -368,7 +419,7 @@ def add_missing_columns(con: VConn) -> list:
 
 # ---- the suite's naming convention: every table pix_<name>, *_at timestamps, name/value settings, idx_/uq_ index names
 PREFIX = "pix"
-SCHEMA_VERSION = 1  # 1: the suite naming convention
+SCHEMA_VERSION = 2  # 1: the suite naming convention; 2: the library is ioPix's alone (_library_alone)
 
 
 def table_names(con: VConn) -> set:
@@ -415,6 +466,51 @@ def dump(dst: Path, cfg: dict = None):
             raise RuntimeError(res.stderr.decode(errors="replace")[-300:])
 
 
+def _exact_names(con: VConn):
+    """Once, for a library made before file and folder names were compared byte for byte (library/tables.py): the
+    two columns take that comparison. Nothing changes in a database made with it."""
+    t = _library.TABLE
+    for table, column, kind in ((t["photos"], "name", "VARCHAR(500)"), (t["folders"], "relativePath", "VARCHAR(700)")):
+        now = con.execute("SELECT collation_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?",
+                          (table, column)).fetchone()
+        if now and now[0] != "utf8mb4_bin":
+            con.execute(f"ALTER TABLE {table} MODIFY `{column}` {kind} COLLATE utf8mb4_bin")
+
+
+def _library_alone(con: VConn):
+    """Once, for a library that used to be shared with digiKam (ioPix kept a copy of digiKam's library and wrote
+    its changes back): what was only there for that goes. digiKam's bookkeeping tags (pick and colour labels,
+    version marks) leave the tag tree with their assignments, the tables of the sync are dropped, and the stored
+    connection settings are removed. A database that never saw digiKam has none of it, and nothing happens.
+    This function can be deleted once every install has started with it."""
+    t = _library.TABLE
+    kept = "'person', 'unknownPerson', 'unconfirmedPerson', 'ignoredPerson'"
+    own = [r[0] for r in con.execute(
+        f"SELECT DISTINCT tagid FROM {t['tag_properties']} WHERE property = 'internalTag' "
+        f"AND tagid NOT IN (SELECT tagid FROM {t['tag_properties']} WHERE property IN ({kept}))")]
+    if own:
+        ids = ",".join(str(int(i)) for i in own)
+        parents = [r[0] for r in con.execute(f"SELECT DISTINCT pid FROM {t['tags']} WHERE id IN ({ids}) AND pid NOT IN ({ids}) AND pid != 0")]
+        for name in ("photo_tags", "face_regions", "tag_properties"):
+            con.execute(f"DELETE FROM {t[name]} WHERE tagid IN ({ids})")
+        con.execute(f"DELETE FROM {t['tags']} WHERE id IN ({ids})")
+        for pid in parents:  # the folder those tags sat in, once it is empty and holds no photos
+            if not con.execute(f"SELECT 1 FROM {t['tags']} WHERE pid = ?", (pid,)).fetchone() \
+                    and not con.execute(f"SELECT 1 FROM {t['photo_tags']} WHERE tagid = ?", (pid,)).fetchone():
+                con.execute(f"DELETE FROM {t['tag_properties']} WHERE tagid = ?", (pid,))
+                con.execute(f"DELETE FROM {t['tags']} WHERE id = ?", (pid,))
+        log.info("library: %d bookkeeping tags of digiKam's removed", len(own))
+    con.execute("DROP TABLE IF EXISTS pix_pending_edits")
+    con.execute("DROP TABLE IF EXISTS pix_photo_identity")
+    con.execute("DELETE FROM pix_library_info WHERE name NOT IN ('version', 'changed')")
+    con.execute("DELETE FROM pix_state WHERE name = 'digikam_closed_until'")
+    for name in ("DIGIKAM_DB_TYPE", "DIGIKAM_DB_DIR", "DIGIKAM_DB_HOST", "DIGIKAM_DB_PORT", "DIGIKAM_DB_NAME", "DIGIKAM_DB_USER",
+                 "DIGIKAM_DB_BACKUP", "DIGIKAM_DB_DUMP", "DIGIKAM_CHECK", "DIGIKAM_MYSQL_DATES", "DIGIKAM_SYNC", "DB_WRITE",
+                 "REINDEX_POLL", "SIDECAR_COMPAT", "FILE_SCANNER"):
+        shared_db.set_setting(name, None, config.APP)
+    shared_db.ex("DELETE FROM ios_credentials WHERE app = %s AND name = 'digikam_db_password'", (config.APP,))
+
+
 def ensure_schema(con: VConn = None):
     """Every table, idempotently, plus the columns older databases lack."""
     own = con is None
@@ -424,6 +520,9 @@ def ensure_schema(con: VConn = None):
             con.execute(ddl)
         add_missing_columns(con)  # a column added to TABLES later reaches databases made before it
         schema.ensure_version_table(con.raw.cursor(), PREFIX)
+        if schema.current_version(con.raw.cursor(), PREFIX) < 2:
+            _library_alone(con)
+            _exact_names(con)
         schema.record_version(con.raw.cursor(), PREFIX, SCHEMA_VERSION)
         con.commit()
     finally:

@@ -14,7 +14,7 @@ digiKam reads): the 1st of January of the year, or the 1st of the month. How muc
 An unknown date keeps the photo's date as it is (where digiKam sorts it), only marked as unknown.
 """
 import re
-from iopix.digikam import dkdb
+from iopix.library import db as libdb
 from iopix.data import index
 from iosuite_shared.errors import Invalid
 
@@ -89,9 +89,9 @@ def ensure_tags(precision: str):
     from iopix.photos import tagmanager  # lazy: photos.tagmanager -> photos.edits -> photos.dateprecision would be an import cycle
 
     def find(con, full):
-        tree = dkdb.tag_tree(con)
-        return next((tid for tid in tree if tid and dkdb.tag_path(tree, tid) == full), 0)
-    src = dkdb.connect(write=False)
+        tree = libdb.tag_tree(con)
+        return next((tid for tid in tree if tid and libdb.tag_path(tree, tid) == full), 0)
+    src = libdb.connect(write=False)
     try:
         root, leaf = find(src, ROOT), find(src, TAGS[precision])
     finally:
@@ -99,6 +99,6 @@ def ensure_tags(precision: str):
     if leaf:
         return
     if not root:
-        root = tagmanager.apply({"op": "add", "parent": 0, "name": ROOT}, backup=False)["id"]
-    tagmanager.apply({"op": "add", "parent": root, "name": TAGS[precision].split("/", 1)[1]}, backup=False)
+        root = tagmanager.apply({"op": "add", "parent": 0, "name": ROOT})["id"]
+    tagmanager.apply({"op": "add", "parent": root, "name": TAGS[precision].split("/", 1)[1]})
     index.build()  # the edit that follows resolves the new tag by its path

@@ -13,7 +13,7 @@ from iosuite_shared.updates import tail
 from iopix.photos import consistency, edits, repair
 from iopix.data import state as appstate
 from iopix.ai.semantic import semantic, enabled as semantic_enabled
-from iopix.digikam import dbsync, dkdb
+from iopix.library import tables, writes
 from iopix.ai import models
 from iopix.ai.analysis import progress as analysis_progress
 from iopix.mcp.base import READ_ONLY, WRITES, db, need_admin, server
@@ -40,11 +40,10 @@ def diagnostics() -> dict:
     except OSError:
         free = None
     q = jobs.status()
-    dbc = dkdb.settings()
     out = {
         "version": __version__, "commit": updater.local_commit()[:7], "docker": updater.in_docker(),
         "platform": platform.platform(), "python": sys.version.split()[0], "app_dir": str(config.APP_DIR), "data_dir": str(config.DATA_DIR),
-        "database": {"type": dbc["type"], "location": dkdb.describe(), "backup_mode": dbc["backup"], "digikam_check": config.DIGIKAM_CHECK},
+        "library": {"photos_root": str(config.PHOTOS_ROOT), "version": tables.version()},
         "tools": {"exiftool": bool(edits.EXIFTOOL), "ffmpeg": bool(thumbs.FFMPEG), "mysqldump": bool(sh.which("mysqldump") or sh.which("mariadb-dump"))},
         "disk_free_gb": round(free / 1e9, 1) if free is not None else None,
         "jobs": {**q, "running_for_min": round((time.time() - q["since"]) / 60, 1) if q.get("since") else None},
@@ -128,7 +127,7 @@ def repair_video(photo_id: int) -> dict:
     need_admin()
     try:
         return repair.video(int(photo_id))
-    except dbsync.SyncError as e:
+    except writes.LibraryError as e:
         raise ToolError(str(e))
 
 

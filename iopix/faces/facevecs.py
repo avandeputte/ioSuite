@@ -26,7 +26,7 @@ except ImportError:  # numpy comes with the search/objects extras; without it th
 from iopix import config, jobs, thumbs
 from iopix.data import index, state, appdb
 from iopix.ai import models
-from iopix.digikam.dkdb import chunked
+from iopix.library.db import chunked
 from iopix.faces import facedetect
 
 log = logging.getLogger("iopix.faces.facevecs")

@@ -5,6 +5,7 @@ import json
 
 import pytest
 from iosuite_shared import mcp as shared_mcp
+from helpers import library
 
 HEADERS = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
 _bearer = {}
@@ -115,7 +116,7 @@ def test_diagnostic_tools(client, lib):
     d = _call(client, "diagnostics", id=10)
     assert not d.get("isError"), d
     text = json.loads(d["content"][0]["text"])
-    assert text["version"] and "tools" in text and "jobs" in text and text["database"]["type"] in ("sqlite", "mysql")
+    assert text["version"] and "tools" in text and "jobs" in text and text["library"]["version"].startswith("library:")
     assert "***" in json.dumps(text["settings"]) or not any("password" in k for k in text["settings"]), "secrets are masked"
     q = json.loads(_call(client, "job_queue", id=11)["content"][0]["text"])
     assert "running" in q and "queued" in q
@@ -163,20 +164,17 @@ def test_rewrite_sidecars_tool(client, lib):
     assert r["photos"] == 2 and r["tags_failed"] == [] and set(r["regions"]) == {str(i) for i in lib["ids"][:2]}, r
 
 
-def test_edit_photos_tool_sets_the_date_in_sidecar_and_database(client, lib):
-    import sqlite3
+def test_edit_photos_tool_sets_the_date_in_the_library(client, lib):
     from iopix.mcp import admin
-    from iopix.photos import edits
     _as("admin")
     pid = lib["ids"][-1]
-    con = sqlite3.connect(lib["db"]); before = con.execute("SELECT creationDate FROM ImageInformation WHERE imageid = ?", (pid,)).fetchone()[0]; con.close()
+    con = library(lib); before = con.execute("SELECT creationDate FROM ImageInformation WHERE imageid = ?", (pid,)).fetchone()[0]; con.close()
     r = admin.edit_photos([pid], taken="2015-04-04T12:37:05")
-    assert r["edited"] == 1 and r["database"]["applied"] == 1, r
-    con = sqlite3.connect(lib["db"])
+    assert r["edited"] == 1 and not r["failed"], r
+    con = library(lib)
     assert con.execute("SELECT creationDate FROM ImageInformation WHERE imageid = ?", (pid,)).fetchone()[0].startswith("2015-04-04T12:37:05")
     con.close()
     admin.edit_photos([pid], taken=str(before)[:19].replace(" ", "T"))
-    edits.forget([pid])
 
 
 def test_inspect_file_reads_a_video(client, lib):
@@ -189,13 +187,12 @@ def test_inspect_file_reads_a_video(client, lib):
 def test_tag_op_marks_a_person_and_merges_as_an_admin(client, lib):
     """tag_op changes tags as the Tags page does: refused for a viewer; person marks a keyword tag as a person (an Edit
     log entry per photo); merge folds a second entry of that person into it."""
-    import sqlite3
     from iopix.photos import tagmanager
     vi = _viewer(client)
-    fam = tagmanager.apply({"op": "add", "parent": 0, "name": "zz-Boyd"}, require_digikam_closed=False)["id"]
-    a = tagmanager.apply({"op": "add", "parent": fam, "name": "zz-Steve Boyd"}, require_digikam_closed=False)["id"]
-    b = tagmanager.apply({"op": "add", "parent": 0, "name": "zz-steve Boyd"}, require_digikam_closed=False)["id"]
-    dk = sqlite3.connect(lib["db"])
+    fam = tagmanager.apply({"op": "add", "parent": 0, "name": "zz-Boyd"})["id"]
+    a = tagmanager.apply({"op": "add", "parent": fam, "name": "zz-Steve Boyd"})["id"]
+    b = tagmanager.apply({"op": "add", "parent": 0, "name": "zz-steve Boyd"})["id"]
+    dk = library(lib)
     try:
         img = dk.execute("SELECT id FROM Images WHERE status = 1 LIMIT 1").fetchone()[0]
         dk.execute("REPLACE INTO ImageTags (imageid, tagid) VALUES (?,?)", (img, b))
@@ -217,4 +214,4 @@ def test_tag_op_marks_a_person_and_merges_as_an_admin(client, lib):
         for op in ({"op": "notperson", "id": a}, {"op": "delete", "id": fam}):
             while tagmanager.pending_jobs():
                 time.sleep(0.2)
-            tagmanager.apply(op, require_digikam_closed=False)
+            tagmanager.apply(op)

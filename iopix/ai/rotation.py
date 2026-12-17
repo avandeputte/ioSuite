@@ -21,7 +21,7 @@ import time
 
 from iopix import config, jobs, thumbs
 from iopix.data import index, appdb
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import in_chunks
 
 try:
     import numpy as np
