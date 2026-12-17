@@ -19,7 +19,7 @@ from iopix.geo import maps
 from iopix.ai.semantic import ready as semantic_ready, enabled as semantic_enabled, ENGINES, semantic
 from iopix.guards import face_detect_allowed
 from iosuite_shared.http import json_body
-from iopix.runtime import app_name, compute_tag_covers, db, start_prewarm, state
+from iopix.runtime import app_name, compute_tag_covers, db, faces_found, start_prewarm, state
 
 router = APIRouter()
 
@@ -158,7 +158,7 @@ def start_analysis(job: str = "all", reset: bool = False) -> dict:
         face_detect_allowed()
         if reset:
             facedetect.reset()
-        n = facedetect.start(after=events.after_write)
+        n = facedetect.start(after=faces_found)
         return {"ok": True, "queued": n}
     if reset:
         if job == "embeddings" and semantic_enabled():

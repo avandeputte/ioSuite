@@ -318,3 +318,32 @@ def test_switched_off_every_change_builds_the_index(client, lib, clean, monkeypa
     pid, file = lib["ids"][7], _file()
     _edit(client, pid, title="Zz whole")
     assert not file.kept() and "patches" not in _meta() and _row(pid)["title"] == "Zz whole"
+
+
+def test_two_writers_committing_at_once_both_count(lib):
+    """The library's version is what tells the index that something changed: writers that commit at the same moment
+    (an edit, and the sidecar queue stamping a file) each move it on by one, and neither fails."""
+    import threading
+    from iopix.library import tables
+    before = int(tables.info()["version"])
+    errors, gate = [], threading.Barrier(4)
+
+    def writer(photo):  # each writer its own photo: only the version is shared
+        try:
+            for _ in range(15):
+                con = tables.connect(write=True)
+                try:
+                    con.execute("UPDATE Images SET manualOrder = manualOrder WHERE id = ?", (photo,))
+                    gate.wait(timeout=10)
+                    con.commit()
+                finally:
+                    con.close()
+        except Exception as e:  # noqa: BLE001 - whatever went wrong is the failure
+            errors.append(repr(e))
+    threads = [threading.Thread(target=writer, args=(lib["ids"][k],)) for k in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(60)
+    assert not errors, errors[:2]
+    assert int(tables.info()["version"]) == before + 60

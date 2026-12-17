@@ -2,8 +2,11 @@
 stored suggestions), so the Faces page shows look-alikes together and they can be named or
 ignored in one go, plus a few embeddings per named person (their most recent confirmed
 faces, the prototypes) so each group and face can carry a "looks like" suggestion with a
-one-click name. The suggestion is the viewer's own and is never written anywhere until
-the owner accepts it; accepting goes through the same face operations as naming by hand.
+one-click name. A "looks like" guess is only shown; where one named person matches a face
+clearly, well ahead of everyone else, the guess is kept as a suggestion on the photo
+(propose(), unless Settings › AI turned automatic faces off), which People › Faces lists per
+person to confirm or reject. Nothing is named until someone accepts; accepting goes through
+the same face operations as naming by hand, and a rejected name is not suggested for that face again.
 
 The embeddings come from one of two models (ONNX, run locally with onnxruntime; chosen in
 Settings › AI, the setting face_vectors): OpenCV's SFace (the default, 128-d, on the square crops
@@ -23,7 +26,7 @@ try:
 except ImportError:  # numpy comes with the search/objects extras; without it these features are simply off
     np = None
 
-from iopix import config, jobs, thumbs
+from iopix import config, events, jobs, thumbs
 from iopix.data import index, state, appdb
 from iopix.ai import models
 from iopix.library.db import chunked
@@ -37,9 +40,11 @@ KINDS = ("unknown", "suggested")
 # cosine thresholds per model: (same group, "looks like" suggestion). OpenCV's own same-identity threshold for SFace is
 # 0.363, a little stricter here; ArcFace keeps different people near 0 (measured 0.05 against 0.71 for the same person)
 THRESHOLDS = {"sface": (0.45, 0.40), "arcface": (0.40, 0.35)}
+# what a suggestion that is kept on the photo takes: (the best person's score, their lead over the next person)
+CONFIDENT = {"sface": (0.55, 0.06), "arcface": (0.50, 0.08)}
 DIMS = {"sface": 128, "arcface": 512}
 PROTOS_PER_PERSON = 12  # the most recent confirmed faces of each person become their prototypes
-progress = jobs.Progress("faces")
+progress = jobs.Progress("faces", suggested=0)
 _lock = threading.Lock()
 _session = None
 _session_path = None
@@ -309,6 +314,11 @@ def _job(gen: int):
                     con.executemany("DELETE FROM pix_ai_face_embeddings WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ?", stale)
                 if stale_p:
                     con.executemany("DELETE FROM pix_ai_person_references WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ?", stale_p)
+        if facedetect.auto_on() and not progress.cancelled(gen):
+            try:
+                progress["suggested"] = propose()
+            except Exception as e:  # the groups and the "looks like" guesses do not depend on it
+                log.warning("faces: no suggestions kept this run: %s", e, exc_info=True)
     finally:
         progress.finish()
 
@@ -348,6 +358,69 @@ def _suggest(vec, pm, ptags, names):
         best[t] = max(best.get(t, -1), sc)
     t, sc = max(best.items(), key=lambda kv: kv[1])
     return {"tag": int(t), "name": names.get(int(t)), "score": round(float(sc), 3)} if sc >= suggest_threshold() else None
+
+
+def confident(vec, pm, ptags, barred=()) -> tuple:
+    """(person, score) when one person's prototypes match this vector clearly and well ahead of the next person's,
+    else None. barred: people not to suggest for this face (someone said no)."""
+    best = {}
+    for t, sc in zip(ptags.tolist(), (pm @ vec).tolist()):
+        if t not in barred and sc > best.get(t, -1.0):
+            best[t] = sc
+    if not best:
+        return None
+    ranked = sorted(best.items(), key=lambda kv: -kv[1])
+    score, lead = CONFIDENT.get(chosen(), CONFIDENT["sface"])
+    if ranked[0][1] < score or (len(ranked) > 1 and ranked[0][1] - ranked[1][1] < lead):
+        return None
+    return int(ranked[0][0]), float(ranked[0][1])
+
+
+def propose() -> int:
+    """Keep a suggestion on the photo for every unnamed face that one named person matches clearly (confident()).
+    A person is suggested once per photo, for the face that matches best, and never where they are already named
+    or suggested on it, nor for a face someone rejected them for. Returns how many suggestions were made."""
+    pm, ptags, _names = _prototypes()
+    if pm is None:
+        return 0
+    dim = DIMS.get(chosen(), 128)
+    icon = index.open_index()
+    try:
+        unknown = {tuple(r) for r in icon.execute("SELECT f.photo_id, f.x, f.y, f.w, f.h FROM faces f JOIN photos p ON p.id = f.photo_id WHERE f.kind = 'unknown' AND p.video = 0")}
+        taken = {(r[0], r[1]) for r in icon.execute("SELECT photo_id, tag_id FROM faces WHERE kind IN ('confirmed', 'suggested')")}
+    finally:
+        icon.close()
+    if not unknown:
+        return 0
+    with appdb.reader() as con:
+        vecs = [(tuple(r[:5]), np.frombuffer(r[5], dtype=np.float32)) for r in con.execute("SELECT photo_id, x, y, w, h, vec FROM pix_ai_face_embeddings")]
+        barred = {}
+        for r in con.execute("SELECT photo_id, x, y, w, h, tag_id FROM pix_face_rejections"):
+            barred.setdefault(tuple(r[:5]), set()).add(int(r[5]))
+    best = {}  # (photo, person) -> (score, face): one face per person and photo
+    for key, vec in vecs:
+        if key not in unknown or len(vec) != dim:
+            continue
+        hit = confident(vec, pm, ptags, barred.get(key, ()))
+        if hit and (key[0], hit[0]) not in taken and hit[1] > best.get((key[0], hit[0]), (-1.0, None))[0]:
+            best[(key[0], hit[0])] = (hit[1], key)
+    faces = {}  # a face matching two people clearly cannot happen (the lead), but one face gets one suggestion all the same
+    for (photo, tag), (sc, key) in best.items():
+        if sc > faces.get(key, (-1.0, None))[0]:
+            faces[key] = (sc, tag)
+    if not faces:
+        return 0
+    from iopix.faces import facemgr  # lazy: faces.facemgr -> data.index -> ai.analysis -> ai.looks -> faces.facedetect -> here would be an import cycle
+    made = 0
+    for chunk in chunked([{"op": "propose", "image": key[0], "rect": list(key[1:]), "tag": tag} for key, (_sc, tag) in sorted(faces.items())], 200):
+        try:
+            made += sum(1 for r in facemgr.apply_many(chunk, background=True) if "error" not in r and not r.get("skipped"))
+        except Exception as e:  # these stay unnamed faces with a "looks like" guess; the next run tries again
+            log.warning("faces: suggestions not kept (%s)", e)
+    if made:
+        log.info("faces: %d names suggested", made)
+        events.after_photo_write()
+    return made
 
 
 def _components(m, threshold: float) -> dict:

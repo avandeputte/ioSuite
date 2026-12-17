@@ -12,7 +12,7 @@ import pytest
 from iopix.ai import analysis, looks, models, moments
 from iopix.data import index, query, appdb
 
-MODELS = Path("/private/tmp/claude-501/-Users-alex-Pictures/cd6ab508-dd1f-4df1-999c-d6fe0a83fe5c/scratchpad/models")
+MODELS = Path(os.environ.get("IOPIX_TEST_MODELS") or "/nowhere")  # IOPIX_TEST_MODELS: the folder to take them from
 np = pytest.importorskip("numpy")
 
 

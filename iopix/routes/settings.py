@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from iopix.ai import models as dlmodels
 from iopix import access, config, events, jobs as bgjobs, users
 from iopix.library import db as libdb
-from iopix.faces import facevecs
+from iopix.faces import facedetect, facevecs
 from iopix.photos import edits
 from iopix.data import appdb, surfaced
 from iopix.geo import geocode, maps
@@ -42,6 +42,7 @@ def _settings_public() -> dict:
         "search_model": semantic.chosen(),
         **{g: dlmodels.chosen(g) for g in ("face_detector", "object_model", "caption_model", "face_vectors")},
         "bg_threads": bgjobs.threads(),
+        "auto_faces": facedetect.auto_on(),
         "require_login": users.require_login(),
         "app_name": config.live("APP_NAME"),
         "album_roots": libdb.root_overrides(),
@@ -155,6 +156,13 @@ def _model(group):
     return f
 
 
+def _auto_faces(value, _body):
+    """Faces are found in new photos, and likely names suggested, without being asked (Settings › AI)."""
+    _save("AUTO_FACES", bool(value))
+    if value:
+        start_prewarm()  # the photos not looked at yet, now
+
+
 # every key the Settings page can post, applied in this order: {key: handler(value, body)}
 SETTINGS = {
     "write_files": _switch("WRITE_FILES"),  # also write metadata into image files (JPEG, PNG, TIFF, WebP), not just sidecars
@@ -167,6 +175,7 @@ SETTINGS = {
     "google_maps_key": maps.set_key("google_maps_key"),  # in the suite's keys and tokens, never shown back
     "google_server_key": maps.set_key("google_server_key"),  # a second key, restricted to this server's address, for the APIs called from here
     "bg_threads": _bg_threads,
+    "auto_faces": _auto_faces,
     "search_model": _search_model,
     **{g: _model(g) for g in ("face_detector", "object_model", "caption_model", "face_vectors")},
 }

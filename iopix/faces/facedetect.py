@@ -1,4 +1,4 @@
-"""Face detection on request: a photo, a folder or the whole library.
+"""Face detection: new photos as they arrive, and on request a photo, a folder or the whole library.
 
 Three detectors, chosen in Settings › AI (the setting face_detector), all run with
 onnxruntime on a 640 px letterboxed copy of the picture:
@@ -15,10 +15,12 @@ alone. Only faces nothing else marked become new regions, written as faces found
 (an "Unknown" region), so they show up under People › Unnamed faces, get a
 "looks like" suggestion from face grouping, and can be named there.
 
-Nothing runs on its own: the library job starts only from Settings › AI, a folder or a photo. Each photo
-checked is remembered (pix_ai_scans, job facedetect) so a library run picks up only new and changed photos; a run
-on one photo or one folder always looks again. A face removed after a run is not brought back by the
-next library run, since that photo is not looked at again unless it changes.
+The library run starts by itself whenever photos arrived or changed (auto(), unless Settings › AI turns that
+off), and from Settings › AI, a folder or a photo. Each photo checked is remembered (pix_ai_scans, job facedetect)
+so a library run picks up only new and changed photos; a run on one photo or one folder always looks again. A
+face removed after a run is not brought back by the next library run, since that photo is not looked at again
+unless it changes. Face grouping follows a run: it compares the new faces with the named people and stores a
+suggestion where one person clearly matches (facevecs.propose).
 """
 import json
 import logging
@@ -28,7 +30,7 @@ import time
 
 from iopix.ai import analysis, models
 from iopix.data import index, appdb
-from iopix import jobs, thumbs
+from iopix import config, events, jobs, thumbs
 from iopix.library.db import chunked, in_chunks
 
 try:
@@ -42,14 +44,22 @@ SCORES = {"yunet": 0.85, "scrfd": 0.5, "retinaface": 0.6}  # YuNet's own default
 NMS_IOU = 0.3
 MIN_FACE = 28        # pixels at full resolution: smaller detections are mostly noise
 OVERLAP = 0.3        # a detection covering this much of an existing region (or the other way round) is that face
+SHOW_EVERY = 90      # seconds: during a long run the pages take in the faces found so far this often
 progress = jobs.Progress("facedetect", added=0, photos_with_new=0, errors=0, started=None, scope=None)
 _lock = threading.Lock()
 _session = None
 _session_path = None
+_again = {"asked": False}  # photos arrived while a run was going: one more look at the library when it ends
+on_found = None  # set by the runtime: what follows an automatic run that added faces (the pages show them, face grouping compares them)
 
 
 def chosen() -> str:
     return models.chosen("face_detector")
+
+
+def auto_on() -> bool:
+    """Settings › AI: faces are found in new photos, and likely names suggested, without anyone asking (on unless turned off)."""
+    return config.ANALYSIS and config.live_flag("AUTO_FACES", True)
 
 
 def model_path():
@@ -361,31 +371,66 @@ def detect(photos: list, gen: int = None, on_batch=None) -> dict:
 
 def start(ids: list = None, album: int = None, redo: bool = False, after=None) -> int:
     """The background job for a folder or the whole library (or a large selection). Returns how many
-    photos it will look at; the library run skips photos looked at since they last changed."""
+    photos it will look at; the library run skips photos looked at since they last changed. `after` is called
+    when the run ends, if it added faces."""
     photos = select_photos(ids, album)
     if ids is None and album is None and not redo:
         seen = _scanned()
         photos = [p for p in photos if seen.get(p["id"]) != analysis.stamp(p)]
-    scope = "photos" if ids is not None else "folder" if album is not None else "library"
+    return _launch(photos, "photos" if ids is not None else "folder" if album is not None else "library", after)
+
+
+def auto() -> bool:
+    """The library changed: look at the photos that are new or changed since they were last looked at, unless
+    Settings › AI turned that off or no detector is installed. Which photos those are is worked out by the job
+    itself, when its turn comes; nothing to look at leaves the last run's report as it is. A run already going
+    is followed by one more look, for what arrived meanwhile. True when a look was queued."""
+    if not auto_on() or not available():
+        return False
+    if progress["running"] or jobs.is_queued("facedetect"):
+        _again["asked"] = True
+        return False
+
+    def job():
+        seen = _scanned()
+        photos = [p for p in select_photos() if seen.get(p["id"]) != analysis.stamp(p)]
+        if photos:
+            _run(photos, progress.start(len(photos), added=0, photos_with_new=0, errors=0, scope="library"), "library", on_found)
+    jobs.submit("facedetect", job)
+    return True
+
+
+def _launch(photos: list, scope: str, after) -> int:
     gen = progress.start(len(photos), running=bool(photos), added=0, photos_with_new=0, errors=0, scope=scope)
-    if not photos:
-        return 0
+    if photos:
+        jobs.submit("facedetect", lambda: _run(photos, gen, scope, after))
+    return len(photos)
+
+
+def _run(photos: list, gen: int, scope: str, after):
+    """One run, as the queue's job: detect, report, and what follows (after: when faces were added)."""
+    shown = {"at": time.time(), "added": 0}
+    total = {}
 
     def on_batch(n, added, with_new, errors):
         progress.step(n)
         progress["added"] += added
         progress["photos_with_new"] += with_new
         progress["errors"] = errors
+        if progress["added"] > shown["added"] and time.time() - shown["at"] > SHOW_EVERY:
+            shown.update(at=time.time(), added=progress["added"])
+            events.after_photo_write()  # the faces found so far, on the pages now rather than when a long run ends
 
-    def job():
-        try:
-            detect(photos, gen, on_batch)
-        except Exception as e:
-            log.warning("face detection stopped: %s", e, exc_info=True)
-            progress.fail(e)
-        finally:
-            progress.finish(gen)
-            if after:
-                after()
-    jobs.submit("facedetect", job)
-    return len(photos)
+    try:
+        total = detect(photos, gen, on_batch)
+    except Exception as e:
+        log.warning("face detection stopped: %s", e, exc_info=True)
+        progress.fail(e)
+    finally:
+        mine = not progress.cancelled(gen)  # (a newer run took over otherwise: it reports, and ends with this same look)
+        progress.finish(gen)
+        if after and (total.get("added") or (mine and progress["added"])):
+            after()
+        if mine and (_again["asked"] or scope != "library"):  # a folder or a selection was looked at: the library's new photos still wait
+            _again["asked"] = False
+            auto()

@@ -1259,3 +1259,40 @@ def test_memories_and_walls_leave_out_a_tag_a_person_and_days(page, server):
         _eventually(lambda: _get(server, "/api/settings")["not_surfaced"]["ranges"] == [])
     finally:
         _post(server, "/api/settings", {"not_surfaced": {}})
+
+
+def test_duplicate_files_keep_only_one_copy(page, server, lib):
+    """Duplicate files: a second copy of a file makes a set of two; "Keep only this copy" on the first moves the
+    other to the trash once confirmed, the set leaves the page, and Undo brings the copy back."""
+    src = next(p for p in sorted(Path(lib["root"]).rglob("*.jpg")) if not any(part.startswith(".") or part.startswith("zz-") for part in p.relative_to(lib["root"]).parts))
+    copy = src.with_name("a-second-copy.jpg")
+    folder = "/" + str(src.parent.relative_to(lib["root"])).strip(".")
+    album = next(a["id"] for a in _get(server, "/api/meta")["albums"] if a["path"] == folder)
+    the_set = lambda: next((g for g in _get(server, "/api/duplicates")["groups"] if any(x["name"] == copy.name for x in g["items"])), None)  # noqa: E731
+    try:
+        up = page.request.post(f"{server}/api/folders/{album}/upload", multipart={"files": {"name": copy.name, "mimeType": "image/jpeg", "buffer": src.read_bytes()}})
+        assert up.ok, up.text()
+        found = _eventually(the_set, timeout=40)
+        assert found and {src.name, copy.name} <= {x["name"] for x in found["items"]}, found
+        page.goto(server + "/#/duplicates")
+        page.wait_for_selector(".dupitem button.keep", timeout=15000)
+        assert page.locator("button:has-text('Keep the first copy of every set')").is_visible()
+        page.locator(".dupitem", has=page.locator(f".nm:text-is('{src.name}')")).locator("button.keep").click()
+        page.wait_for_selector(".modal-back", timeout=5000)
+        assert "a-second-copy" not in page.locator(".modal").inner_text() and src.name in page.locator(".modal").inner_text(), "the question names the copy that stays"
+        with page.expect_response(lambda r: r.url.endswith("/api/photos/trash"), timeout=20000):
+            page.locator(".modal button", has_text="Move to trash").click()
+        assert _eventually(lambda: the_set() is None, timeout=40), "the copy has left the set once it is in the trash"
+        assert src.exists() and not copy.exists()
+        page.wait_for_function("(name) => ![...document.querySelectorAll('.dupitem .nm')].some((e) => e.textContent === name)", arg=copy.name, timeout=40000)
+        with page.expect_response(lambda r: r.url.endswith("/api/trash/restore"), timeout=15000):
+            page.locator("#toast .lnk", has_text="Undo").click()
+        assert _eventually(the_set, timeout=40) and copy.exists(), "Undo puts the copy back"
+    finally:  # the copy leaves the library again: to the trash, then out of it
+        row = next((x for g in _get(server, "/api/duplicates")["groups"] for x in g["items"] if x["name"] == copy.name), None)
+        if row:
+            _post(server, "/api/photos/trash", {"ids": [row["id"]]})
+        for item in _get(server, "/api/trash")["items"]:
+            if Path(item.get("path") or "").name == copy.name:
+                _post(server, "/api/trash/empty", {"infos": [item["info"]]})
+        copy.unlink(missing_ok=True)

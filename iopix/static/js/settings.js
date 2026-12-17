@@ -107,7 +107,7 @@ function aiSection(view) {
       if (!j) return h('td', { class: 'muted' }, '—');
       // paused: its process was stopped twice in a row (out of memory, mostly); it stays so until someone asks for it again
       const paused = j.enabled && j.held && !j.running && !j.queued;
-      const state = !j.enabled ? (m.some((x) => x && !x.installed) ? 'needs its model' : 'off') : j.running ? 'running…' : j.queued ? 'queued' : paused ? 'paused' : j.done >= j.total ? 'up to date' : j.key === 'facedetect' ? 'on request' : 'waiting';
+      const state = !j.enabled ? (m.some((x) => x && !x.installed) ? 'needs its model' : 'off') : j.running ? 'running…' : j.queued ? 'queued' : paused ? 'paused' : j.done >= j.total ? 'up to date' : j.key === 'facedetect' && !j.auto ? 'on request' : 'waiting';
       const now = Date.now() / 1000, idle = j.running && j.since ? (j.last ? now - j.last : now - j.since) : 0, stuck = idle > 300;
       return h('td', { class: 'mprog' },
         h('div', { class: 'ahead' }, h('span', { class: j.running ? 'mst on' : paused ? 'mst warn' : j.done >= j.total && j.enabled ? 'mst ok' : 'mst' }, state), h('span', { class: 'sp' }), h('span', { class: 'muted' }, `${nf.format(Math.min(j.done, j.total))} / ${nf.format(j.total)}`)),
@@ -133,7 +133,13 @@ function aiSection(view) {
         w ? h('span', { class: 'warn' }, ` The next job waits for memory to come free (since ${fmtWhen(w.since)}).`) : null,
         s ? ` Last stopped: ${labelOf(s.job)}, ${fmtWhen(s.at)}: ${s.reason}.` : '');
     };
-    // face detection adds faces to the library, so it does not start by itself: a Run link for the photos not looked at yet
+    // face detection looks at new photos by itself unless this is turned off; either way a Run link for the photos not looked at yet
+    const autoFaces = (j) => j && j.key === 'facedetect' ? h('label', { class: 'mauto', title: 'Faces in new photos are found, and likely names suggested, without anyone asking' },
+      h('input', { type: 'checkbox', checked: !!j.auto, onchange: async (e) => {
+        try { await post('api/settings', { auto_faces: e.target.checked }); toast(e.target.checked ? 'Faces in new photos are found by themselves, and likely names suggested.' : 'Faces are looked for only when you ask.'); }
+        catch (err) { e.target.checked = !e.target.checked; toastError(err); }
+        draw();
+      } }), 'Automatic') : null;
     const runNow = (j) => j && j.key === 'facedetect' && j.enabled && !j.running && j.done < j.total ? h('button', { type: 'button', class: 'lnk mrerun', style: 'margin-right:12px', title: 'Look for faces in every photo not looked at yet', onclick: async () => {
       if (!await confirmDialog(`Look for faces in the ${nf.format(j.total - j.done)} photos not checked yet? New faces are added as unnamed faces; faces already marked are kept as they are.`)) return;
       try { const r = await post('api/analysis/run', { job: 'facedetect' }); toast(`Looking for faces in ${nf.format(r.queued)} photos.`); } catch (e) { toastError(e); }
@@ -146,7 +152,7 @@ function aiSection(view) {
     } }, 'Run again') : null;
     const row = (label, detail, j, m, group) => h('tr', { 'data-job': j?.key || '', 'data-model': m.filter(Boolean).map((x) => x.key).join(' ') },
       h('td', { class: 'mfeat' }, h('b', null, label), detail ? h('div', { class: 'muted mdet', title: detail }, detail) : null),
-      modelCell(m, group), progressCell(j, m, [runNow(j), rerun(j)]), h('td', { class: 'macts' }, modelBtn(m)));
+      modelCell(m, group), progressCell(j, m, [autoFaces(j), runNow(j), rerun(j)]), h('td', { class: 'macts' }, modelBtn(m)));
     const rows = a.jobs.map((j) => {
       const group = JOB_CHOICE[j.key];
       const m = group ? [models[choices[group]?.chosen]] : (JOB_MODEL[j.key] || []).map((k) => models[k]);
