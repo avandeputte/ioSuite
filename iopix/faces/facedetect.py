@@ -30,7 +30,7 @@ import time
 
 from iopix.ai import analysis, models
 from iopix.data import index, appdb
-from iopix import config, events, jobs, thumbs
+from iopix import config, events, jobs, libraries, thumbs
 from iopix.library.db import chunked, in_chunks
 
 try:
@@ -50,7 +50,7 @@ _lock = threading.Lock()
 _session = None
 _session_path = None
 _again = {"asked": False}  # photos arrived while a run was going: one more look at the library when it ends
-on_found = None  # set by the runtime: what follows an automatic run that added faces (the pages show them, face grouping compares them)
+on_found = None  # set by the runtime: what follows an automatic run that added faces, called with the libraries that got some (their pages show them, face grouping compares them)
 
 
 def chosen() -> str:
@@ -254,6 +254,9 @@ def new_faces(found: list, existing: list) -> list:
 
 # ---- which photos, what they already have
 def select_photos(ids: list = None, album: int = None) -> list:
+    """The current library's still photos (those named, a folder's, or all of them, newest first), each row saying
+    whose library it is of: the run happens later, in the queue, and writes each photo's faces to its own library."""
+    lib = libraries.current.get()
     con = index.open_index()
     con.row_factory = sqlite3.Row
     try:
@@ -264,9 +267,18 @@ def select_photos(ids: list = None, album: int = None) -> list:
             rows = con.execute(sql + " AND p.album_id IN (SELECT album FROM album_closure WHERE anc = ?) ORDER BY p.ts DESC", (int(album),)).fetchall()
         else:
             rows = con.execute(sql + " ORDER BY p.ts DESC").fetchall()
-        return [dict(r) for r in rows]
+        return [{**dict(r), "library": lib} for r in rows]
     finally:
         con.close()
+
+
+def waiting() -> list:
+    """In every library: the photos that are new or changed since they were last looked at."""
+    seen, out = _scanned(), []
+    for lib in libraries.known():
+        with libraries.use(lib):
+            out += [p for p in select_photos() if seen.get(p["id"]) != analysis.stamp(p)]
+    return out
 
 
 def _existing(ids: list) -> dict:
@@ -329,10 +341,24 @@ def _record(rows: list):
 
 
 def detect(photos: list, gen: int = None, on_batch=None) -> dict:
-    """Look for faces in these photos (rows from select_photos), write the new ones, remember the photos."""
+    """Look for faces in these photos (rows from select_photos), write the new ones, remember the photos. The photos
+    may be of several libraries (the automatic look goes through all of them): each library's are done as that
+    library's work. `libraries` in the answer: the ones that got new faces."""
+    total = {"checked": 0, "found": 0, "added": 0, "photos_with_new": 0, "errors": 0, "libraries": set()}
+    for lib, theirs in libraries.grouped(photos):
+        with libraries.use(lib):
+            if _detect(theirs, gen, on_batch, total):
+                total["libraries"].add(lib)
+    if total["added"]:
+        log.info("face detection: %d new faces in %d of %d photos", total["added"], total["photos_with_new"], total["checked"])
+    return total
+
+
+def _detect(photos: list, gen: int, on_batch, total: dict) -> int:
+    """detect() for the photos of the current library; how many faces it added there."""
     from concurrent.futures import ThreadPoolExecutor
-    total = {"checked": 0, "found": 0, "added": 0, "photos_with_new": 0, "errors": 0}
     n = max(1, jobs.threads() // 2)
+    here = 0
     for chunk in chunked(photos, 48):
         if gen is not None and progress.cancelled(gen):
             break
@@ -362,17 +388,16 @@ def detect(photos: list, gen: int = None, on_batch=None) -> dict:
         total["checked"] += len(rows)
         total["added"] += added
         total["photos_with_new"] += len(new)
+        here += added
         if on_batch:
             on_batch(len(batch), added, len(new), total["errors"])
-    if total["added"]:
-        log.info("face detection: %d new faces in %d of %d photos", total["added"], total["photos_with_new"], total["checked"])
-    return total
+    return here
 
 
 def start(ids: list = None, album: int = None, redo: bool = False, after=None) -> int:
     """The background job for a folder or the whole library (or a large selection). Returns how many
     photos it will look at; the library run skips photos looked at since they last changed. `after` is called
-    when the run ends, if it added faces."""
+    when the run ends, if it added faces, with the libraries that got some."""
     photos = select_photos(ids, album)
     if ids is None and album is None and not redo:
         seen = _scanned()
@@ -392,8 +417,7 @@ def auto() -> bool:
         return False
 
     def job():
-        seen = _scanned()
-        photos = [p for p in select_photos() if seen.get(p["id"]) != analysis.stamp(p)]
+        photos = waiting()
         if photos:
             _run(photos, progress.start(len(photos), added=0, photos_with_new=0, errors=0, scope="library"), "library", on_found)
     jobs.submit("facedetect", job)
@@ -419,7 +443,7 @@ def _run(photos: list, gen: int, scope: str, after):
         progress["errors"] = errors
         if progress["added"] > shown["added"] and time.time() - shown["at"] > SHOW_EVERY:
             shown.update(at=time.time(), added=progress["added"])
-            events.after_photo_write()  # the faces found so far, on the pages now rather than when a long run ends
+            events.after_photo_write()  # the faces found so far, on the pages now rather than when a long run ends (called inside the library being looked at)
 
     try:
         total = detect(photos, gen, on_batch)
@@ -430,7 +454,7 @@ def _run(photos: list, gen: int, scope: str, after):
         mine = not progress.cancelled(gen)  # (a newer run took over otherwise: it reports, and ends with this same look)
         progress.finish(gen)
         if after and (total.get("added") or (mine and progress["added"])):
-            after()
+            after(sorted(total.get("libraries", ())))
         if mine and (_again["asked"] or scope != "library"):  # a folder or a selection was looked at: the library's new photos still wait
             _again["asked"] = False
             auto()

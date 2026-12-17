@@ -60,6 +60,22 @@ def readable() -> list:
     return [here]
 
 
+def known() -> list:
+    """Every library that has a search index, the family's first: what work for the whole server goes through."""
+    people = sorted(int(p.stem) for p in INDEX_DIR.glob("*.db") if p.stem.isdigit())
+    return ([FAMILY] if config.INDEX_DB.exists() else []) + people
+
+
+def grouped(rows, of=None) -> list:
+    """[(library, its rows)] for rows that say which library they are of (under "library", or as of(row) tells; one
+    that says none is of the current library), in the order the libraries first appear."""
+    here, out = current.get(), {}
+    for r in rows:
+        lib = of(r) if of else r.get("library")
+        out.setdefault(here if lib is None else int(lib), []).append(r)
+    return list(out.items())
+
+
 def every_index():
     """A read-only connection to the index of each library that has one, the family's first, each closed as the
     next is asked for: for the background jobs, which work on photos by id, whichever library they are in."""

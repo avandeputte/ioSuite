@@ -143,6 +143,7 @@ class Engine:
         self._token = jobs.Progress(f"embeddings:{name}")
         self._finished_ok = False
         self._text_cache = {}
+        self._here_kept = {}  # library -> (ids, that library's photo ids, mask): see _here
 
     # ---- storage
     def load(self):
@@ -305,14 +306,29 @@ class Engine:
             return unit(list(self._image_model().embed([im.convert("RGB") for im in images], batch_size=BATCH)))
 
     # ---- search
+    def _here(self, ids):
+        """Which rows of the matrix are photos of the library asked from: the matrix holds every library's photos,
+        and a search answers from one. Kept until the matrix or that library's index changes."""
+        from iopix import libraries
+        from iopix.data import index  # lazy: data.index -> ai.moments -> this module
+        lib, here = libraries.current.get(), index.photo_ids()
+        kept = self._here_kept.get(lib)
+        if kept is None or kept[0] is not ids or kept[1] is not here:
+            kept = self._here_kept[lib] = (ids, here, np.isin(ids, np.fromiter(here, dtype=np.int64, count=len(here))))
+        return kept[2]
+
     def _rank(self, query_vec, k: int, exclude=None) -> list:
         with self.lock:
             ids, vecs = self.ids, self.vecs
         if ids is None or not len(ids):
             return []
+        here = self._here(ids)
+        n = int(here.sum())
+        if not n:
+            return []
         with np.errstate(all="ignore"):  # Accelerate emits spurious float warnings on matmul
-            scores = vecs @ query_vec
-        k = min(k, len(ids))
+            scores = np.where(here, vecs @ query_vec, -np.inf)
+        k = min(k, n)
         top = np.argpartition(-scores, k - 1)[:k]
         top = top[np.argsort(-scores[top])]
         return [int(ids[i]) for i in top if int(ids[i]) != exclude]

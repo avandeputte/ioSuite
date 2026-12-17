@@ -136,9 +136,12 @@ def start_prewarm():
     ages.start()
 
 
-def faces_found():
-    """A face detection run added faces: the pages show them, and face grouping compares them with the named people."""
-    events.after_photo_write()
+def faces_found(where: list):
+    """A face detection run added faces, in these libraries: their pages show them, and face grouping compares them
+    with the named people."""
+    for lib in where:
+        with libraries.use(lib):
+            events.after_photo_write()
     facevecs.start()
 
 

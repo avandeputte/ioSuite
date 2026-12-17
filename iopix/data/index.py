@@ -52,7 +52,7 @@ CREATE INDEX photos_ts ON photos (ts);
 CREATE INDEX photos_day ON photos (day);
 CREATE INDEX photos_album ON photos (album_id);
 CREATE TABLE tags (id INTEGER PRIMARY KEY, pid INTEGER, name TEXT, full TEXT,
-                   person INTEGER, n INTEGER, n_all INTEGER, icon INTEGER);
+                   person INTEGER, n INTEGER, n_all INTEGER, icon INTEGER, own INTEGER DEFAULT 0);
 CREATE TABLE tag_closure (anc INTEGER, tag INTEGER, PRIMARY KEY (anc, tag)) WITHOUT ROWID;
 CREATE TABLE photo_tags (tag_id INTEGER, photo_id INTEGER, PRIMARY KEY (tag_id, photo_id)) WITHOUT ROWID;
 CREATE INDEX photo_tags_photo ON photo_tags (photo_id);
@@ -73,7 +73,7 @@ CREATE VIRTUAL TABLE fts USING fts5(
 
 MONTHS = ["", "January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
-SCHEMA_VERSION = "20"  # 10: folder date, category and chosen cover; 11: AI descriptions without filler; 12: dprec (approximate dates); 13: photo quality (aesthetic, focus, eyes, likely rejects); 14: text in photos kept to words (ocrwords); 15: jersey numbers; 16: focus point for cropped thumbnails; 17: speech in videos (fts column); 18: the version's parts, for updates in place; 19: no pick or colour labels, no edits waiting
+SCHEMA_VERSION = "21"  # 10: folder date, category and chosen cover; 11: AI descriptions without filler; 12: dprec (approximate dates); 13: photo quality (aesthetic, focus, eyes, likely rejects); 14: text in photos kept to words (ocrwords); 15: jersey numbers; 16: focus point for cropped thumbnails; 17: speech in videos (fts column); 18: the version's parts, for updates in place; 19: no pick or colour labels, no edits waiting; 21: a person's own tags marked (tags.own)
 
 
 last_source = libraries.Own(lambda: {"kind": None, "version": None})  # what the index was last built from
@@ -136,7 +136,7 @@ def read_rows(src, ids=None) -> dict:
         return {
             "roots": [tuple(r) for r in q("SELECT id, label FROM pix_roots WHERE owner_id = ?", (lib,))],
             "albums": [tuple(r) for r in q(f"SELECT id, root_id, path, caption, date, category, cover_id FROM pix_folders WHERE id IN ({mine})")],
-            "tags": [tuple(r) for r in q("SELECT id, parent_id, name, cover_id, person FROM pix_tags WHERE owner_id IN (0, ?)", (lib,))],
+            "tags": [tuple(r) for r in q("SELECT id, parent_id, name, cover_id, person, owner_id FROM pix_tags WHERE owner_id IN (0, ?)", (lib,))],
             # in one order: a photo's tags and faces are listed the same by a full build and by an update in place
             "imagetags": sorted(per_photo("SELECT photo_id, tag_id FROM pix_photo_tags{only}")),
             "faces": sorted(per_photo("SELECT photo_id, person_id, x, y, w, h, state FROM pix_faces{only}"),
@@ -194,6 +194,66 @@ def likely_rejects(con, bursts: dict) -> list:
 def open_index(path: Path = None) -> sqlite3.Connection:
     """A read-only connection to the index of the current library (plain tuples; callers wanting rows set row_factory)."""
     return sqlite3.connect(f"file:{quote(str(path or libraries.index_path()))}?mode=ro", uri=True)
+
+
+class _Rows:
+    """The rows of one query asked of several indexes, one index after the other."""
+
+    def __init__(self, cursors: list):
+        self._cursors = cursors
+
+    def __iter__(self):
+        for c in self._cursors:
+            yield from c
+
+    def fetchall(self) -> list:
+        return list(self)
+
+    def fetchone(self):
+        return next(iter(self), None)
+
+
+class AllIndexes:
+    """In place of an index connection, for a job that works on photos by number whichever library they are in: a
+    query is asked of every library's index and the rows come one library after the other. For plain row queries
+    only: an ORDER BY, a LIMIT or a count holds within each library, not across them."""
+
+    def __init__(self):
+        self._cons = [open_index(libraries.index_path(lib)) for lib in libraries.known()]
+
+    @property
+    def row_factory(self):
+        return self._cons[0].row_factory if self._cons else None
+
+    @row_factory.setter
+    def row_factory(self, factory):
+        for c in self._cons:
+            c.row_factory = factory
+
+    def execute(self, sql: str, params=()) -> _Rows:
+        return _Rows([c.execute(sql, params) for c in self._cons])
+
+    def close(self):
+        for c in self._cons:
+            c.close()
+
+
+def open_all() -> AllIndexes:
+    """Read-only, every library's index at once (see AllIndexes)."""
+    return AllIndexes()
+
+
+def everywhere(sql: str, params=()) -> list:
+    """[(library, row)] for a query asked of every library's index: the jobs that keep one list for the whole server
+    (a vector for each face, which photos were looked at) read all of them, and write back library by library."""
+    out = []
+    for lib in libraries.known():
+        con = open_index(libraries.index_path(lib))
+        try:
+            out += [(lib, r) for r in con.execute(sql, params)]
+        finally:
+            con.close()
+    return out
 
 
 def parse_dt(s):
@@ -329,7 +389,9 @@ def _album_rows(raw: dict) -> dict:
 def _tag_rows(raw: dict) -> dict:
     """Every tag with its ancestors, full path and person flag."""
     # icon: the photo chosen as the tag's picture; for people it is the face on that photo
-    tags = {tid: {"id": tid, "pid": pid, "name": name, "icon": icon, "person": 1 if person else 0} for tid, pid, name, icon, person in raw["tags"]}
+    # own: a tag of the person whose library this is, which nobody else sees (the family's tags are everyone's)
+    tags = {tid: {"id": tid, "pid": pid, "name": name, "icon": icon, "person": 1 if person else 0, "own": 1 if owner else 0}
+            for tid, pid, name, icon, person, owner in raw["tags"]}
 
     def ancestors(tid):
         out, seen = [], set()
@@ -523,9 +585,9 @@ def _fill(dst, rows: SimpleNamespace, albums: dict, root_path: dict, tags: dict,
     dst.executemany("INSERT OR IGNORE INTO photo_tags VALUES (?,?)", rows.photo_tag_rows)
     present = {r[0] for r in rows.photos}
     dst.executemany("INSERT INTO faces VALUES (?,?,?,?,?,?,?)", [f for f in faces if f[0] in present])
-    dst.executemany("INSERT INTO tags VALUES (?,?,?,?,?,?,?,?)", [
+    dst.executemany("INSERT INTO tags VALUES (?,?,?,?,?,?,?,?,?)", [
         (tid, t["pid"] if t["pid"] in tags else None, t["name"], t["full"],
-         t["person"], len(rows.tag_direct[tid]), len(rows.tag_all[tid]), t["icon"] if t["icon"] in present else None)
+         t["person"], len(rows.tag_direct[tid]), len(rows.tag_all[tid]), t["icon"] if t["icon"] in present else None, t["own"])
         for tid, t in tags.items()])
     dst.executemany("INSERT OR IGNORE INTO tag_closure VALUES (?,?)", [
         (a, tid) for tid, t in tags.items() for a in [tid] + t["anc"]])
@@ -879,7 +941,7 @@ def _patch_locked(src: tuple, parts: dict, dst_path: Path):
 
         # tags: the new ones, the badge pictures, and the counts of every tag these photos carry or carried (and of what is above them)
         new_tags = [tid for tid in tags if tid not in tags_idx]
-        dst.executemany("INSERT INTO tags VALUES (?,?,?,?,?,0,0,NULL)", [(tid, parent(tags[tid]), tags[tid]["name"], tags[tid]["full"], tags[tid]["person"]) for tid in new_tags])
+        dst.executemany("INSERT INTO tags VALUES (?,?,?,?,?,0,0,NULL,?)", [(tid, parent(tags[tid]), tags[tid]["name"], tags[tid]["full"], tags[tid]["person"], tags[tid]["own"]) for tid in new_tags])
         dst.executemany("INSERT OR IGNORE INTO tag_closure VALUES (?,?)", [(a, tid) for tid in new_tags for a in [tid] + tags[tid]["anc"]])
         gone = sorted(set(old) - present)
         if gone:
