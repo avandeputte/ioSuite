@@ -1,6 +1,6 @@
 /** Sign-in and accounts: the session (loadUser sets S.USER and the fields that come with it), the user menu, the sign-in
  *  and setup dialogs, and the suite's own tabs of Settings (People, Apps, Servers, Keys). */
-import { $, SETTINGS, api, errorBox, fill, h, icon, post } from './core.js';
+import { $, LIB, SETTINGS, api, errorBox, fill, h, icon, post, setLibrary } from './core.js';
 const suiteUi = () => import(new URL('api/auth/ui.js', document.baseURI).href);  // the suite's sign-in (the two-step code, passkeys), fetched when someone signs in
 import { S, applyBadgePref, applyTheme, avatarOf, brandName, hashFor, loadSuite, onRoute, themeFromAccount, toast, toastError } from './state.js';
 import { modal } from './actions.js';
@@ -69,6 +69,7 @@ export function setupDialog() {
 async function signOut() {
   let r; try { r = await post('api/auth/logout', {}); } catch (e) { toastError(e); return; }
   if (r && r.cloudflareLogout) { location.href = r.cloudflareLogout; return; }
+  if (LIB.mine) { setLibrary(false); history.replaceState(null, '', '#/explore'); location.reload(); return; }  // a library of one's own goes with its person
   if (S.REQUIRE_LOGIN) { location.reload(); return; }
   S.USER = null; SETTINGS.user = null; renderUserMenu(); await pollStatus(); applyBadgePref(); applyTheme(); S.viewKey = null; onRoute(); accountChanged(); toast('Signed out.');
 }

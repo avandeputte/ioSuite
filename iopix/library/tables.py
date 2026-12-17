@@ -20,7 +20,10 @@ How the rows hang together:
   pix_trash       where a photo in the trash was (library folder, folder, name) and when it left; its file is in
                   <library folder>/.trash/<photo id>/
 """
+import re
 import time
+
+from iopix import libraries
 
 # table: ([(column, MariaDB type)], MariaDB constraints). A file's or a folder's name is compared byte for byte
 # (utf8mb4_bin), as the disk compares it: IMG.JPG and img.jpg, or one name in its two Unicode spellings, are
@@ -61,6 +64,7 @@ TABLES = {
 }
 FACE_STATES = ("confirmed", "suggested", "unknown", "ignored")
 _WRITE = ("INSERT", "UPDATE", "DELETE", "REPLACE")
+_TAGS = re.compile(r"\bpix_tags\b")
 
 
 def tables() -> dict:
@@ -73,28 +77,36 @@ def _conn_class():
     from iopix.data.appdb import VConn  # lazy: data.appdb -> library.tables would be an import cycle
 
     class LibraryConn(VConn):
-        """A connection to the library tables that knows whether it wrote: a commit after a write bumps the library's
-        version."""
+        """A connection to the library tables that knows whether it wrote, and whether it wrote tags: a commit after
+        a write bumps the version of the library the work is for (libraries.current)."""
 
         def __init__(self, raw):
             super().__init__(raw)
-            self.changed = False
+            self.changed = self.tags_changed = False
 
-        def execute(self, sql: str, params=()):
+        def _note(self, sql: str):
             if sql.lstrip()[:7].upper().startswith(_WRITE):
                 self.changed = True
+                if _TAGS.search(sql):
+                    self.tags_changed = True
+
+        def execute(self, sql: str, params=()):
+            self._note(sql)
             return super().execute(sql, params)
 
         def executemany(self, sql: str, rows):
-            if sql.lstrip()[:7].upper().startswith(_WRITE):
-                self.changed = True
+            self._note(sql)
             return super().executemany(sql, rows)
 
         def commit(self):
             if self.changed:
-                _bump(self)
-                self.changed = False
+                _bump(self, self.tags_changed)
+                self.changed = self.tags_changed = False
             self.raw.commit()
+
+        def rollback(self):
+            self.changed = self.tags_changed = False
+            self.raw.rollback()
 
     return LibraryConn
 
@@ -112,11 +124,20 @@ def connect(write: bool = False):
     return _CLASS(appdb.connect().raw)
 
 
-def _bump(con):
-    """Inside the writer's transaction, as its last statements: the library changed. One statement per row, so two
-    writers committing at the same moment wait for each other here rather than both read the version and both write
-    the next one (a read followed by a delete and an insert ended, now and then, in a duplicate key for the second)."""
-    con.execute("INSERT INTO pix_library_info (name, value) VALUES ('version', '1') ON DUPLICATE KEY UPDATE value = value + 1")
+def _counter(library: int) -> str:
+    """The row of pix_library_info that counts a library's changes."""
+    return "version" if library == libraries.FAMILY else f"version.{library}"
+
+
+def _bump(con, tags: bool = False):
+    """Inside the writer's transaction, as its last statements: the library the work is for changed. One statement per
+    row, so two writers committing at the same moment wait for each other here rather than both read the version and
+    both write the next one (a read followed by a delete and an insert ended, now and then, in a duplicate key for the
+    second). `tags`: the family's tags changed, which every person's own library shows too."""
+    lib = libraries.current.get()
+    names = [_counter(lib)] + (["tags"] if tags and lib == libraries.FAMILY else [])
+    for name in names:
+        con.execute("INSERT INTO pix_library_info (name, value) VALUES (?, '1') ON DUPLICATE KEY UPDATE value = value + 1", (name,))
     con.execute("INSERT INTO pix_library_info (name, value) VALUES ('changed', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", (str(int(time.time())),))
 
 
@@ -131,15 +152,19 @@ def info() -> dict:
 
 
 def version() -> str:
-    """Changes whenever the library tables change."""
-    return f"library:{info().get('version', '0')}"
+    """Changes whenever the current library changes: its own rows, and for a person's own library the family's tags
+    as well. No two libraries ever share a version (what is kept by version is kept for one library)."""
+    d, lib = info(), libraries.current.get()
+    if lib == libraries.FAMILY:
+        return f"library:{d.get('version', '0')}"
+    return f"library:u{lib}.{d.get(_counter(lib), '0')}.{d.get('tags', '0')}"
 
 
 def started() -> bool:
-    """Whether there is a library: it has at least one folder to hold photos."""
+    """Whether the current library exists: it has at least one folder to hold photos."""
     con = connect()
     try:
-        return bool(con.execute("SELECT count(*) FROM pix_roots").fetchone()[0])
+        return bool(con.execute("SELECT count(*) FROM pix_roots WHERE owner_id = ?", (libraries.current.get(),)).fetchone()[0])
     finally:
         con.close()
 

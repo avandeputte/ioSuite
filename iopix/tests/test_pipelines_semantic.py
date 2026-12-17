@@ -209,6 +209,7 @@ def test_near_duplicate_pairs_in_blocks_match_the_full_comparison(monkeypatch):
         active = eng
         key = "stub:7"
     monkeypatch.setattr(neardups, "semantic", Sem())
+    monkeypatch.setattr(neardups.index, "everywhere", lambda sql, params=(): [(0, (int(i),)) for i in ids])  # all in one library
     gen = neardups.progress.cancel()
     try:
         neardups._job(gen, "loose")

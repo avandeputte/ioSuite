@@ -123,7 +123,7 @@ def test_new_photos_are_looked_at_without_being_asked(client, lib, monkeypatch):
     monkeypatch.setattr(facedetect.config, "ANALYSIS", True)
     monkeypatch.setattr(facedetect, "available", lambda: True)
     found = {"n": 0}
-    monkeypatch.setattr(facedetect, "on_found", lambda: found.update(n=found["n"] + 1))
+    monkeypatch.setattr(facedetect, "on_found", lambda where: found.update(n=found["n"] + 1, where=where))
     rect = (30, 30, 90, 90, 0.9)
     paths = {}
     icon = index.open_index()
@@ -146,7 +146,7 @@ def test_new_photos_are_looked_at_without_being_asked(client, lib, monkeypatch):
         assert facedetect.auto() is True
         jobs.run_queue()
         assert facedetect.progress["total"] == 2 and facedetect.progress["added"] == 1 and facedetect.progress["scope"] == "library", dict(facedetect.progress)
-        assert found["n"] == 1, "the runtime hears of the new faces (the pages, face grouping)"
+        assert found["n"] == 1 and found["where"] == [0], "the runtime hears of the new faces (the pages, face grouping)"
         assert facedetect.coverage() == len(stills)
         con = library(lib)
         assert con.execute("SELECT count(*) FROM pix_faces WHERE photo_id = ? AND state = 'unknown'", (photos[0],)).fetchone()[0] == 1

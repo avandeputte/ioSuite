@@ -15,7 +15,8 @@ unrotated size.
 import logging
 import threading
 
-from iopix.library import db as libdb, writes
+from iopix import libraries
+from iopix.library import db as libdb, scope, writes
 from iopix.photos import edits, history, tagmanager
 from iopix.data import index
 from iopix.library.db import LibraryError
@@ -24,6 +25,7 @@ from iopix.faces.facequality import NEAR
 
 log = logging.getLogger("iopix.faces.facemgr")
 
+GONE = "no such image"  # what a sidecar rewrite answers for a photo that is not in the library (any more)
 SIDECAR_FREE = ("detected", "propose")  # the operations that change nothing a sidecar holds (only named faces are written there)
 lock = threading.Lock()
 
@@ -35,8 +37,8 @@ def _is_person(con, tid: int) -> bool:
 def _person_tag(con, tid: int, what: str = "Choose a person."):
     """A face (or a person without a face box) takes a person: a tag marked as one, or any tag under People (marked
     when used). A keyword tag elsewhere ("Activity/Soccer") is refused."""
-    if not con.execute("SELECT 1 FROM pix_tags WHERE id = ?", (tid,)).fetchone():
-        raise LibraryError(what)
+    if not con.execute("SELECT 1 FROM pix_tags WHERE id = ? AND owner_id IN (0, ?)", (tid, libraries.current.get())).fetchone():
+        raise LibraryError(what)  # not a tag at all, or one of somebody else's own: a library names its faces with the family's people and its own
     if not _is_person(con, tid) and not (_full(con, tid) + "/").startswith("People/"):
         raise LibraryError(f"“{_full(con, tid)}” is a keyword tag, not a person: choose a person, or a tag under People.")
 
@@ -241,8 +243,9 @@ def _apply_one(con, op: dict) -> dict:
     kind_op = op.get("op")
     image = int(op.get("image") or 0)
     box = tuple(int(v) for v in op["rect"]) if op.get("rect") else None
-    if not con.execute("SELECT 1 FROM pix_photos WHERE id = ? AND status = 1", (image,)).fetchone():
-        raise LibraryError("That photo is not in the library.")
+    if not con.execute("SELECT 1 FROM pix_photos p JOIN pix_folders f ON f.id = p.folder_id JOIN pix_roots r ON r.id = f.root_id "
+                       "WHERE p.id = ? AND p.status = 1 AND r.owner_id = ?", (image, libraries.current.get())).fetchone():
+        raise LibraryError("That photo is not in the library.")  # the library the change is made in: a face change never crosses into another
     fid, tag, kind = _find(con, image, box) if box else (None, None, None)
     summary = {"op": kind_op, "image": image}
     if kind_op == "detected":  # a face nobody named yet
@@ -410,7 +413,7 @@ def _region_args(src, image: int, roots: dict, tags: dict, persons: set):
         "SELECT i.name, a.root_id, a.path, i.width, i.height, i.orientation FROM pix_photos i "
         "JOIN pix_folders a ON a.id = i.folder_id WHERE i.id = ?", (image,)).fetchone()
     if not row:
-        return None, "no such image"
+        return None, GONE
     path = roots.get(row[1], "") + row[2].rstrip("/") + "/" + row[0]
     faces = [(libdb.tag_path(tags, tid).split("/")[-1], (x, y, w, h))
              for tid, x, y, w, h in src.execute("SELECT person_id, x, y, w, h FROM pix_faces WHERE photo_id = ? AND state = 'confirmed' ORDER BY id", (image,))]
@@ -452,7 +455,23 @@ def _region_args(src, image: int, roots: dict, tags: dict, persons: set):
 
 def write_regions_many(images: list, files: bool = None, sidecars: bool = True) -> dict:
     """Rewrite the face regions and the tag list of these photos' sidecars (and image files when `files`, by default
-    the "write into files" setting) from the database, in one exiftool run. Returns {image: written|failed|why}."""
+    the "write into files" setting) from the database. Returns {image: written|failed|why}. The photos may be of any
+    library (the queues that call this hold every library's): each library's are written with that library's folders
+    and tags, its own among them, in one exiftool run."""
+    images = [int(i) for i in dict.fromkeys(images)]
+    groups = scope.by_library(images)
+    known = {i for ids in groups.values() for i in ids}
+    out = _write_regions([i for i in images if i not in known], files, sidecars) if len(known) < len(images) else {}
+    for library, ids in groups.items():
+        with libraries.use(library):
+            out.update(_write_regions(ids, files, sidecars))
+    return out
+
+
+def _write_regions(images: list, files: bool, sidecars: bool) -> dict:
+    """write_regions_many for photos of the current library."""
+    if not images:
+        return {}
     files = edits.writes_files() if files is None else files
     out, jobs, owner = {}, [], {}
     src = libdb.connect(write=False)

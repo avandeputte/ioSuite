@@ -1,12 +1,13 @@
 /** The viewer's info panel: every section of it (date, file, people, tags, location, details, AI, edit log), the
  *  Actions menu, and the suggestion helpers the suggestion pages share (tagOnly, dismissSuggestion). */
-import { TOAST_LONG, api, date, dfDay, dfLong, dfTime, fill, fmtBytes, fmtDist, fmtDur, fmtHeight, fmtKnown, h, icon, nf, plural, post, precOf } from './core.js';
+import { LIB, TOAST_LONG, api, date, dfDay, dfLong, dfTime, fill, fmtBytes, fmtDist, fmtDur, fmtHeight, fmtKnown, h, icon, nf, plural, post, precOf } from './core.js';
 import { S, faceUrl, go, infoHidden, infoPrefsEditor, photosWith, pollSoon, toast, toastError } from './state.js';
 import { setBadges } from './grid.js';
 import { albumDialog, histEntry, movePhotos, renamePhoto } from './actions.js';
 import { dateEditor, detectFaces, editControls, editPhotos, locationDialog, metadataEditor, tagPicker, templatePicker } from './editing.js';
 import { loadLeaflet, loadMaps, mapLink, removeMap, streetView, tiles } from './map.js';
 import { pollStatus } from './main.js';
+import { giveDialog } from './library.js';
 import { LB, TRANSFORMS, closeLightbox, details, editMenu, filterFromLightbox, openLightbox, popMenu, setPhotoParam, showItem, toggleInfo, transformPhotos } from './lightbox.js';
 import { faceMenu, faceOp, faceRegions, personPicker, removeUnnamedFaces, setTagIcon, startDrawFace, tagOnlyMenu, toggleFaces } from './faces.js';
 
@@ -36,6 +37,7 @@ export function photoActions(anchor, d) {
     'Share',
     ['Add to album…', () => albumDialog([d.id])],
     ['Download the original', () => LB.el.dl.click()],
+    editing && LIB.mine ? [S.FAMILY_EDITING ? 'Give to the family…' : 'Offer to the family…', () => giveDialog([d.id])] : null,
     editing ? ['Edit log', () => { location.hash = `#/history?photo=${d.id}`; }] : null,
   ]);
 }

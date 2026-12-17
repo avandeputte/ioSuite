@@ -11,13 +11,13 @@ from fastapi.responses import RedirectResponse
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
-from iopix import access, config, events, thumbs, users
-from iopix.library import writes
+from iopix import access, config, events, libraries, thumbs, users
+from iopix.library import scope, writes
 from iopix.photos import deletion, edits, folders, importer, lossless, organize, versions
 from iopix.data import index
 from iopix.guards import run_organize
 from iosuite_shared.http import json_body
-from iopix.http import IMG_CACHE
+from iopix.http import IMG_CACHE, here
 from iopix.runtime import CACHES, DB_ERRORS, db
 import secrets
 import threading
@@ -27,19 +27,19 @@ from iopix.library.db import chunked
 def _rebuild_soon():
     """The index catches up in the background: the answer goes out as soon as the files and the library's rows are
     done (a rebuild takes seconds on a large library), and the page shows the change at once on its own."""
-    threading.Thread(target=events.after_write, name="rebuild-after-write", daemon=True).start()
+    libraries.thread(events.after_write, name="rebuild-after-write").start()
 
 
 router = APIRouter()
 
-@router.post("/api/photos/transform", dependencies=[access.editor_write])
+@router.post("/api/photos/transform", dependencies=[access.keeper_write])
 async def api_photos_transform(request: Request):
     """Body {ids, op: right|left|180|fliph|flipv}: turn or flip photos without loss (JPEG pixels with jpegtran,
     otherwise the orientation flag); face regions turn with them; each is in the change log with Undo."""
     if not edits.available():
         raise HTTPException(403, "Editing is turned off (EDITING=0 or no exiftool)")
     body = await json_body(request)
-    ids = [int(i) for i in (body.get("ids") or [])][:500]
+    ids = await here(scope.photos, (body.get("ids") or [])[:500])
     op = str(body.get("op") or "")
     if not ids or op not in lossless.OPS:
         raise HTTPException(400, "ids and op (right, left, 180, fliph, flipv) are needed")
@@ -52,15 +52,16 @@ async def api_photos_transform(request: Request):
     return r
 
 
-@router.post("/api/photos/adjust", dependencies=[access.editor_write])
+@router.post("/api/photos/adjust", dependencies=[access.keeper_write])
 async def api_photo_adjust(request: Request):
     """Body {id, exposure, contrast, saturation, warmth, angle, autolevel}: save an adjusted copy as a new version
     (name_v1.jpg beside it, linked to it as a version); the original is not changed."""
     if not edits.available():
         raise HTTPException(403, "Editing is turned off (EDITING=0 or no exiftool)")
     body = await json_body(request)
+    pid = await here(scope.photo, body.get("id") or 0)
     try:
-        r = await run_in_threadpool(versions.adjust, int(body.get("id") or 0), body)
+        r = await run_in_threadpool(versions.adjust, pid, body)
     except writes.LibraryError as e:
         raise HTTPException(400, str(e))
     except (OSError, ValueError) as e:
@@ -69,7 +70,7 @@ async def api_photo_adjust(request: Request):
     return r
 
 
-@router.post("/api/photos/crop", dependencies=[access.editor_write])
+@router.post("/api/photos/crop", dependencies=[access.keeper_write])
 async def api_photos_crop(request: Request):
     """Body {id, rect: [x, y, w, h]} in upright pixels: crop the file (JPEG without loss via jpegtran; PNG, TIFF,
     WebP re-saved), faces shifted or dropped with it, a copy kept for Undo."""
@@ -79,8 +80,9 @@ async def api_photos_crop(request: Request):
     rect = body.get("rect")
     if not body.get("id") or not isinstance(rect, list) or len(rect) != 4:
         raise HTTPException(400, "id and rect [x, y, w, h] are needed")
+    pid = await here(scope.photo, body["id"])
     try:
-        r = await run_in_threadpool(lossless.crop, int(body["id"]), rect)
+        r = await run_in_threadpool(lossless.crop, pid, rect)
     except writes.LibraryError as e:
         raise HTTPException(400, str(e))
     except (*DB_ERRORS, ValueError) as e:
@@ -89,11 +91,11 @@ async def api_photos_crop(request: Request):
     return r
 
 
-@router.post("/api/photos/trash", dependencies=[access.editor_write])
+@router.post("/api/photos/trash", dependencies=[access.keeper_write])
 async def api_photos_trash(request: Request):
     """Body {ids}: move the photos to the trash of their library folder; restorable."""
     body = await json_body(request)
-    ids = [int(i) for i in body.get("ids") or []][:20000]
+    ids = await here(scope.photos, (body.get("ids") or [])[:20000])
     if not ids:
         raise HTTPException(400, "Choose photos")
     if body.get("background"):
@@ -103,7 +105,7 @@ async def api_photos_trash(request: Request):
     return r
 
 
-@router.post("/api/duplicates/keep", dependencies=[access.editor_write])
+@router.post("/api/duplicates/keep", dependencies=[access.keeper_write])
 async def api_duplicates_keep(request: Request):
     """Body {sets: [{keep: id, drop: [ids]}]}: of the copies of one file, keep one and move the others to the trash.
     Each copy is compared with the one kept byte for byte first; one that differs stays, listed in different."""
@@ -114,12 +116,14 @@ async def api_duplicates_keep(request: Request):
         clean = [{"keep": int(s["keep"]), "drop": [int(i) for i in s["drop"]][:1000]} for s in sets[:2000]]
     except (TypeError, ValueError):
         raise HTTPException(400, "Photos are named by their numbers")
+    ours = set(await here(scope.photos, [i for s in clean for i in (s["keep"], *s["drop"])]))
+    clean = [{"keep": s["keep"], "drop": [i for i in s["drop"] if i in ours]} for s in clean if s["keep"] in ours]
     r = await run_in_threadpool(run_organize, organize.keep_one, clean)
     _rebuild_soon()
     return r
 
 
-TRASH_JOBS: dict = {}  # job -> {"done": Event, "result": {trashed, gone, failed}}; the last few only
+TRASH_JOBS: dict = {}  # job -> {"done": Event, "result": {trashed, gone, failed}, "library": whose}; the last few only
 
 
 def _trash_in_background(ids: list) -> dict:
@@ -130,7 +134,7 @@ def _trash_in_background(ids: list) -> dict:
     for c in CACHES:
         c.cache_clear()
     job = secrets.token_hex(6)
-    TRASH_JOBS[job] = {"done": threading.Event(), "result": None}
+    TRASH_JOBS[job] = {"done": threading.Event(), "result": None, "library": libraries.current.get()}
     for old in list(TRASH_JOBS)[:-50]:
         TRASH_JOBS.pop(old, None)
 
@@ -151,34 +155,28 @@ def _trash_in_background(ids: list) -> dict:
     return {"job": job, "queued": ids}
 
 
-@router.get("/api/photos/trash/{job}", dependencies=[access.public])
-async def api_photos_trash_job(request: Request, job: str, wait: float = 0):
+@router.get("/api/photos/trash/{job}", dependencies=[access.keeper])
+async def api_photos_trash_job(job: str, wait: float = 0):
     """How a background move to the trash went: {done, trashed, gone, failed}; wait (seconds, at most 30) holds the
     answer until it is done."""
-    if not users.can_write(request.state.user):
-        raise HTTPException(403 if request.state.user else 401, "Editors only")
     j = TRASH_JOBS.get(job)
-    if not j:
+    if not j or j["library"] != libraries.current.get():
         raise HTTPException(404, "No such job")
     if wait > 0:
         await run_in_threadpool(j["done"].wait, min(wait, 30))
     return {"done": j["done"].is_set(), **(j["result"] or {})}
 
 
-@router.get("/api/trash", dependencies=[access.public])
-def api_trash(request: Request):
-    """What is in the trash (of every library folder), newest first."""
-    if not users.can_write(request.state.user):
-        raise HTTPException(403 if request.state.user else 401, "Editors only")
+@router.get("/api/trash", dependencies=[access.keeper])
+def api_trash():
+    """What is in the trash of the library (of each of its folders), newest first."""
     items = organize.listing()
     return {"items": items, "bytes": sum(i["size"] for i in items)}
 
 
-@router.get("/api/trash/thumb", dependencies=[access.public])
-def api_trash_thumb(request: Request, id: int):
+@router.get("/api/trash/thumb", dependencies=[access.keeper])
+def api_trash_thumb(id: int):
     """A thumbnail of a photo in the trash."""
-    if not users.can_write(request.state.user):
-        raise HTTPException(403 if request.state.user else 401, "Editors only")
     item = next(iter(organize.listing([id])), None)
     if not item or not item["exists"]:
         raise HTTPException(404)
@@ -202,20 +200,20 @@ def api_trash_thumb(request: Request, id: int):
     return FileResponse(dst, media_type="image/jpeg", headers=IMG_CACHE)
 
 
-@router.post("/api/trash/restore", dependencies=[access.editor_write])
+@router.post("/api/trash/restore", dependencies=[access.keeper_write])
 async def api_trash_restore(request: Request):
     """Body {ids: [photo ids]}: put those photos back where they were."""
-    ids = [int(i) for i in (await json_body(request)).get("ids") or []][:20000]
+    ids = await here(scope.photos, ((await json_body(request)).get("ids") or [])[:20000])
     r = await run_in_threadpool(run_organize, organize.restore, ids)
     await run_in_threadpool(events.after_write)
     return r
 
 
-@router.post("/api/trash/empty", dependencies=[access.editor_write])
+@router.post("/api/trash/empty", dependencies=[access.keeper_write])
 async def api_trash_empty(request: Request):
     """Body {ids: [photo ids]} or {all: true}: delete those trash entries for good."""
     body = await json_body(request)
-    ids = None if body.get("all") is True else [int(i) for i in body.get("ids") or []][:20000]
+    ids = None if body.get("all") is True else await here(scope.photos, (body.get("ids") or [])[:20000])
     if ids is not None and not ids:
         raise HTTPException(400, "Choose what to delete")
     r = await run_in_threadpool(run_organize, organize.empty, ids)
@@ -223,31 +221,34 @@ async def api_trash_empty(request: Request):
     return r
 
 
-@router.post("/api/photos/move", dependencies=[access.editor_write])
+@router.post("/api/photos/move", dependencies=[access.keeper_write])
 async def api_photos_move(request: Request):
     """Body {ids, album}: move the photos (and their sidecars) into that folder; ids and everything attached stay."""
     body = await json_body(request)
-    ids = [int(i) for i in body.get("ids") or []][:20000]
+    ids = await here(scope.photos, (body.get("ids") or [])[:20000])
     if not ids or body.get("album") is None:
         raise HTTPException(400, "Choose photos and a folder")
-    r = await run_in_threadpool(run_organize, organize.move_photos, ids, int(body["album"]))
+    r = await run_in_threadpool(run_organize, organize.move_photos, ids, await here(scope.folder, body["album"]))
     await run_in_threadpool(events.after_write)
     return r
 
 
-@router.post("/api/photos/rename", dependencies=[access.editor_write])
+@router.post("/api/photos/rename", dependencies=[access.keeper_write])
 async def api_photos_rename(request: Request):
     """Body {id, name}: a new file name (the extension stays)."""
     body = await json_body(request)
-    r = await run_in_threadpool(run_organize, organize.rename_photo, int(body.get("id") or 0), str(body.get("name") or ""))
+    r = await run_in_threadpool(run_organize, organize.rename_photo, await here(scope.photo, body.get("id") or 0), str(body.get("name") or ""))
     await run_in_threadpool(events.after_write)
     return r
 
 
-@router.post("/api/folders/{album_id}/properties", dependencies=[access.editor_write])
+@router.post("/api/folders/{album_id}/properties", dependencies=[access.keeper_write])
 async def api_folder_properties(album_id: int, request: Request):
     """Body {caption?, date?, category?, icon?}: the folder's properties (its caption, date, category and cover photo)."""
     body = await json_body(request)
+    await here(scope.folder, album_id)
+    if body.get("icon") is not None:
+        await here(scope.photo, body["icon"])
     try:
         r = await run_in_threadpool(folders.set_properties, album_id, {k: body[k] for k in ("caption", "date", "category", "icon") if k in body})
     except writes.LibraryError as e:
@@ -256,11 +257,11 @@ async def api_folder_properties(album_id: int, request: Request):
     return r
 
 
-@router.post("/api/photos/rename-pattern", dependencies=[access.editor_write])
+@router.post("/api/photos/rename-pattern", dependencies=[access.keeper_write])
 async def api_photos_rename_pattern(request: Request):
     """Body {ids, pattern: date|date-name|date-seq}: rename the files by the date they were taken (ids kept, undo per photo)."""
     body = await json_body(request)
-    ids = [int(i) for i in (body.get("ids") or [])][:2000]
+    ids = await here(scope.photos, (body.get("ids") or [])[:2000])
     if not ids:
         raise HTTPException(400, "No photos")
     r = await run_in_threadpool(run_organize, organize.rename_by_pattern, ids, str(body.get("pattern") or ""))
@@ -268,25 +269,25 @@ async def api_photos_rename_pattern(request: Request):
     return r
 
 
-@router.post("/api/folders/{album_id}/rename", dependencies=[access.editor_write])
+@router.post("/api/folders/{album_id}/rename", dependencies=[access.keeper_write])
 async def api_folder_rename(album_id: int, request: Request):
     """Body {name}: rename the folder on disk and in the database (subfolders follow)."""
     body = await json_body(request)
-    r = await run_in_threadpool(run_organize, organize.rename_folder, album_id, str(body.get("name") or ""))
+    r = await run_in_threadpool(run_organize, organize.rename_folder, await here(scope.folder, album_id), str(body.get("name") or ""))
     await run_in_threadpool(events.after_write)
     return r
 
 
-@router.post("/api/folders/{album_id}/move", dependencies=[access.editor_write])
+@router.post("/api/folders/{album_id}/move", dependencies=[access.keeper_write])
 async def api_folder_move(album_id: int, request: Request):
     """Body {parent}: move the folder (with everything in it) under another folder of the same library folder."""
     body = await json_body(request)
-    r = await run_in_threadpool(run_organize, organize.move_folder, album_id, int(body.get("parent") or 0))
+    r = await run_in_threadpool(run_organize, organize.move_folder, await here(scope.folder, album_id), await here(scope.folder, body.get("parent") or 0))
     await run_in_threadpool(events.after_write)
     return r
 
 
-@router.post("/api/photos/delete", dependencies=[access.editor_write])
+@router.post("/api/photos/delete", dependencies=[access.keeper_write])
 async def api_photos_delete(request: Request):
     """Body: {ids, confirm: true}. Deletes the photos for good: a copy of the files and sidecars
     first (data/deleted-photos), then the library's rows, the files and sidecars,
@@ -337,14 +338,14 @@ def api_folders():
     return {"folders": rows, "canManage": edits.available()}
 
 
-@router.post("/api/folders", dependencies=[access.editor_write])
+@router.post("/api/folders", dependencies=[access.keeper_write])
 async def api_folder_create(request: Request):
     """Body: {parent: folder id, name}. A new folder: the directory and its row in the library."""
     if not (edits.available()):
         raise HTTPException(403, "Creating folders is turned off (EDITING=0)")
     body = await json_body(request)
     try:
-        result = await run_in_threadpool(folders.create, int(body.get("parent") or 0), str(body.get("name", "")))
+        result = await run_in_threadpool(folders.create, await here(scope.folder, body.get("parent") or 0), str(body.get("name", "")))
     except writes.LibraryError as e:
         raise HTTPException(400, str(e))
     except (*DB_ERRORS, ValueError) as e:
@@ -353,7 +354,7 @@ async def api_folder_create(request: Request):
     return result
 
 
-@router.get("/api/import/layouts", dependencies=[access.editor])
+@router.get("/api/import/layouts", dependencies=[access.keeper])
 def api_import_layouts():
     """The folder layouts an import can use, and the one in use."""
     # patterns: apps may send their own folder pattern ({yyyy}/{yyyy}{mm}, Uploads...) instead of a layout key
@@ -373,7 +374,7 @@ async def _uploads(request: Request):
     return form, [(f.filename, f.file) for f in ups[:500]]
 
 
-@router.post("/api/import", dependencies=[access.editor_write])
+@router.post("/api/import", dependencies=[access.keeper_write])
 async def api_import_now(request: Request):
     """One request (the apps' background uploads): multipart `files` plus `layout` or `pattern` and `duplicates`
     ('skip', the default, or 'import'), staged and imported at once. Returns what a run returns: {added, skipped}."""
@@ -397,7 +398,7 @@ async def api_import_now(request: Request):
     return r
 
 
-@router.post("/api/import/check", dependencies=[access.editor_write])
+@router.post("/api/import/check", dependencies=[access.keeper_write])
 async def api_import_check(request: Request):
     """Body {files: [{size, sha256}]}: which of them the library already has, by the import's duplicate test (the
     same size, then the same SHA-256 of the whole file). Returns {present: [{sha256, id}]}."""
@@ -412,7 +413,7 @@ async def api_import_check(request: Request):
     return {"present": await run_in_threadpool(importer.present, files)}
 
 
-@router.post("/api/import/stage", dependencies=[access.editor_write])
+@router.post("/api/import/stage", dependencies=[access.keeper_write])
 async def api_import_stage(request: Request):
     """Multipart `files` (and an optional `token` to add to an import started earlier): the files are kept
     aside and looked at; nothing goes into the library yet. Returns the plan."""
@@ -433,7 +434,7 @@ def _layout_or_pattern(layout: str, pattern: str):
     return layout if layout in importer.LAYOUTS else None
 
 
-@router.get("/api/import/{token}", dependencies=[access.editor])
+@router.get("/api/import/{token}", dependencies=[access.keeper])
 def api_import_plan(token: str, layout: str = None, pattern: str = None):
     """The plan for a layout key, or for a folder pattern of the app's own (?pattern={yyyy}/{yyyy}{mm})."""
     try:
@@ -446,7 +447,7 @@ def api_import_plan(token: str, layout: str = None, pattern: str = None):
         raise HTTPException(404, str(e))
 
 
-@router.post("/api/import/{token}/run", dependencies=[access.editor_write])
+@router.post("/api/import/{token}/run", dependencies=[access.keeper_write])
 async def api_import_run(token: str, request: Request):
     """Body {layout?, pattern?, include?: [names], duplicates?: 'skip'|'import', remember?: bool}: import the staged
     files. `pattern` (apps): a folder pattern of their own instead of a layout, see importer.check_pattern."""
@@ -469,7 +470,7 @@ async def api_import_run(token: str, request: Request):
     return r
 
 
-@router.post("/api/import/{token}/discard", dependencies=[access.editor_write])
+@router.post("/api/import/{token}/discard", dependencies=[access.keeper_write])
 def api_import_discard(token: str):
     try:
         importer.discard(token)
@@ -481,8 +482,10 @@ def api_import_discard(token: str):
     # "./": the app may be served in a folder of the address (/pix/share lands on /pix/#/import)
 @router.post("/share", dependencies=[access.public])  # the route itself sends whoever may not import to a page that says so
 async def share_target(request: Request):
-    """The installed app as a share target (Android): files shared to it are staged, then the Import page opens."""
-    if not users.can_write(request.state.user):  # the share sheet cannot show a JSON error: the page explains
+    """The installed app as a share target (Android): files shared to it are staged, then the Import page opens.
+    Staged files are of no library yet: the page imports them into the one it shows (the family's for its editors,
+    one's own for everybody else), so anyone with an account may share."""
+    if not (users.can_write(request.state.user) or access.has_own_library(request.state.user)):  # the share sheet cannot show a JSON error: the page explains
         return RedirectResponse("./#/import?error=signin", status_code=303)
     if not (edits.available()):
         return RedirectResponse("./#/import?error=off", status_code=303)
@@ -497,7 +500,7 @@ async def share_target(request: Request):
     return RedirectResponse(f"./#/import?staged={token}", status_code=303)
 
 
-@router.post("/api/folders/{album_id}/upload", dependencies=[access.editor_write])
+@router.post("/api/folders/{album_id}/upload", dependencies=[access.keeper_write])
 async def api_folder_upload(album_id: int, request: Request):
     """Multipart: one or more `files`. Each is stored in the folder and added to the library with its metadata."""
     if not (edits.available()):
@@ -509,6 +512,7 @@ async def api_folder_upload(album_id: int, request: Request):
     if any((f.size or 0) > 2 * 1024 ** 3 for f in ups):
         raise HTTPException(413, "Files over 2 GB cannot be uploaded this way")
     files = [(f.filename, f.file) for f in ups[:500]]
+    await here(scope.folder, album_id)
     try:
         result = await run_in_threadpool(folders.upload, album_id, files)
     except writes.LibraryError as e:

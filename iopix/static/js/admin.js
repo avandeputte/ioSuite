@@ -1,5 +1,5 @@
 /** The library's management pages: metadata consistency, place tags, the Faces queue, duplicates and the tag tree (Settings is settings.js). */
-import { $, PREF, TOAST_LONG, actBtn, api, date, dfDay, dfMonth, errorBox, fill, fmtBytes, fmtWhen, h, icon, main, nf, norm, plural, post, send, store } from './core.js';
+import { $, LIB, PREF, TOAST_LONG, actBtn, api, date, dfDay, dfMonth, errorBox, fill, fmtBytes, fmtWhen, h, icon, main, nf, norm, plural, post, send, store } from './core.js';
 import { S, faceUrl, filterParams, go, hashFor, onRoute, photosWith, pollSoon, toast, toastError } from './state.js';
 import { crumbs } from './search.js';
 import { confirmDialog, modal, promptDialog } from './actions.js';
@@ -8,6 +8,7 @@ import { details, openLightbox, syncLightbox } from './lightbox.js';
 import { personPicker } from './faces.js';
 import { badgeTiles, setBadges } from './grid.js';
 import { awaitReindex } from './main.js';
+import { ownMark } from './library.js';
 
 const SRC_LABEL = { db: 'Library', sidecar: 'Sidecar', file: 'Image file' };
 const FIELD_LABEL = { rating: 'Rating', title: 'Title', caption: 'Caption', tags: 'Tags', taken: 'Date', gps: 'Location' };
@@ -437,12 +438,13 @@ export function showTags() {
       : t.cover ? h('img', { src: `thumb/${t.cover}`, loading: 'lazy', alt: '' }) : h('span', { class: 'ph' }, icon('tag'));
     const special = t.full === 'People';
     const can = S.manageTags && !special;
+    const ours = !LIB.mine || !!t.own;  // in a library of one's own, the family's tags are changed in the family's library: one's own go inside them
     const isPerson = t.person || t.full.startsWith('People/');
     const trow = h('div', { class: 'trow', title: t.full, tabindex: 0, role: 'button', onclick: () => go('photos', photosWith({ tag: t.id })) }, tw, cover,
-      h('span', { class: 'nm' }, flat ? t.full.replaceAll('/', ' › ') : t.name),
+      h('span', { class: 'nm' }, flat ? t.full.replaceAll('/', ' › ') : t.name, t.own ? ownMark() : null),
       can ? h('span', { class: 'tacts' },
         actBtn('add', 'Add a tag inside this one', async () => { const n = await promptDialog(`New tag inside “${t.name}”`); if (n) tagOp({ op: 'add', parent: t.id, name: n }); }),
-        actBtn('edit', 'Rename', async () => { const n = await promptDialog('Rename tag', t.name); if (n && n !== t.name) tagOp({ op: 'rename', id: t.id, name: n }, t); }),
+        ours ? [actBtn('edit', 'Rename', async () => { const n = await promptDialog('Rename tag', t.name); if (n && n !== t.name) tagOp({ op: 'rename', id: t.id, name: n }, t); }),
         h('button', { class: 'pillbtn tmove', title: 'Move this tag (with its sub-tags) under another tag, or to the top level', onclick: (e) => { e.stopPropagation(); moveTagDialog(t); } }, icon('folder'), 'Move'),
         t.person && !kids.length ? h('button', { class: 'pillbtn tmove', title: 'The same person entered twice: move everything on this one to another person, then remove this one', onclick: (e) => { e.stopPropagation();
           personPicker(async (into) => { if (into.id !== t.id && await confirmDialog(`Merge “${t.full.replaceAll('/', ' › ')}” into “${into.full.replaceAll('/', ' › ')}”?\n\nIts ${nf.format(t.nAll)} photos and face boxes move to ${into.name}, then “${t.name}” is removed.`)) tagOp({ op: 'merge', id: t.id, into: into.id }, t); });
@@ -450,9 +452,9 @@ export function showTags() {
         t.person ? h('button', { class: 'pillbtn tmove', title: 'Make this a keyword tag again, off the People page (refused while face boxes carry the name)', onclick: async (e) => { e.stopPropagation(); if (await confirmDialog(`Make “${t.name}” a keyword tag again? It leaves the People page; the photos keep the tag.`, { ok: 'Not a person' })) tagOp({ op: 'notperson', id: t.id }, t); } }, 'Not a person')
           : !kids.length ? h('button', { class: 'pillbtn tmove', title: 'Mark this tag as a person: it shows under People and faces can be named with it', onclick: (e) => { e.stopPropagation(); tagOp({ op: 'person', id: t.id }, t); } }, icon('person'), 'Is a person') : null,
         isPerson ? null : actBtn('trash', 'Delete', async () => { const kidsN = S.META.tags.filter((x) => x.full.startsWith(t.full + '/')).length;
-          if (await confirmDialog(`Delete the tag “${t.full}”${kidsN ? ` and its ${kidsN} sub-tags` : ''}?\n\nIt will be removed from ${nf.format(t.nAll)} photos (the photos themselves are not touched).`, { ok: 'Delete', danger: true })) tagOp({ op: 'delete', id: t.id }, t); })) : null,
+          if (await confirmDialog(`Delete the tag “${t.full}”${kidsN ? ` and its ${kidsN} sub-tags` : ''}?\n\nIt will be removed from ${nf.format(t.nAll)} photos (the photos themselves are not touched).`, { ok: 'Delete', danger: true })) tagOp({ op: 'delete', id: t.id }, t); })] : null) : null,
       h('span', { class: 'ct' }, nf.format(t.nAll)));
-    if (can && !flat) {  // drag a tag onto another tag to file it there
+    if (can && ours && !flat) {  // drag a tag onto another tag to file it there
       trow.draggable = true;
       trow.ondragstart = (e) => { e.dataTransfer.setData('text/tag', String(t.id)); e.dataTransfer.effectAllowed = 'move'; S.dragTag = t; };
       trow.ondragend = () => { S.dragTag = null; document.querySelectorAll('.trow.over').forEach((x) => x.classList.remove('over')); };

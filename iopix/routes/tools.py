@@ -2,7 +2,6 @@
 server log are the suite's (Settings › Servers), served by iosuite_shared's suite admin panel."""
 import json
 import shutil
-import threading
 
 from fastapi import APIRouter
 from fastapi import HTTPException
@@ -10,7 +9,7 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 from iopix.ai import analysis, clothing, jerseys, jobs_meta, models as dlmodels, rotation, videos
-from iopix import access, config, events, jobs as bgjobs, users
+from iopix import access, config, events, jobs as bgjobs, libraries, users
 from iopix.library import db as libdb
 from iopix.faces import ages, facedetect, facevecs
 from iopix.photos import edits, scanner
@@ -26,12 +25,20 @@ router = APIRouter()
 
 @router.get("/api/analysis", dependencies=[access.public])
 def api_analysis(request: Request):
-    """Status of every background analysis, for Settings › AI."""
-    con = db()
-    try:
-        total, stills = con.execute("SELECT count(*), coalesce(sum(video = 0), 0) FROM photos").fetchone()  # an empty library sums to NULL
-    finally:
-        con.close()
+    """Status of every background analysis, for Settings › AI. The analysis is the server's work, on every library:
+    an admin sees its numbers as they are; anyone else sees them against the library on screen, and never more
+    done than that library holds (how many photos other people keep to themselves is not theirs to read off)."""
+    admin = users.is_admin(request.state.user)
+    count = "SELECT count(*), coalesce(sum(video = 0), 0) FROM photos"  # an empty library sums to NULL
+    if admin:
+        counts = [r for _lib, r in index.everywhere(count)]
+        total, stills = sum(r[0] for r in counts), sum(r[1] for r in counts)
+    else:
+        con = db()
+        try:
+            total, stills = con.execute(count).fetchone()
+        finally:
+            con.close()
     act = semantic.active if semantic_enabled() else None
     if act is not None:
         act.load()
@@ -40,10 +47,12 @@ def api_analysis(request: Request):
                "active": act is not None and act.name == k} for k in ENGINES]
     jobs = jobs_meta.rows(total, stills, signed_in=users.is_signed_in(request.state.user))
     queue = bgjobs.status()
-    if not users.is_admin(request.state.user):  # how much memory the server has, and what ran out of it: for admins
+    if not admin:  # how much memory the server has, and what ran out of it: for admins
         queue = {k: v for k, v in queue.items() if k not in ("held", "memory")}
         for j in jobs:
             j["held"] = None
+            if isinstance(j.get("done"), int) and isinstance(j.get("total"), int):
+                j["done"] = min(j["done"], j["total"])
     return {"jobs": jobs, "photos": total, "models": models if act is not None else [], "queue": queue, "progress": bgjobs.progress_all()}
 
 
@@ -88,13 +97,13 @@ def api_tools(request: Request):
         "writeFiles": edits.writes_files(), "appName": app_name(), "appNameSet": config.live("APP_NAME"),
         "mapProvider": config.live("MAP_PROVIDER", "osm"), "googleMapsKeySet": bool(maps.key()), "googleServerKeySet": maps.server_key_set(), "searchModel": semantic.chosen(),
         "templates": json.loads(config.live("EDIT_TEMPLATES", "[]")), "templateFields": list(edits.TEMPLATE_FIELDS),
-        "recentTags": json.loads(appstate.get_state("recent_tags", "[]")),
+        "recentTags": json.loads(appstate.get_state(libraries.key("recent_tags"), "[]")),
         "scanner": _scanner_state(),
         "notSurfaced": surfaced.rules(),
     }
     if not users.is_admin(request.state.user):
         out.pop("paths", None)
-    if not users.can_write(request.state.user):
+    if not access.keeps(request.state.user):
         out["templates"], out["recentTags"] = [], []
     return out
 
@@ -133,7 +142,7 @@ async def api_tools_run(request: Request):
         if action == "thumbs":
             await run_in_threadpool(start_prewarm)
     elif action == "covers":
-        threading.Thread(target=compute_tag_covers, args=(state.get("source"),), daemon=True).start()
+        libraries.thread(compute_tag_covers, state.get("source"), name="tag-covers").start()
     else:
         raise HTTPException(400, "Unknown action")
     return {"ok": True}

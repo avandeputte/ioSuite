@@ -13,7 +13,7 @@ from iosuite_shared.updates import tail
 from iopix.photos import consistency, edits, repair
 from iopix.data import state as appstate
 from iopix.ai.semantic import semantic, enabled as semantic_enabled
-from iopix.library import db as libdb, tables, writes
+from iopix.library import db as libdb, scope, tables, writes
 from iopix.ai import models
 from iopix.ai.analysis import progress as analysis_progress
 from iopix.mcp.base import READ_ONLY, WRITES, db, need_admin, server
@@ -113,7 +113,7 @@ def job_queue() -> dict:
     try:  # the thumbnail prewarmer lives in the web app; present when this runs inside it
         from iopix.main import prewarmer  # lazy: main -> app.mcp would be an import cycle
         out["thumbnails"] = {"running": prewarmer.running, "done": prewarmer.done, "total": prewarmer.total,
-                             "idle_seconds": round(now - prewarmer.last) if prewarmer.last else None, "current": list(prewarmer.current.values())[:3]}
+                             "idle_seconds": round(now - prewarmer.last) if prewarmer.last else None, "current": prewarmer.working_on()}
     except Exception:
         pass
     return out
@@ -126,7 +126,7 @@ def repair_video(photo_id: int) -> dict:
     (the change log can put it back). Admins only."""
     need_admin()
     try:
-        return repair.video(int(photo_id))
+        return repair.video(scope.photo(photo_id))
     except writes.LibraryError as e:
         raise ToolError(str(e))
 

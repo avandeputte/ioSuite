@@ -8,6 +8,7 @@ import { tagPicker, templatesSection } from './editing.js';
 import { pageTitle } from './pages.js';
 import { renderUserMenu, setupDialog, suiteSection } from './users.js';
 import { personPicker } from './faces.js';
+import { peoplesLibraries } from './library.js';
 
 
 /** Settings › AI: one table, a row per feature, with the model it runs on (download,
@@ -387,6 +388,7 @@ function libraryTab(c) {
       draw();
       return row('Library folders', 'The folders on this server that hold the library’s photos. A folder that moved is pointed at its new place here; one with no photos in it can be removed from the list.', body);
     })(),
+    row('People’s own libraries', `Everyone with an account has a library of their own beside the family’s; only they see what is in it. This is where each one is on the server, and how large. A library whose folder moved (to a share, say) is pointed at its new place here.`, peoplesLibraries()),
     row(`${S.APP_NAME} database`, `Where ${S.APP_NAME} keeps the library and everything else it knows (albums, favorites, the change log, AI results): a database on the suite’s database server, under its one login.`, viewerDbPanel()),
     scannerRow(c),
     h('h2', null, 'Backups'),

@@ -344,3 +344,55 @@ def test_a_face_refuses_a_keyword_tag_as_its_person(lib, client):
     finally:
         dk.close()
         tagmanager.apply({"op": "delete", "id": kw})
+
+
+def _queue_settles(seconds: float = 10) -> bool:
+    import time as _t
+    from iopix.faces import sidecar_queue
+    end = _t.time() + seconds
+    while _t.time() < end:
+        with sidecar_queue._side_cond:
+            if not sidecar_queue._side_queue and not sidecar_queue._side_writing:
+                return True
+        _t.sleep(0.05)
+    return False
+
+
+def test_a_sidecar_that_could_not_be_written_is_tried_again(lib, monkeypatch):
+    """A photo whose sidecar rewrite fails (an unmounted disk, a busy file) goes back on the queue a little later,
+    and leaves the queue the database keeps once it is written."""
+    import time as _t
+    from iopix.data import appdb
+    from iopix.faces import sidecar_queue
+    pid = lib["with_faces"][2]
+    asked = []
+
+    def write(images, *a, **k):
+        asked.append(list(images))
+        return {i: "written" if len(asked) > 1 else "failed" for i in images}
+
+    monkeypatch.setattr(facemgr, "write_regions_many", write)
+    monkeypatch.setattr(sidecar_queue, "RETRY_SECONDS", 0.2)
+    sidecar_queue._tries.pop(pid, None)
+    facemgr.queue_sidecars([pid])
+    end = _t.time() + 10
+    while len(asked) < 2 and _t.time() < end:
+        _t.sleep(0.05)
+    assert asked == [[pid], [pid]], asked
+    assert _queue_settles()
+    with appdb.reader() as con:
+        assert not con.execute("SELECT 1 FROM pix_face_sidecar_queue WHERE photo_id = ?", (pid,)).fetchone()
+    assert pid not in sidecar_queue._tries
+
+
+def test_a_photo_that_is_gone_leaves_the_sidecar_queue(lib):
+    """A photo that left the library while its sidecar waited has nothing to write: it is not tried again, and a
+    restart does not find it in the queue."""
+    from iopix.data import appdb
+    from iopix.faces import sidecar_queue
+    gone = 987654321
+    facemgr.queue_sidecars([gone])
+    assert _queue_settles()
+    with appdb.reader() as con:
+        assert not con.execute("SELECT 1 FROM pix_face_sidecar_queue WHERE photo_id = ?", (gone,)).fetchone()
+    assert gone not in sidecar_queue._tries

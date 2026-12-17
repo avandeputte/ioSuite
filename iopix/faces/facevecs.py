@@ -26,7 +26,7 @@ try:
 except ImportError:  # numpy comes with the search/objects extras; without it these features are simply off
     np = None
 
-from iopix import config, events, jobs, thumbs
+from iopix import config, events, jobs, libraries, thumbs
 from iopix.data import index, state, appdb
 from iopix.ai import models
 from iopix.library.db import chunked
@@ -174,23 +174,25 @@ def embed_paths(paths: list, kind: str = None, sess=None):
 
 
 def _faces():
-    """Every undecided face from the index with what the crop needs: [(photo, x, y, w, h, path, pw, ph)]."""
-    con = index.open_index()
-    try:
-        return con.execute("SELECT f.photo_id, f.x, f.y, f.w, f.h, p.path, p.w, p.h FROM faces f JOIN photos p ON p.id = f.photo_id "
-                           f"WHERE f.kind IN ({','.join('?' * len(KINDS))}) AND p.video = 0", KINDS).fetchall()
-    finally:
-        con.close()
+    """Every undecided face, of every library, with what the crop needs: [(photo, x, y, w, h, path, pw, ph)]."""
+    return [r for _lib, r in index.everywhere(
+        "SELECT f.photo_id, f.x, f.y, f.w, f.h, p.path, p.w, p.h FROM faces f JOIN photos p ON p.id = f.photo_id "
+        f"WHERE f.kind IN ({','.join('?' * len(KINDS))}) AND p.video = 0", KINDS)]
 
 
 def _proto_faces():
-    """The newest confirmed faces of every person, a few each: [(tag, photo, x, y, w, h, path, pw, ph)]."""
-    con = index.open_index()
-    try:
-        rows = con.execute("SELECT f.tag_id, f.photo_id, f.x, f.y, f.w, f.h, p.path, p.w, p.h FROM faces f JOIN photos p ON p.id = f.photo_id "
-                           "JOIN tags t ON t.id = f.tag_id WHERE f.kind = 'confirmed' AND t.person = 1 AND p.video = 0 ORDER BY f.tag_id, p.ts DESC").fetchall()
-    finally:
-        con.close()
+    """The newest confirmed faces of every person, a few each: [(tag, photo, x, y, w, h, path, pw, ph)]. A person
+    of the family is known by their faces in the family's library, and a person only one account has by their faces
+    in that account's: what the family's pages suggest never rests on a photo somebody keeps to themselves."""
+    rows = []
+    for lib in libraries.known():
+        con = index.open_index(libraries.index_path(lib))
+        try:
+            rows += con.execute("SELECT f.tag_id, f.photo_id, f.x, f.y, f.w, f.h, p.path, p.w, p.h FROM faces f JOIN photos p ON p.id = f.photo_id "
+                                "JOIN tags t ON t.id = f.tag_id WHERE f.kind = 'confirmed' AND t.person = 1 AND t.own = ? AND p.video = 0 "
+                                "ORDER BY f.tag_id, p.ts DESC", (0 if lib == libraries.FAMILY else 1,)).fetchall()
+        finally:
+            con.close()
     out, seen = [], {}
     for r in rows:
         if seen.get(r[0], 0) < PROTOS_PER_PERSON:
@@ -331,7 +333,8 @@ def reset():
 
 
 def _prototypes() -> tuple:
-    """(matrix of prototype vectors, their tag ids, {tag: name}) for the suggestions; empty when none."""
+    """(matrix of prototype vectors, their tag ids, {tag: name}) for the suggestions in the current library: the
+    people it has (the family's, and in a person's own library theirs as well); empty when none."""
     with appdb.reader() as con:
         rows = [(r[0], np.frombuffer(r[1], dtype=np.float32)) for r in con.execute("SELECT tag_id, vec FROM pix_ai_person_references")]
     rows = [r for r in rows if len(r[1]) == DIMS.get(chosen(), 128)]  # never a stray vector of another model
@@ -379,7 +382,24 @@ def confident(vec, pm, ptags, barred=()) -> tuple:
 def propose() -> int:
     """Keep a suggestion on the photo for every unnamed face that one named person matches clearly (confident()).
     A person is suggested once per photo, for the face that matches best, and never where they are already named
-    or suggested on it, nor for a face someone rejected them for. Returns how many suggestions were made."""
+    or suggested on it, nor for a face someone rejected them for. Done library by library, each with the people it
+    has. Returns how many suggestions were made."""
+    with appdb.reader() as con:
+        vecs = [(tuple(r[:5]), np.frombuffer(r[5], dtype=np.float32)) for r in con.execute("SELECT photo_id, x, y, w, h, vec FROM pix_ai_face_embeddings")]
+        barred = {}
+        for r in con.execute("SELECT photo_id, x, y, w, h, tag_id FROM pix_face_rejections"):
+            barred.setdefault(tuple(r[:5]), set()).add(int(r[5]))
+    made = 0
+    for lib in libraries.known() if vecs else ():
+        with libraries.use(lib):
+            made += _propose_here(vecs, barred)
+    if made:
+        log.info("faces: %d names suggested", made)
+    return made
+
+
+def _propose_here(vecs: list, barred: dict) -> int:
+    """propose() for the current library."""
     pm, ptags, _names = _prototypes()
     if pm is None:
         return 0
@@ -392,11 +412,6 @@ def propose() -> int:
         icon.close()
     if not unknown:
         return 0
-    with appdb.reader() as con:
-        vecs = [(tuple(r[:5]), np.frombuffer(r[5], dtype=np.float32)) for r in con.execute("SELECT photo_id, x, y, w, h, vec FROM pix_ai_face_embeddings")]
-        barred = {}
-        for r in con.execute("SELECT photo_id, x, y, w, h, tag_id FROM pix_face_rejections"):
-            barred.setdefault(tuple(r[:5]), set()).add(int(r[5]))
     best = {}  # (photo, person) -> (score, face): one face per person and photo
     for key, vec in vecs:
         if key not in unknown or len(vec) != dim:
@@ -418,7 +433,6 @@ def propose() -> int:
         except Exception as e:  # these stay unnamed faces with a "looks like" guess; the next run tries again
             log.warning("faces: suggestions not kept (%s)", e)
     if made:
-        log.info("faces: %d names suggested", made)
         events.after_photo_write()
     return made
 

@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from fastapi.responses import Response
 
 from iopix.ai import analysis, concepts, moments
-from iopix import access, config, iocontact, users
+from iopix import access, config, iocontact, libraries, users
 from iopix.data import index, state as appstate, surfaced
 from iopix.library.db import in_chunks
 from iopix.ai.semantic import enabled as semantic_enabled, semantic
@@ -167,7 +167,7 @@ def api_photos(request: Request):
         # live index without a new version, and a browser that kept the old answer must not be told it is still good
         # the answer is fixed by the index version and the cache key: their hash is its ETag (304 while unchanged)
         etag = 'W/"' + hashlib.blake2b(f"{state['version']}|{key}".encode(), digest_size=12).hexdigest() + '"'
-        headers = {"Cache-Control": "private, no-cache", "ETag": etag, "Vary": "Accept-Encoding, Cookie"}
+        headers = {"Cache-Control": "private, no-cache", "ETag": etag, "Vary": "Accept-Encoding, Cookie, X-Library"}
         if etag in [t.strip() for t in request.headers.get("if-none-match", "").split(",")]:
             return Response(status_code=304, headers=headers)
         body = photos_cached(state["version"], key)
@@ -180,7 +180,7 @@ def api_photos(request: Request):
 
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=8)  # a version is one library's: the family's and the libraries of the people looking at theirs
 def _meta(version: str) -> dict:
     con = db()
     try:
@@ -198,7 +198,7 @@ def _meta(version: str) -> dict:
             "GROUP BY tag_id) f ON f.tag_id = c.tag GROUP BY c.anc")}
         own = {r[0] for r in q("SELECT DISTINCT tag_id FROM faces")}
         tags = [{"id": r["id"], "pid": r["pid"], "name": r["name"], "full": r["full"], "person": r["person"],
-                 "n": r["n"], "nAll": r["n_all"], "cover": covers.get(r["id"]), "icon": r["icon"],
+                 "n": r["n"], "nAll": r["n_all"], "cover": covers.get(r["id"]), "icon": r["icon"], "own": r["own"],
                  "face": r["id"] if r["id"] in own else (faces.get(r["id"]) if r["full"].split("/")[0] == "People" else None)}
                 for r in q("SELECT * FROM tags ORDER BY name COLLATE NOCASE")]
         albums = [{"id": r["id"], "pid": r["pid"], "path": r["path"], "name": r["name"], "caption": r["caption"],
@@ -240,7 +240,7 @@ def api_facets(request: Request):
     who = f".u{(request.state.user or {}).get('id')}" if mine else ""
     rev = f".{appstate.rev}" if mine else ""  # only those depend on the viewer's own tables
     try:  # keyed by the index file's own time too: a rebuilt (or, in tests, patched) index is never answered from before
-        stamp = int(os.stat(config.INDEX_DB).st_mtime_ns) if config.INDEX_DB.exists() else 0
+        stamp = int(os.stat(libraries.index_path()).st_mtime_ns) if libraries.index_path().exists() else 0
         return jresp(request, _facets_cached(f"{state['version']}:{stamp}", f"{rev}{who}|{q}"))
     except sqlite3.OperationalError as e:
         raise HTTPException(400, f"Bad query: {e}")
@@ -304,7 +304,7 @@ def _object_counts(q) -> list:
     return [[k, v] for k, v in c.most_common(80)]
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=8)
 def _events(version: str) -> list:  # `version` is only the cache key: computed once per index build
     con = db()
     try:
@@ -411,7 +411,7 @@ def api_photo(photo_id: int, request: Request):
         d["boxes"] = analysis.boxes(photo_id)
         d["versions"] = versions.versions_of(photo_id)  # the photo's version family, when there is one
         d["quality"] = _quality(d)
-        writer = users.can_write(request.state.user)  # the suggestions below are for editors; asked once
+        writer = access.keeps(request.state.user)  # the suggestions below are for whoever keeps the library; asked once
         if d.get("dprec") == 3 and writer:  # a year suggestion from the library's clues (dateclues.py), editors only
             hit = dateclues.suggestions([photo_id])["items"]
             d["dateSuggestion"] = hit[0] if hit else None

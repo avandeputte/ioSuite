@@ -119,6 +119,9 @@ text = "Content search, text in the photos, objects and faces, with models that 
 title = "People"
 text = "Name the faces in your photos; with ioContact, a person can be a contact's photo."
 [[iopix.features]]
+title = "The family's library, and one of your own"
+text = "Editors and admins look after the family's library. Beside it, every account has a library only that person sees and changes, with a Family / Mine switch between the two; photos of one's own are given to the family, or offered for a parent to accept."
+[[iopix.features]]
 title = "Edit, with undo"
 text = "Ratings, titles, captions, tags, dates, locations and faces, with an edit log and undo for every change."
 [[iopix.features]]

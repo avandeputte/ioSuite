@@ -13,10 +13,10 @@ import traceback
 from urllib.parse import quote
 
 from iopix.ai import analysis, concepts
-from iopix import config, events, jobs, thumbs
+from iopix import config, events, jobs, libraries, thumbs
 from iopix.faces import ages, facedetect, facevecs
 from iopix.data import index, appdb
-from iopix.library import convert
+from iopix.library import convert, personal
 from iopix.ai.semantic import enabled as semantic_enabled, semantic
 from iopix.data.query import build_where
 from iosuite_shared import admin as suite_admin, live
@@ -33,8 +33,8 @@ THUMB_COLS = "id, path, video, duration, w, h, hash, size, modified"
 DB_ERRORS = (*appdb.Error, OSError)
 
 # version: the index build the API answers from; source: the library as of
-# that build (background jobs restart only when this changes)
-state = {"version": None, "error": None, "source": None}
+# that build (background jobs restart only when this changes). Each library's own.
+state = libraries.Own(lambda: {"version": None, "error": None, "source": None})
 prewarmer = thumbs.Prewarmer()  # the thumbnail cache filler; Settings › Storage and backups and the MCP diagnostics read its progress
 
 
@@ -50,17 +50,19 @@ def why_not_readable(e: Exception = None) -> str:
     if not os.access(config.DATA_DIR, os.W_OK):
         return (f"ioPix's data folder {config.DATA_DIR} cannot be written by {who}, the account the server runs as, "
                 f"so its photo index cannot be built there.")
-    if not config.INDEX_DB.exists():
+    path = libraries.index_path()
+    if not path.exists():
         return "ioPix is still building its photo index" + (f", or could not: {state['error']}" if state.get("error") else
                                                             " (the server log says how far it got).")
-    if not os.access(config.INDEX_DB, os.R_OK):
-        return f"ioPix's photo index {config.INDEX_DB} cannot be read by {who}, the account the server runs as."
+    if not os.access(path, os.R_OK):
+        return f"ioPix's photo index {path} cannot be read by {who}, the account the server runs as."
     return f"ioPix's photo index cannot be read: {e}"
 
 
 def db() -> sqlite3.Connection:
+    """The index of the current library, read-only, rows by name."""
     try:
-        con = sqlite3.connect(f"file:{quote(str(config.INDEX_DB))}?mode=ro", uri=True)
+        con = sqlite3.connect(f"file:{quote(str(libraries.index_path()))}?mode=ro", uri=True)
     except sqlite3.OperationalError as e:  # a missing or unreadable index: said in words, not as a sqlite error
         raise index.Unavailable(why_not_readable(e)) from e
     con.row_factory = sqlite3.Row
@@ -98,12 +100,33 @@ def resolve(items) -> tuple[str, list, dict | None]:
     return where, params, rank
 
 
-def start_prewarm():
-    con = db()
+def every_library() -> list:
+    """The family's library and every person's own, the family's first."""
     try:
-        rows = [dict(r) for r in con.execute(f"SELECT {THUMB_COLS} FROM photos ORDER BY ts DESC")]
-    finally:
-        con.close()
+        return [libraries.FAMILY, *personal.owners()]
+    except DB_ERRORS:
+        return [libraries.FAMILY]
+
+
+def all_rows() -> list:
+    """What the background jobs work through: the photos of every library, newest first. The jobs keep one queue for
+    the whole server, and a new start replaces the one before, so each start is given everything."""
+    rows = []
+    for lib in every_library():
+        with libraries.use(lib):
+            if not libraries.index_path().exists():
+                continue
+            con = db()
+            try:
+                rows += [(r["ts"], {**dict(r), "library": lib}) for r in con.execute(f"SELECT ts, {THUMB_COLS} FROM photos")]
+            finally:
+                con.close()
+    rows.sort(key=lambda r: -(r[0] or 0))
+    return [{k: v for k, v in r.items() if k != "ts"} for _ts, r in rows]
+
+
+def start_prewarm():
+    rows = all_rows()
     if config.PREWARM:
         prewarmer.start(rows)  # first: its cache scan is slow over a mount, and thumbnails come first in the queue
     analysis.start(rows)
@@ -113,9 +136,12 @@ def start_prewarm():
     ages.start()
 
 
-def faces_found():
-    """A face detection run added faces: the pages show them, and face grouping compares them with the named people."""
-    events.after_photo_write()
+def faces_found(where: list):
+    """A face detection run added faces, in these libraries: their pages show them, and face grouping compares them
+    with the named people."""
+    for lib in where:
+        with libraries.use(lib):
+            events.after_photo_write()
     facevecs.start()
 
 
@@ -125,12 +151,7 @@ facedetect.on_found = faces_found
 def run_analysis_soon():
     """Queue the analysis jobs again in the background (a model they use was just downloaded)."""
     def work():
-        con = db()
-        try:
-            rows = [dict(r) for r in con.execute(f"SELECT {THUMB_COLS} FROM photos ORDER BY ts DESC")]
-        finally:
-            con.close()
-        analysis.start(rows)
+        analysis.start(all_rows())
         facedetect.auto()  # the model that just arrived may be the face detector
     threading.Thread(target=work, name="analysis-restart", daemon=True).start()
 
@@ -159,8 +180,10 @@ class Kick:
 kick = Kick()
 
 
-tag_covers: dict = {}  # tag id -> the most typical photo of that tag (filled in the background)
-tag_covers_from = {"sig": None}  # what the covers were computed from: the tags' photo counts and the embeddings file
+# each library's own: tag id -> the most typical photo of that tag (filled in the background), and what the covers
+# were computed from (the tags' photo counts and the embeddings file)
+tag_covers = libraries.Own()
+tag_covers_from = libraries.Own(lambda: {"sig": None})
 
 
 def compute_tag_covers(version: str):
@@ -222,30 +245,47 @@ def refresh(initial=False):
             # time their own results are folded into the index
             source = index.last_source["version"]
             if source != state.get("source"):
+                family = libraries.current.get() == libraries.FAMILY
                 if state.get("source") is not None:  # not the first look after a start: photos came, went or changed
-                    live.changed("iopix", "photos")  # the start page's strip and the other apps' pages ask again
-                else:  # the first look after a start: what a one-time conversion of the library left to do
+                    if family:
+                        live.changed("iopix", "photos")  # the start page's strip and the other apps' pages ask again
+                elif family:  # the first look after a start: what a one-time conversion of the library left to do
                     threading.Thread(target=convert.finish, name="library-convert", daemon=True).start()
                 state["source"] = source
                 start_prewarm()
-                threading.Thread(target=compute_tag_covers, args=(source,), daemon=True).start()
+                libraries.thread(compute_tag_covers, source).start()
     except (*DB_ERRORS, index.Unavailable) as e:  # e.g. the database is unreachable; try again later
         state["error"] = str(e)
-        if initial and not os.access(config.INDEX_DB, os.R_OK):
+        if initial and not os.access(libraries.index_path(), os.R_OK):
             # nothing to answer from at all: the app says why it could not start rather than serving sqlite errors
             raise index.Unavailable(why_not_readable(e)) from e
 
 
 def look() -> None:
-    """One look at whether the index is up to date (the copy's job "index": every INDEX_LOOK_S seconds, and at once
-    when kicked). A look that fails (a wrong database setting, the database unreachable) is said in the log and on the
-    status, and the next one still happens."""
+    """One look at whether every library's index is up to date (the copy's job "index": every INDEX_LOOK_S seconds,
+    and at once when kicked). A look that fails (a wrong database setting, the database unreachable) is said in the log
+    and on the status, and the next one still happens."""
     kicked = kick.take()
-    try:
-        refresh(initial=kicked)
-    except Exception as e:
-        state["error"] = str(e)[:jobs.ERROR_TEXT_MAX]
-        logging.getLogger("iopix.data.index").warning("index refresh failed: %s", e)
+    for lib in every_library():
+        with libraries.use(lib):
+            try:
+                refresh(initial=kicked and lib == libraries.FAMILY)
+            except Exception as e:
+                state["error"] = str(e)[:jobs.ERROR_TEXT_MAX]
+                logging.getLogger("iopix.data.index").warning("index refresh failed: %s", e)
+
+
+_opening = threading.Lock()
+
+
+def open_library() -> None:
+    """Before a request is answered from a person's own library: its index is there and has been looked at since the
+    start (built now, the first time; from then on the "index" job keeps it up to date like the family's)."""
+    if state["version"] is not None and libraries.index_path().exists():
+        return
+    with _opening:
+        if state["version"] is None or not libraries.index_path().exists():
+            refresh(initial=True)
 
 
 def models_arrived(keys: list):

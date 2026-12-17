@@ -1,5 +1,5 @@
 /** Selection bar actions and app-side state: favorites, albums, trash, move, rename, the edit log entries. */
-import { $, PREF, TOAST_LONG, act, api, date, dfDay, errorBox, fill, fmtBytes, fmtWhen, h, icon, main, nf, norm, plural, post, send, store } from './core.js';
+import { $, LIB, PREF, TOAST_LONG, act, api, date, dfDay, errorBox, fill, fmtBytes, fmtWhen, h, icon, libUrl, main, nf, norm, plural, post, send, setLibrary, store } from './core.js';
 import { S, ST, filterParams, go, hashFor, loadState, onRoute, photosWith, pollSoon, toast, toastError, ualbumById } from './state.js';
 import { crumbs } from './search.js';
 import { G, dropPhotos, renderGrid, setBadges } from './grid.js';
@@ -9,6 +9,7 @@ import { pageTitle } from './pages.js';
 import { LB, details, editMenu, openLightbox, showItem, updateFavBtn } from './lightbox.js';
 import { toggleFaces } from './faces.js';
 import { pollStatus } from './main.js';
+import { giveDialog } from './library.js';
 
 function redrawTiles() {
   for (const el of G.rendered.values()) el.remove();
@@ -70,6 +71,7 @@ export function updateSelBar() {
       await loadState(); toast(`Removed ${nf.format(G.sel.size)} from the album.`); G.sel.clear(); S.viewKey = null; onRoute();
     }) : null,
     btn('download', 'Download', () => downloadDialog(photosWith({ ids: ids().join(',') }), G.sel.size)),
+    LIB.mine && S.EDITING ? btn('group', S.FAMILY_EDITING ? 'Give to the family' : 'Offer to the family', () => giveDialog(ids())) : null,
     S.EDITING ? btn('text', 'Rename by date', () => renameByDate(ids())) : null,
     S.EDITING && G.sel.size > 1 ? btn('dup', 'Copy metadata', () => copyMetadata(ids())) : null,
     S.EDITING ? btn('folder', 'Move to a folder', () => movePhotos(ids())) : null,
@@ -134,7 +136,7 @@ export async function showHistory(params) {
   };
   const reload = () => { offset = 0; load(); };
   more.onclick = () => load(true);
-  main.replaceChildren(h('div', { class: 'page spage' }, crumbs([['Tools', '#/tools'], ['Edit log', photo ? '#/history' : null], ...(photo ? [['One photo', null]] : [])]),
+  main.replaceChildren(h('div', { class: 'page spage' }, crumbs([...(S.IS_ADMIN ? [['Tools', '#/tools']] : []), ['Edit log', photo ? '#/history' : null], ...(photo ? [['One photo', null]] : [])]),
     pageTitle('calendar', 'indigo', photo ? 'Edit log of one photo' : 'Edit log'),
     h('p', { class: 'muted', style: 'margin:0 0 10px' }, `Every change made in ${S.APP_NAME}, kept for good: who, when, and the values before and after. Undo puts the earlier values back; the restore links use the backups (sidecar copies, original files, the trash).`),
     h('div', { class: 'ctools hfilters' }, q, photo ? null : [person, plist], sel, who, h('span', { class: 'muted' }, 'from'), from, h('span', { class: 'muted' }, 'to'), to, sizes, count), list, more));
@@ -654,9 +656,16 @@ export async function showQuality() {
 export async function showImport(params) {
   const body = h('div');
   main.replaceChildren(h('div', { class: 'page' }, crumbs([['Folders', '#/folders'], ['Import', null]]), pageTitle('add', 'teal', 'Import'),
-    h('p', { class: 'muted intro mt0' }, 'Photos and videos from this device go into folders by the date they were taken, under the library root. Files already in the library (same size and contents) are left out. Each new file gets a sidecar with its own metadata. On Android, the installed app also appears in the Share sheet; on an iPhone, choose from the photo library below.'),
+    h('p', { class: 'muted intro mt0' }, `Photos and videos from this device go into ${LIB.mine ? 'your own library' : S.OWN_LIBRARY ? 'the family’s library' : 'the library'}, in folders by the date they were taken. Files already in the library (same size and contents) are left out. Each new file gets a sidecar with its own metadata. On Android, the installed app also appears in the Share sheet; on an iPhone, choose from the photo library below.`),
     body));
-  if (!S.EDITING) { fill(body, h('div', { class: 'empty' }, 'Importing needs an editor or admin account.')); return; }
+  if (!S.EDITING && !LIB.mine && S.OWN_LIBRARY) {  // the family's library is its editors': everybody else's photos go into their own
+    const mine = () => { setLibrary(true); location.reload(); };  // the same page (and what was shared to it) for the other library
+    if (params.get('staged')) { mine(); return; }
+    fill(body, h('div', { class: 'empty' }, 'The family’s library is changed by its editors. Photos you add go into your own library.',
+      h('div', { class: 'mt6' }, h('button', { class: 'pillbtn on', onclick: mine }, 'Import into my library'))));
+    return;
+  }
+  if (!S.EDITING) { fill(body, h('div', { class: 'empty' }, S.USER ? 'Changes to the library are turned off on this server.' : 'Sign in to import photos.')); return; }
   let lay; try { lay = await api('api/import/layouts'); } catch (e) { fill(body, errorBox(e)); return; }
   let token = params.get('staged') || null, plan = null;
   const layoutSel = h('select', { class: 'sharepick' }, lay.layouts.map((l) => h('option', { value: l.key, selected: l.key === lay.layout }, `${l.pattern}  ·  ${l.example}`)));
@@ -720,7 +729,7 @@ export async function showImport(params) {
     h('div', { style: 'display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:14px 0 4px' }, h('span', null, 'Folders: '), layoutSel, remember, h('span', { style: 'margin-left:8px' }, 'Duplicates: '), dupSel),
     status, table, h('div', { style: 'margin-top:12px;display:flex;gap:8px' }, run, token ? h('button', { class: 'pillbtn', onclick: async () => { if (!await confirmDialog('Discard the staged photos? They are removed from the server; nothing has reached the library yet.', { ok: 'Discard', danger: true })) return; await post(`api/import/${token}/discard`, {}).catch(() => {}); token = null; plan = null; location.hash = '#/import'; draw(); } }, 'Discard') : null));
   if (params.get('error') === 'off') fill(status, h('span', { class: 'warn' }, 'Imports are turned off on this server.'));
-  if (params.get('error') === 'signin') fill(status, h('span', { class: 'warn' }, 'Sign in as an editor, then share the photos again.'));
+  if (params.get('error') === 'signin') fill(status, h('span', { class: 'warn' }, 'Sign in, then share the photos again.'));
   draw();
 }
 /** The trash: what was moved there, with restore and delete for good. */
@@ -741,7 +750,7 @@ export async function showTrash() {
     sel.size ? h('button', { type: 'button', class: 'lnk', onclick: () => { sel.clear(); drawBar(); draw(); } }, 'Select none') : null);
   const grid = h('div', { class: 'cards' });
   const draw = () => fill(grid, d.items.map((t) => h('div', { class: 'card' + (sel.has(t.id) ? ' sel' : ''), tabindex: 0, role: 'button', onclick: () => { sel.has(t.id) ? sel.delete(t.id) : sel.add(t.id); drawBar(); draw(); } },
-    h('span', { class: 'cv' }, t.exists ? h('img', { src: `api/trash/thumb?id=${t.id}`, alt: '', loading: 'lazy' }) : h('span', { class: 'muted' }, 'file missing'),
+    h('span', { class: 'cv' }, t.exists ? h('img', { src: libUrl(`api/trash/thumb?id=${t.id}`), alt: '', loading: 'lazy' }) : h('span', { class: 'muted' }, 'file missing'),
       sel.has(t.id) ? h('span', { class: 'privbadge' }, icon('check')) : null),
     h('div', { class: 'nm' }, t.name), h('div', { class: 'sb' }, `${t.when ? fmtWhen(Math.floor(new Date(t.when).getTime() / 1000)) : ''} · ${t.path.split('/').slice(-2, -1)[0] || ''}`))));
   drawBar(); draw();

@@ -12,10 +12,14 @@ import { M, removeMap, showMap } from './map.js';
 import { renderFilters, toggleFilters } from './filters.js';
 import { LB, syncLightbox } from './lightbox.js';
 import { pollStatus } from './main.js';
+import { showOffers } from './library.js';
 
 /** Mutable state every module reads and writes (one object, so modules can assign it; ES module bindings cannot be
  *  assigned from outside). Each group of fields has one writer; the rest only read:
  *  - the session (users.js loadUser, after a sign-in or sign-out): USER, IS_ADMIN, USERS_EXIST, REQUIRE_LOGIN, VIA_PROXY;
+ *  - the libraries (main.js pollStatus): OWN_LIBRARY (the Family / Mine switch is offered), FAMILY_EDITING (this person
+ *    may change the family's library: gives photos to it, where others offer them), OFFERS (how many offers the Offers
+ *    page has for this person). Which library the tab shows is core.js LIB, sent with every request; EDITING is about it;
  *  - the server's status (main.js pollStatus, from /api/status and /api/meta): META, tagById, albumById, SEM, APP_STAMP,
  *    APP_VERSION, APP_COMMIT, APP_NAME, LOSSLESS, EDITING, WRITE_FILES, FACE_DETECT, BOOTED, RELOAD_PENDING,
  *    STALE_VIEW, liveRedraw, quietUntil, pollTimer;
@@ -50,6 +54,9 @@ export const S = {
   APP_NAME: 'ioPix',
   LOSSLESS: null,
   EDITING: false,
+  OWN_LIBRARY: false,
+  FAMILY_EDITING: false,
+  OFFERS: 0,
   WRITE_FILES: false,
   FACE_DETECT: false,
   manageTags: false,
@@ -95,7 +102,7 @@ export const NAV_MANAGE = [
 // occasional clean-up work, not browsing.
 // hash S.route name -> page renderer (function declarations are hoisted, so this can sit above them)
 export const VIEW_FNS = { photos: showPhotos, explore: showExplore, people: showPeople, places: showPlaces, folders: showFolders, albums: showAlbums, tags: showTags, map: showMap, duplicates: showDuplicates,
-  detected: showDetected, events: showEvents, history: showHistory, settings: showSettings, tools: showTools, consistency: showConsistency, quality: showQuality, trash: showTrash, import: showImport, faces: showFaces, datesuggest: showDateSuggest, placesuggest: showPlaceSuggest, jerseys: showJerseys, clothing: showClothing, rotation: showRotation, damaged: showDamaged };
+  detected: showDetected, events: showEvents, history: showHistory, settings: showSettings, tools: showTools, consistency: showConsistency, quality: showQuality, trash: showTrash, import: showImport, offers: showOffers, faces: showFaces, datesuggest: showDateSuggest, placesuggest: showPlaceSuggest, jerseys: showJerseys, clothing: showClothing, rotation: showRotation, damaged: showDamaged };
 const VIEWS = Object.keys(VIEW_FNS);
 const PARAM_VIEWS = ['places', 'faces', 'history', 'import'];  // views whose own query parameters (not photo filters) pick what they show
 // favorites and app albums

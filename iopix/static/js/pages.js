@@ -1,5 +1,5 @@
 /** The pages: explore, people, places, folders, albums, events, detected content and the suggestion pages (sign-in and accounts are users.js). */
-import { $, MONTHS, PREF, actBtn, api, date, del, dfDay, errorBox, fill, fmtBytes, fmtKnown, h, icon, loadingBox, main, nf, norm, plural, post, send, store } from './core.js';
+import { $, LIB, MONTHS, PREF, actBtn, api, date, del, dfDay, errorBox, fill, fmtBytes, fmtKnown, h, icon, loadingBox, main, nf, norm, plural, post, send, store } from './core.js';
 import { NAV, S, ST, VIEW_FNS, faceUrl, filterParams, go, hashFor, loadState, photosWith, pollSoon, toast, toastError } from './state.js';
 import { crumbs, placeHash } from './search.js';
 import { confirmDialog, folderPicker, modal, pickedShared, promptDialog, sharingPick } from './actions.js';
@@ -8,6 +8,7 @@ import { downloadDialog } from './download.js';
 import { TRANSFORMS, openLightbox, popMenu, syncLightbox, transformPhotos } from './lightbox.js';
 import { dismissSuggestion, tagOnly } from './info.js';
 import { badgeTiles, tileBadges } from './grid.js';
+import { emptyMine } from './library.js';
 
 function card({ img, fallback, name, sub, onclick, focus }) {
   const im = img ? h('img', { src: img, alt: '', loading: 'lazy', 'data-focus': focus || null }) : null;
@@ -15,11 +16,12 @@ function card({ img, fallback, name, sub, onclick, focus }) {
   return h('div', { class: 'card', tabindex: 0, role: 'button', onclick }, h('span', { class: 'cv' }, im), h('div', { class: 'nm', title: name }, name), sub ? h('div', { class: 'sb' }, sub) : null);
 }
 const thumbCard = (cover, name, sub, params) => card({ img: cover ? `thumb/${cover}` : null, name, sub, focus: cover, onclick: () => go('photos', photosWith(params)) });
-const personCard = (t) => card({ img: faceUrl(t.id), fallback: t.cover ? `thumb/${t.cover}` : null, name: t.name, sub: nf.format(t.nAll), onclick: () => go('photos', photosWith({ tag: t.id })) });
+const personCard = (t) => card({ img: faceUrl(t.id), fallback: t.cover ? `thumb/${t.cover}` : null, name: t.name, sub: nf.format(t.nAll) + (t.own ? ' · only yours' : ''), onclick: () => go('photos', photosWith({ tag: t.id })) });
 /** Leaf person tags with photos (a person tag with children is a family/group). */
 export const people = () => S.META.tags.filter((t) => t.person && t.n > 0 && !t.hasKids).sort((a, b) => b.nAll - a.nAll);
 
 export async function showExplore() {
+  if (LIB.mine && !S.META.total) { main.replaceChildren(h('div', { class: 'page' }, pageTitle('explore', 'purple', 'Explore'), emptyMine())); return; }
   const now = new Date();
   const md = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const strip = h('div', { class: 'jrows' });
@@ -697,7 +699,9 @@ export function currentNav() {
 /** Phones: the bottom bar shows four destinations; the rest, with Settings, open from "More". */
 export function moreSheet() {
   const rest = NAV.filter(([v]) => ['favorites', 'folders', 'albums', 'tags', 'map', 'events'].includes(v)).map(([v, label, ic, href]) => [href || `#/${v}`, label, ic, v]);  // the ones the phone bar hides
+  if (S.OFFERS) rest.push(['#/offers', 'Offers', 'group', 'offers']);
   if (S.EDITING) rest.push(['#/import', 'Import', 'add', 'import']);
+  if (S.EDITING && LIB.mine && !S.IS_ADMIN) rest.push(['#/history', 'Edit log', 'edit', 'history']);  // of one's own library (an admin reaches it from Tools; the trash is on Folders)
   if (S.IS_ADMIN) rest.push(['#/tools', 'Tools', 'wrench', 'tools']);
   rest.push(['#/settings', 'Settings', 'gear', 'settings']);
   const back = modal('More', h('div', { class: 'sheetgrid' }, rest.map(([href, label, ic, v]) => h('a', { href, class: currentNav() === v ? 'on' : '', style: `--hue:var(--c-${{ favorites: 'rose', folders: 'teal', albums: 'indigo', tags: 'orange', map: 'cyan', events: 'green' }[v] || 'slate'})`, onclick: () => back.remove() }, h('span', { class: 'sic' }, icon(ic)), label))),

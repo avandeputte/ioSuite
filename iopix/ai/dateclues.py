@@ -26,7 +26,7 @@ import statistics
 import threading
 import time
 
-from iopix import config
+from iopix import libraries
 from iopix.ai.semantic import enabled, semantic
 from iopix.data import index, appdb
 from iopix.library.db import in_chunks
@@ -52,10 +52,12 @@ _lock = threading.Lock()
 # --------------------------------------------------------------------------
 
 def hints() -> dict:
-    """{album id: {not_before, not_after}} as entered."""
+    """{album id: {not_before, not_after}} as entered, for the folders of the library asked about."""
     try:
         with appdb.reader() as con:
-            return {int(r[0]): {"not_before": r[1], "not_after": r[2]} for r in con.execute("SELECT album_id, not_before, not_after FROM pix_date_hints")}
+            return {int(r[0]): {"not_before": r[1], "not_after": r[2]} for r in con.execute(
+                "SELECT h.album_id, h.not_before, h.not_after FROM pix_date_hints h JOIN pix_folders f ON f.id = h.album_id "
+                "JOIN pix_roots r ON r.id = f.root_id WHERE r.owner_id = ?", (libraries.current.get(),))}
     except Exception:
         return {}
 
@@ -311,7 +313,8 @@ def suggestions(ids: list = None) -> dict:
     """{"items": [{id, year, lo, hi, clues: [{kind, text, year, sd}], people: [...]}], "people": [...]} for the photos
     marked "Date unknown" (or those of `ids`), best supported first. `people` is the age calibration list."""
     if ids is None:
-        key = (config.INDEX_DB.stat().st_mtime if config.INDEX_DB.exists() else None, json.dumps(hints(), sort_keys=True), json.dumps(ages.known_births(), sort_keys=True))
+        path = libraries.index_path()
+        key = (str(path), path.stat().st_mtime if path.exists() else None, json.dumps(hints(), sort_keys=True), json.dumps(ages.known_births(), sort_keys=True))
         with _lock:
             if _all_cache["key"] == key and time.time() - _all_cache["at"] < ALL_TTL:
                 return _all_cache["value"]

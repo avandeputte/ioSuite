@@ -1,5 +1,5 @@
 /** Zip downloads. */
-import { PREF, fill, fmtBytes, h, icon, nf, send, store } from './core.js';
+import { PREF, fill, fmtBytes, h, icon, libUrl, nf, send, store } from './core.js';
 import { toast } from './state.js';
 import { chipList } from './search.js';
 import { modal } from './actions.js';
@@ -39,7 +39,7 @@ export async function downloadDialog(p, selected) {
     if (nogps.checked) q.set('nogps', '1');
     if (flat.checked) q.set('flat', '1');
     if (!document.querySelector('iframe[name=dlframe]')) document.body.append(h('iframe', { name: 'dlframe', style: 'display:none', title: 'download' }));
-    const form = h('form', { method: 'post', action: 'api/zip', target: 'dlframe', style: 'display:none' }, [...q].map(([k, v]) => h('input', { type: 'hidden', name: k, value: v })));
+    const form = h('form', { method: 'post', action: libUrl('api/zip'), target: 'dlframe', style: 'display:none' }, [...q].map(([k, v]) => h('input', { type: 'hidden', name: k, value: v })));
     document.body.append(form); form.submit(); form.remove();  // an error reply lands in the hidden frame, not over the app
   };
   const plan = async () => {

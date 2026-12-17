@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from iopix import access, events, iocontact, thumbs, users
-from iopix.library import writes
+from iopix.library import scope, writes
 from iopix.library.db import in_chunks
 from iopix.photos import edits
 from iopix.faces import ages, facedetect, facemgr, facevecs
@@ -18,20 +18,23 @@ from iopix.ai.semantic import enabled as semantic_enabled
 from iopix.data import state as appstate
 from iopix.guards import face_detect_allowed
 from iosuite_shared.http import jresp, json_body
-from iopix.http import IMG_CACHE, photo_row
+from iopix.http import IMG_CACHE, here, photo_row
 from iopix.runtime import DB_ERRORS, db, faces_found
 from iopix.data import index
 
 
 router = APIRouter()
 
-@router.post("/api/faces/detect", dependencies=[access.editor_write])
+@router.post("/api/faces/detect", dependencies=[access.keeper_write])
 async def api_faces_detect(request: Request):
     """Body: {ids: [...]} | {album: id} | {all: true}, optional redo. Up to five photos are looked at now and
     the answer says what was found; a folder, the library or a larger selection runs in the background."""
     body = await json_body(request)
     face_detect_allowed()
-    ids = [int(i) for i in body.get("ids") or []][:50000]
+    asked = (body.get("ids") or [])[:50000]
+    ids = await here(scope.photos, asked)
+    if asked and not ids:
+        raise HTTPException(404, "Those photos are not in this library")
     if ids and len(ids) <= 5:
         photos = await run_in_threadpool(facedetect.select_photos, ids)
         try:
@@ -45,7 +48,9 @@ async def api_faces_detect(request: Request):
     album = body.get("album")
     if not ids and album is None and not body.get("all"):
         raise HTTPException(400, "Choose photos, a folder or the whole library")
-    n = await run_in_threadpool(facedetect.start, ids or None, int(album) if album is not None else None, bool(body.get("redo")), faces_found)  # reads the whole library's rows
+    if album is not None:
+        album = await here(scope.folder, album)
+    n = await run_in_threadpool(facedetect.start, ids or None, album, bool(body.get("redo")), faces_found)  # reads the whole library's rows
     return {"done": False, "queued": n}
 
 
@@ -54,12 +59,27 @@ async def api_faces_detect(request: Request):
 # Faces
 # --------------------------------------------------------------------------
 
-@router.post("/api/faces/op", dependencies=[access.editor_write])
+def _ops_here(ops: list) -> list:
+    """The face changes among these that are on photos of the library the request is for, with a person that
+    library has (the family's people, and its own): the others are left out, as changes to what does not exist."""
+    def number(v):
+        try:
+            return int(v or 0)
+        except (TypeError, ValueError):
+            return 0
+    photos = set(scope.photos([number(o.get("image")) for o in ops]))
+    people = set(scope.tags([number(o.get("tag")) for o in ops if o.get("tag")]))
+    return [o for o in ops if number(o.get("image")) in photos and (not o.get("tag") or number(o.get("tag")) in people)]
+
+
+@router.post("/api/faces/op", dependencies=[access.keeper_write])
 async def api_face_op(request: Request):
     """One face change (see facemgr.apply)."""
     if not (edits.available()):
         raise HTTPException(403, "Face management needs editing enabled")
     op = await json_body(request)
+    if not await run_in_threadpool(_ops_here, [op] if isinstance(op, dict) else []):
+        raise HTTPException(404, "That photo or person is not in this library")
     try:
         res = await run_in_threadpool(facemgr.apply, op, True)  # sidecar written after the answer
     except writes.LibraryError as e:
@@ -161,13 +181,13 @@ def api_faces_nearby(photo: int, limit: int = 12):
     return {"people": [{"tag": r[0], "n": r[1]} for r in rows]}
 
 
-@router.post("/api/faces/batch", dependencies=[access.editor_write])
+@router.post("/api/faces/batch", dependencies=[access.keeper_write])
 async def api_face_batch(request: Request):
     """Many face changes in one transaction with one backup: {ops: [...]} (see facemgr.apply_many)."""
     if not (edits.available()):
         raise HTTPException(403, "Face management needs editing enabled")
     body = await json_body(request)
-    ops = [o for o in (body.get("ops") or []) if isinstance(o, dict)][:2000]
+    ops = await run_in_threadpool(_ops_here, [o for o in (body.get("ops") or []) if isinstance(o, dict)][:2000])
     if not ops:
         raise HTTPException(400, "No operations")
     try:
@@ -225,7 +245,7 @@ def facecrop(photo_id: int, x: int, y: int, w: int, h: int):
     return FileResponse(path, media_type="image/jpeg", headers=IMG_CACHE)
 
 
-@router.post("/api/faces/person", dependencies=[access.editor_write])
+@router.post("/api/faces/person", dependencies=[access.keeper_write])
 async def api_face_person(request: Request):
     """Create a new person tag: {name, parent} (parent = a People family tag id, or 0)."""
     if not (edits.available()):
@@ -235,7 +255,8 @@ async def api_face_person(request: Request):
     if not name:
         raise HTTPException(400, "A name is needed")
     try:
-        tid = await run_in_threadpool(facemgr.create_person, name, int(body.get("parent") or 0))
+        parent = await here(scope.tag, body["parent"]) if body.get("parent") else 0
+        tid = await run_in_threadpool(facemgr.create_person, name, parent)
     except writes.LibraryError as e:
         raise HTTPException(409, str(e))
     events.kick()
@@ -295,7 +316,7 @@ def api_faces_summary():
 # year suggestions for undated photos (ages.py)
 # --------------------------------------------------------------------------
 
-@router.get("/api/datesuggest", dependencies=[access.editor])
+@router.get("/api/datesuggest", dependencies=[access.keeper])
 def api_datesuggest(request: Request, offset: int = 0, limit: int = 60, ids: str = ""):
     """Suggested years for the photos marked "Date unknown", from every clue about them (dateclues.py: the ages of the
     named people, the years those people are photographed in, dated look-alikes, the camera):
@@ -310,7 +331,7 @@ def api_datesuggest(request: Request, offset: int = 0, limit: int = 60, ids: str
                            "people": out["people"], "ready": any(sources.values()), "sources": sources, "faces": list(ages.coverage())})
 
 
-@router.get("/api/jerseys", dependencies=[access.editor])
+@router.get("/api/jerseys", dependencies=[access.keeper])
 def api_jerseys(request: Request, offset: int = 0, limit: int = 200, ids: str = ""):
     """Jersey numbers (jerseys.py): {total, items: [{id, number, tag, name, basis: folder|year, n, text, box}], players:
     [{tag, name, numbers}], read, named, ready, coverage: [done, total]}. Each item is a person without a named face whose
@@ -322,7 +343,7 @@ def api_jerseys(request: Request, offset: int = 0, limit: int = 200, ids: str = 
                            "players": out["players"], "read": out["read"], "named": out["named"], "ready": jerseys.available(), "coverage": list(jerseys.coverage())})
 
 
-@router.get("/api/clothing", dependencies=[access.editor])
+@router.get("/api/clothing", dependencies=[access.keeper])
 def api_clothing(request: Request, offset: int = 0, limit: int = 200, ids: str = ""):
     """Clothing matches (clothing.py): {total, items: [{id, tag, name, n, score, lead, box, event, text}], ready, coverage}.
     Each item is a person without a named face dressed like a named person in the same event; using one is
@@ -333,20 +354,22 @@ def api_clothing(request: Request, offset: int = 0, limit: int = 200, ids: str =
                            "ready": clothing.available(), "coverage": list(clothing.coverage())})
 
 
-@router.post("/api/suggestions/dismiss", dependencies=[access.editor_write])
+@router.post("/api/suggestions/dismiss", dependencies=[access.keeper_write])
 async def api_suggestions_dismiss(request: Request):
     """Body {kind: jersey|clothing, pairs: [[photo id, tag id]], on: true}: "Not them": the person is never suggested for
     that photo again (on: false takes it back). Viewer database only."""
     body = await json_body(request)
     try:
         pairs = [(int(p), int(t)) for p, t in body.get("pairs") or []]
+        photos, people = set(await here(scope.photos, [p for p, _t in pairs])), set(await here(scope.tags, [t for _p, t in pairs]))
+        pairs = [(p, t) for p, t in pairs if p in photos and t in people]
         n = await run_in_threadpool(dismissed.set_dismissed, str(body.get("kind", "")), pairs, bool(body.get("on", True)))
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
     return {"dismissed": n}
 
 
-@router.get("/api/datehints", dependencies=[access.editor])
+@router.get("/api/datehints", dependencies=[access.keeper])
 def api_datehints(request: Request):
     """The folders holding photos marked "Date unknown" (and every folder with a hint), each with its hint:
     {folders: [{album, path, n, not_before, not_after}]}. A hint covers the folder's subfolders."""
@@ -360,7 +383,7 @@ def api_datehints(request: Request):
     return jresp(request, {"folders": [{"album": r[0], "path": r[1], "n": r[2], "not_before": h.get(r[0], {}).get("not_before"), "not_after": h.get(r[0], {}).get("not_after")} for r in rows]})
 
 
-@router.post("/api/datehints", dependencies=[access.editor_write])
+@router.post("/api/datehints", dependencies=[access.keeper_write])
 async def api_datehints_set(request: Request):
     """Body {album, not_before, not_after} (null or "" clears a bound; both clear: the hint is removed): nothing in
     this folder, subfolders included, was taken outside these years. Viewer database only."""
@@ -405,10 +428,10 @@ def api_people_birthdays():
 async def api_people_birth(request: Request):
     """Body: {tag, year} (null or "" clears it): a person's birth year, for year suggestions when their dated photos are few.
     Kept in the viewer's own database only."""
-    if not users.can_write(request.state.user):
+    if not access.keeps(request.state.user):
         raise HTTPException(403, "Editors only")
     body = await json_body(request)
-    tag, year = int(body["tag"]), body.get("year")
+    tag, year = await here(scope.own_tag, body.get("tag") or 0), body.get("year")  # the family's people in the family's library, one's own in one's own
     year = int(year) if year not in (None, "") else None
     if year is not None and not 1850 <= year <= time.localtime().tm_year:
         raise HTTPException(400, "A birth year between 1850 and this year")

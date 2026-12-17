@@ -26,6 +26,9 @@ photos and it keeps the library itself.
   to an XMP sidecar, or into the file, where other programs read it, with an edit log and undo for every change.
 - **People**: faces in new photos are found as they arrive, and where a face clearly matches someone already named,
   the name is suggested for you to confirm; with ioContact, a person can be a contact's photo.
+- **A library of one's own**: beside the family's library, which editors and admins look after, every account has
+  its own, which only that person sees and changes. A Family / Mine switch chooses the one on screen; photos of
+  one's own are given to the family, or offered for an editor to accept.
 
 ![The ioPix viewer with its info panel](../img/iopix-viewer.jpg)
 

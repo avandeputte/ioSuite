@@ -26,7 +26,7 @@ from iopix.library import db as libdb, writes
 from iopix.data import index, appdb
 from iopix.library.db import chunked, in_chunks
 from iopix.photos import edits, history
-from iopix import config, jobs
+from iopix import config, jobs, libraries
 from iosuite_shared.errors import Invalid
 
 log = logging.getLogger("iopix.faces.facequality")
@@ -394,7 +394,7 @@ def fix_files(after=None) -> int:
             progress.finish()
             if after:
                 after()
-    threading.Thread(target=job, name="face-cleanup-files", daemon=True).start()
+    libraries.thread(job, name="face-cleanup-files").start()
     return len(todo)
 
 
@@ -469,7 +469,7 @@ def fix_near_duplicates(after=None) -> int:
             progress.finish()
             if after:
                 after()
-    threading.Thread(target=job, name="face-cleanup", daemon=True).start()
+    libraries.thread(job, name="face-cleanup").start()
     return len(todo)
 
 

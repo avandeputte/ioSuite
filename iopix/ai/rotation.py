@@ -15,6 +15,7 @@ the findings are in the viewer database (pix_ai_rotation) and a dismissed one st
 check "rotation") until the file changes.
 """
 import logging
+import random
 import sqlite3
 import threading
 import time
@@ -138,6 +139,8 @@ def _thumb(con, pid: int):
 def _learn(engine, con, gen: int):
     """Train the classifier on a sample of the library in four turns, and save it."""
     rows = con.execute("SELECT id FROM photos WHERE video = 0 AND w >= 200 ORDER BY random() LIMIT ?", (SAMPLE,)).fetchall()
+    if len(rows) > SAMPLE:  # (asked of every library: that many of each)
+        rows = random.sample(rows, SAMPLE)
     progress.update(running=True, phase="learning", done=0, total=len(rows))
     X, Y, batch = [], [], []
     for (pid,) in rows:
@@ -186,7 +189,7 @@ def _job(gen: int):
     engine = _engine()
     engine.load()
     if model_path(engine.name).exists():
-        con = index.open_index()
+        con = index.open_all()  # the embeddings are every library's photos: so is what is screened
         try:
             todo_pos = _unscreened(engine, con)[3]
         finally:
@@ -210,7 +213,7 @@ def _work(gen: int):
     engine = _engine()
     engine.load()
     progress.update(running=True, phase="")
-    con = index.open_index()
+    con = index.open_all()
     con.row_factory = sqlite3.Row
     try:
         clf = _load_clf(engine.name)
@@ -311,7 +314,10 @@ def findings(ids: list = None) -> dict:
         rows = [tuple(r) for r in con.execute("SELECT photo_id, turn, score, stamp FROM pix_ai_rotation" + where)]
         acc = dict(con.execute("SELECT photo_id, signature FROM pix_quality_accepted WHERE check_name = 'rotation'" + where.replace(" WHERE", " AND")).fetchall())
     items, dismissed = [], 0
+    here = index.photo_ids()  # the findings are kept for every library together: these are this library's
     for pid, turn, score, stamp in rows:
+        if pid not in here:
+            continue
         if acc.get(pid) == stamp:
             dismissed += 1
             continue

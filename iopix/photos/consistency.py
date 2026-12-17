@@ -299,16 +299,20 @@ def summary() -> dict:
         return empty
     con = appdb.connect(timeout=READ_TIMEOUT)
     try:
-        scanned, mism, no_side, last = con.execute(
-            "SELECT count(*), sum(mismatch > 0), sum(has_sidecar = 0), max(checked_at) FROM pix_metadata_check").fetchone()
+        here = index.photo_ids()  # the results are kept for every library together: these are this library's
+        checked = [r for r in con.execute("SELECT photo_id, has_sidecar, checked_at FROM pix_metadata_check") if r[0] in here]
         by_field = {f: 0 for f in FIELDS}
         mism = 0  # counted from the stored records: a result kept from before a field was dropped may name it
-        for (data,) in con.execute("SELECT data FROM pix_metadata_check WHERE mismatch > 0"):
+        for pid, data in con.execute("SELECT photo_id, data FROM pix_metadata_check WHERE mismatch > 0"):
+            if pid not in here:
+                continue
             fs = [f for f in json.loads(data)["mismatch"] if f in by_field]
             for f in fs:
                 by_field[f] += 1
             mism += bool(fs)
-        return {"scanned": int(scanned or 0), "mismatched": mism, "no_sidecar": int(no_side or 0), "by_field": by_field, "scanned_at": int(last) if last else None}
+        last = max((r[2] or 0 for r in checked), default=0)
+        return {"scanned": len(checked), "mismatched": mism, "no_sidecar": sum(1 for r in checked if not r[1]), "by_field": by_field,
+                "scanned_at": int(last) if last else None}
     except Exception:
         return empty
     finally:
@@ -317,15 +321,16 @@ def summary() -> dict:
 
 def report(field: str = None, offset: int = 0, limit: int = 100) -> dict:
     """The photos that disagree (on `field`, or on any), newest first; field "nosidecar": those without a sidecar."""
+    here = index.photo_ids()  # (see summary)
     con = appdb.connect(timeout=READ_TIMEOUT)
     try:
-        if field == "nosidecar":
-            rows = con.execute("SELECT data FROM pix_metadata_check WHERE has_sidecar = 0 ORDER BY photo_id DESC").fetchall()
-            recs = [json.loads(d) for (d,) in rows]
-            return {"total": len(recs), "offset": offset, "items": recs[offset:offset + limit]}
-        rows = con.execute("SELECT data FROM pix_metadata_check WHERE mismatch > 0 ORDER BY photo_id DESC").fetchall()
+        which = "has_sidecar = 0" if field == "nosidecar" else "mismatch > 0"
+        rows = [(d,) for pid, d in con.execute(f"SELECT photo_id, data FROM pix_metadata_check WHERE {which} ORDER BY photo_id DESC") if pid in here]
     finally:
         con.close()
+    if field == "nosidecar":
+        recs = [json.loads(d) for (d,) in rows]
+        return {"total": len(recs), "offset": offset, "items": recs[offset:offset + limit]}
     recs = []
     for (data,) in rows:  # a result kept from before a field was dropped may name it: shown without it
         r = json.loads(data)

@@ -15,7 +15,7 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 from iopix.ai import models as dlmodels
-from iopix import access, config, events, jobs as bgjobs, users
+from iopix import access, config, events, jobs as bgjobs, libraries, users
 from iopix.library import db as libdb
 from iopix.faces import facedetect, facevecs
 from iopix.photos import edits, folders, scanner
@@ -183,11 +183,16 @@ async def api_settings(request: Request):
     return _settings_public()
 
 
+def _family_roots() -> list:
+    with libraries.use(libraries.FAMILY):  # Settings is about the server whichever library the page shows
+        return libdb.roots()
+
+
 @router.get("/api/roots", dependencies=[access.admin])
 async def api_roots():
     """The library's folders on the server: [{id, label, path, exists, sample}] (sample: how many files a quick look
     finds there, capped)."""
-    return {"roots": await run_in_threadpool(libdb.roots)}
+    return {"roots": await run_in_threadpool(_family_roots)}
 
 
 def _roots_change(fn, *args):

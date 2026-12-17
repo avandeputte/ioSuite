@@ -34,7 +34,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from iopix import config, jobs
+from iopix import config, jobs, libraries
 from iopix.library import db as libdb, tables, writes
 from iopix.photos import dateprecision, edits, folders, history, importer
 from iopix.library.db import LibraryError
@@ -340,8 +340,8 @@ class Tags:
         self.con = con
         self.tree = libdb.tag_tree(con)
         self.by_path = {libdb.tag_path(self.tree, t): t for t in self.tree}
-        self.persons = {}  # {a person's name in lower case: the tag}
-        for (tid,) in con.execute("SELECT id FROM pix_tags WHERE person = 1 ORDER BY id"):
+        self.persons = {}  # {a person's name in lower case: the tag}: the family's people, and the library's own
+        for (tid,) in con.execute("SELECT id FROM pix_tags WHERE person = 1 AND owner_id IN (0, ?) ORDER BY id", (libraries.current.get(),)):
             self.persons.setdefault(self.tree[tid][1].strip().lower(), tid)
 
     def path(self, p: str) -> int:
@@ -352,7 +352,8 @@ class Tags:
             return self.by_path[p]
         parent, _, leaf = p.rpartition("/")
         pid = self.path(parent) if parent else 0
-        tid = self.con.execute("INSERT INTO pix_tags (parent_id, name) VALUES (?,?)", (pid, leaf)).lastrowid
+        # a tag first met in a file of a person's own library is one of their own tags
+        tid = self.con.execute("INSERT INTO pix_tags (parent_id, name, owner_id) VALUES (?,?,?)", (pid, leaf, libraries.current.get())).lastrowid
         self.by_path[p] = tid
         return tid
 
@@ -711,37 +712,52 @@ def _remove_vanished(vanished: list) -> list:
     return still
 
 
+def _pass() -> bool:
+    """One pass over the folders of the current library: snapshot the database, walk the disk, then add, reread and
+    remove; what it did is added to progress. True when anything changed."""
+    roots, albums, known = _snapshot()
+    new_files, modified, vanished, incomplete, respelled = _discover(roots, known)
+    if respelled:
+        progress["respelled"] += _respell(respelled)
+    made = _add_folders(new_files, albums)
+    progress["folders"] += len(made)
+    added_ids = _add_files(new_files, albums)
+    progress["added"] += len(added_ids)
+    if modified:
+        _reread_modified(modified)
+        progress["modified"] += len(modified)
+    removed = len(_remove_vanished(vanished)) if vanished else 0
+    progress["removed"] += removed
+    if incomplete:  # registered by the viewer, and the completion then failed (a file that could not be read)
+        progress["added"] += complete(incomplete)["completed"]
+    return bool(added_ids or modified or removed or made or respelled)
+
+
 def scan() -> dict:
-    """One pass over every library folder: snapshot the database, walk the disk, then add, reread and remove.
-    Returns the summary (also kept in progress)."""
+    """One pass over the folders of every library, the family's first and then each person's own, each with that
+    library as the current one (what is found in a person's folder is theirs: its photos, and the tags first met
+    there). Returns the summary (also kept in progress); `libraries` lists the ones something changed in."""
     if not _lock.acquire(blocking=False):
         raise LibraryError("A scan is already running")
-    progress.start(added=0, modified=0, removed=0, respelled=0, folders=0, skipped=[])
+    progress.start(added=0, modified=0, removed=0, respelled=0, folders=0, skipped=[], libraries=[])
     try:
-        roots, albums, known = _snapshot()
-        new_files, modified, vanished, incomplete, respelled = _discover(roots, known)
-        if respelled:
-            progress["respelled"] = _respell(respelled)
-        made = _add_folders(new_files, albums)
         with libdb.reader() as con:
-            progress["folders"] = con.execute("SELECT count(*) FROM pix_folders").fetchone()[0] - (len(albums) - len(made))
-        added_ids = _add_files(new_files, albums)
-        progress["added"] = len(added_ids)
-        if modified:
-            _reread_modified(modified)
-            progress["modified"] = len(modified)
-        if vanished:
-            progress["removed"] = len(_remove_vanished(vanished))
-        if incomplete:  # registered by the viewer, and the completion then failed (a file that could not be read)
-            progress["added"] += complete(incomplete)["completed"]
-        if added_ids or modified or vanished or made or respelled:
-            log.info("scanner: %d added, %d modified, %d removed, %d respelled, %d folders", len(added_ids), len(modified), progress["removed"], progress["respelled"], progress["folders"])
+            everyone = sorted({r[0] for r in con.execute("SELECT DISTINCT owner_id FROM pix_roots")} | {libraries.FAMILY})
+            before = con.execute("SELECT count(*) FROM pix_folders").fetchone()[0]
+        for library in everyone:
+            with libraries.use(library):
+                if _pass():
+                    progress["libraries"].append(library)
+        made = progress["folders"]
+        progress["folders"] = before + made  # the folders there are now
+        if progress["libraries"]:
+            log.info("scanner: %d added, %d modified, %d removed, %d respelled, %d folders", progress["added"], progress["modified"], progress["removed"], progress["respelled"], progress["folders"])
     except Exception as e:
         progress.fail(f"{type(e).__name__}: {str(e)[:200]}")
         log.warning("scanner: the scan stopped: %s", e, exc_info=True)
     finally:
         progress.finish()
-        progress["last"] = {k: progress[k] for k in ("finished", "added", "modified", "removed", "respelled", "folders", "skipped", "error")}
+        progress["last"] = {k: progress.get(k) for k in ("finished", "added", "modified", "removed", "respelled", "folders", "skipped", "error")}
         _lock.release()
     return dict(progress)
 
@@ -777,7 +793,9 @@ def start(after_change):
             log.warning("scanner: pass skipped: %s", e)
             return ""
         if s.get("added") or s.get("modified") or s.get("removed") or s.get("respelled"):
-            after_change()
+            for library in s.get("libraries") or [libraries.FAMILY]:  # each library that changed brings its own index up to date
+                with libraries.use(library):
+                    after_change()
             return f"{s.get('added') or 0} added, {s.get('modified') or 0} changed, {s.get('removed') or 0} removed" + (f", {s['respelled']} respelled" if s.get("respelled") else "")
         return ""
     _job["job"] = chores.start(look, every_s=60, first_s=30, name="file scanner", app=config.APP, heavy=True, quiet=True,

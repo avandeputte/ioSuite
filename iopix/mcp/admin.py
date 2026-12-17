@@ -15,7 +15,7 @@ from iopix.photos import consistency, datecheck, dateprecision, edits, organize,
 from iopix.data import index
 from iopix.ai.semantic import enabled as semantic_enabled
 from iopix.library.db import chunked, in_chunks
-from iopix.library import writes
+from iopix.library import scope, writes
 from iopix.ai import clothing, dateclues, jerseys, rotation
 from iopix.faces import ages, facemgr, facequality
 from iopix.geo import placeguess
@@ -91,7 +91,7 @@ def consistency_sync(photo_ids: list[int], source: str, targets: list[str], fiel
     as the consistency page's Sync does: sidecars and files are backed up first. Returns {synced, skipped}. Admins only."""
     need_admin()
     try:
-        return consistency.sync([int(i) for i in photo_ids][:MAX_IDS], source, targets, fields)
+        return consistency.sync(scope.photos(photo_ids[:MAX_IDS]), source, targets, fields)
     except (ValueError, writes.LibraryError) as e:
         raise ToolError(str(e))
 
@@ -102,7 +102,7 @@ def rewrite_sidecars(photo_ids: list[int]) -> dict:
     after a tag or face change: for a sidecar that fell behind. Each sidecar is backed up
     before its first change. Returns {photos, tags_failed, regions}. Admins only."""
     need_admin()
-    ids = [int(i) for i in photo_ids][:REWRITE_SIDECARS_MAX]
+    ids = scope.photos(photo_ids[:REWRITE_SIDECARS_MAX])  # the tools work on the family's library
     paths = dict(writes.photo_paths(ids))
     failed = edits.rewrite_tags([{"id": i, "path": p} for i, p in paths.items()])
     regions = facemgr.write_regions_many(list(paths))

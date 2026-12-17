@@ -130,7 +130,7 @@ def test_folder_properties_are_the_folder_rows_fields(client, lib):
     a = next(x for x in client.get("/api/meta").json()["albums"] if x["id"] == f["id"])
     assert a["cover"] == pid and a["caption"] == "Our trip", "the chosen cover is the folder's picture"
     assert client.post(f"/api/folders/{f['id']}/properties", json={"date": "July 4"}).status_code == 400
-    assert client.post(f"/api/folders/{f['id']}/properties", json={"icon": 99999999}).status_code == 400
+    assert client.post(f"/api/folders/{f['id']}/properties", json={"icon": 99999999}).status_code == 404, "a photo that is not in this library"
     client.post(f"/api/folders/{f['id']}/properties", json={"caption": "", "date": "", "category": "", "icon": None})
     con = library(lib)
     assert con.execute("SELECT caption, date, category, cover_id FROM pix_folders WHERE id = ?", (f["id"],)).fetchone() == (None, None, None, None)

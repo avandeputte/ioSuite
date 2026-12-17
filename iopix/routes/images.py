@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from fastapi.responses import JSONResponse
 from fastapi.responses import StreamingResponse
 
-from iopix import access, config, thumbs, videostream
+from iopix import access, config, libraries, thumbs, videostream
 from iopix.http import IMG_CACHE, cached_image, form_items, photo_row
 from iopix.runtime import THUMB_COLS, db, resolve
 from iopix.photos import edits, export
@@ -70,18 +70,24 @@ def preview(photo_id: int, dl: int = 0):
 
 @router.get("/face/{tag_id}", dependencies=[access.public])
 def face(tag_id: int):
-    """A face crop to use as a person's avatar."""
-    con = db()
-    try:
-        row = con.execute(
-            f"SELECT f.x, f.y, f.w AS fw, f.h AS fh, {', '.join('p.' + c.strip() for c in THUMB_COLS.split(','))} "
-            "FROM faces f JOIN photos p ON p.id = f.photo_id JOIN tags t ON t.id = f.tag_id "
-            "WHERE f.tag_id = ? AND f.kind = 'confirmed' AND p.video = 0 "
-            # the photo someone chose wins; otherwise a good, large, recent face
-            "ORDER BY (p.id = t.icon) DESC, (min(f.w, f.h) >= 160) DESC, p.rating DESC, p.ts DESC LIMIT 1",
-            (tag_id,)).fetchone()
-    finally:
-        con.close()
+    """A face crop to use as a person's avatar: from the family's photos, else (a person only the asker's own
+    library has faces of) from the asker's own."""
+    row = None
+    for library in libraries.readable():
+        with libraries.use(library):
+            con = db()
+            try:
+                row = con.execute(
+                    f"SELECT f.x, f.y, f.w AS fw, f.h AS fh, {', '.join('p.' + c.strip() for c in THUMB_COLS.split(','))} "
+                    "FROM faces f JOIN photos p ON p.id = f.photo_id JOIN tags t ON t.id = f.tag_id "
+                    "WHERE f.tag_id = ? AND f.kind = 'confirmed' AND p.video = 0 "
+                    # the photo someone chose wins; otherwise a good, large, recent face
+                    "ORDER BY (p.id = t.icon) DESC, (min(f.w, f.h) >= 160) DESC, p.rating DESC, p.ts DESC LIMIT 1",
+                    (tag_id,)).fetchone()
+            finally:
+                con.close()
+        if row:
+            break
     if not row:
         raise HTTPException(404)
     d = dict(row)
