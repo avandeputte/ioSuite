@@ -99,6 +99,11 @@ TABLES = {
                     "CREATE TABLE IF NOT EXISTS pix_ai_rotation (photo_id BIGINT PRIMARY KEY, turn INT, score DOUBLE, stamp VARCHAR(191))"),
     "pix_video_info": (["photo_id", "stamp", "cover_t", "chapters", "transcript", "segments", "lang", "speech_model", "updated_at"],
                    "CREATE TABLE IF NOT EXISTS pix_video_info (photo_id BIGINT PRIMARY KEY, stamp VARCHAR(191), cover_t DOUBLE, chapters TEXT, transcript MEDIUMTEXT, segments MEDIUMTEXT, lang VARCHAR(16), speech_model VARCHAR(64), updated_at BIGINT)"),
+    # a photo of somebody's own library offered to the family's (library/sharing.py): pending until an editor answers
+    "pix_offers": (["id", "photo_id", "owner_id", "mode", "state", "offered_at", "decided_at", "decided_by", "result_id"],
+                   "CREATE TABLE IF NOT EXISTS pix_offers (id INT AUTO_INCREMENT PRIMARY KEY, photo_id BIGINT NOT NULL, owner_id INT NOT NULL, mode VARCHAR(8) NOT NULL DEFAULT 'copy', "
+                   "state VARCHAR(12) NOT NULL DEFAULT 'pending', offered_at BIGINT, decided_at BIGINT, decided_by VARCHAR(191), result_id BIGINT, "
+                   "INDEX idx_pix_offers_state (state), INDEX idx_pix_offers_owner (owner_id), INDEX idx_pix_offers_photo (photo_id))"),
     "pix_face_rejections": (["photo_id", "x", "y", "w", "h", "tag_id"],  # a suggested name someone said no to, for that face
                             "CREATE TABLE IF NOT EXISTS pix_face_rejections (photo_id BIGINT, x INT, y INT, w INT, h INT, tag_id BIGINT, PRIMARY KEY (photo_id, x, y, w, h, tag_id))"),
     "pix_dismissed_suggestions": (["kind", "photo_id", "tag_id", "user_name", "created_at"],

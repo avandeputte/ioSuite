@@ -305,7 +305,9 @@ def sidecars_from_db(ids: list):
         return
     vals = edits.library_state(ids)
     jobs = []
-    for pid, path in writes.photo_paths(ids):
+    with libdb.reader() as con:
+        files = libdb.photo_files(con, ids)  # (not the index's paths: it has not seen these photos yet)
+    for pid, path in files.items():
         side, v = edits.sidecar_path(path), vals.get(pid) or {}
         if not os.path.exists(side):
             continue

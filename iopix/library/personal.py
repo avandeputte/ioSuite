@@ -2,7 +2,8 @@
 
 Each account can have a library beside the family's (iopix/libraries.py). It starts the first time its owner opens
 it: a folder of its own on the server, named after the account, under the folder the setting PERSONAL_ROOT names
-(a folder "personal" in ioPix's data folder when that is empty), and a row in pix_roots that says whose it is. From
+(a folder "personal" in the data folder, beside the family's photos, when that is empty), and a row in pix_roots
+that says whose it is. From
 then on it is a library like the family's: the file scanner reads what is put in the folder, and everything about
 its photos is kept the same way. An admin can point a person's library at another place (a share, another disk);
 nobody but its owner sees what is in it.
@@ -28,7 +29,7 @@ _UNSAFE = re.compile(r"[^\w .@-]+", re.UNICODE)
 def home() -> Path:
     """The folder that holds each person's own folder."""
     named = str(config.live("PERSONAL_ROOT", "") or "").strip()
-    return Path(named).expanduser() if named else config.DATA_DIR / "personal"
+    return Path(named).expanduser() if named else config.PERSONAL_ROOT_DEFAULT
 
 
 def owners() -> list:
@@ -135,6 +136,7 @@ def remove(owner: int) -> dict:
         con.execute("DELETE FROM pix_album_photos WHERE album_id IN (SELECT id FROM pix_albums WHERE library_id = ?)", (owner,))
         for table in ("pix_albums", "pix_saved_searches", "pix_photo_history"):
             con.execute(f"DELETE FROM {table} WHERE library_id = ?", (owner,))
+        con.execute("DELETE FROM pix_offers WHERE owner_id = ?", (owner,))
     forget(owner)
     libraries.forget(owner)
     log.info("the library of account %s was taken out of ioPix (%d photos; the files stay in %s)", owner, len(ids), roots[0][1])

@@ -19,13 +19,13 @@ from iosuite_shared.fastapi import public_user
 from iopix.ai import analysis, models as dlmodels
 from iopix.faces import facedetect, facemgr
 from iopix import access, auth, config, events, jobs as bgjobs, libraries, suite_app, thumbs, users
-from iopix.library import personal, scope
+from iopix.library import personal, scope, sharing as offers
 from iopix.library.db import LibraryError
 from iopix.photos import consistency, edits, history, lossless, scanner, tagmanager
 from iopix.data import index as photo_index, state as appstate, appdb
 from iopix.geo import maps, places
 from iopix.ai.semantic import enabled as semantic_enabled, semantic
-from iopix.routes import auth as auth_routes, backup, browse, images, albums, editing, geo, tools, review, organize, faces, settings
+from iopix.routes import auth as auth_routes, backup, browse, images, albums, editing, geo, tools, review, organize, faces, settings, sharing
 from iopix.runtime import state, kick, look, refresh, resolve, open_library, DB_ERRORS, INDEX_LOOK_S, prewarmer, models_arrived, APP_NAME_DEFAULT, app_name, app_stamp, public_version
 from iopix import __version__ as APP_VERSION
 
@@ -155,6 +155,7 @@ def _status_extra(request: Request) -> dict:
         "places": places.available(), "editing": edits.available() and access.keeps(user),
         "library": "mine" if mine else "family", "ownLibrary": bool(signed and user and user.get("id") is not None),
         "familyEditing": edits.available() and writer,
+        "offers": offers.count() if writer and not mine and users.any_users() else 0,  # photos people offer the family: for its editors
         "writeFiles": edits.writes_files(),
         "user": {**public_user(user), "person": user.get("person")} if user else None,  # the suite's shape, plus the linked person
         "faceDetect": facedetect.available(),
@@ -180,7 +181,7 @@ app = application.create(
     prepare=(_prepare,), start=(_start,), jobs=_jobs, stop=(_stop,), before=_before, open_paths=OPEN_PATHS, middleware={"is_open": _open_to_visitors},
     related=False, status=_status_extra, service_worker=True,
     routers=(auth_routes.router, browse.router, images.router, albums.router, editing.router, settings.router,
-             tools.router, geo.router, backup.router, review.router, organize.router, faces.router))
+             tools.router, geo.router, backup.router, review.router, organize.router, faces.router, sharing.router))
 
 
 @app.exception_handler(scope.NotHere)

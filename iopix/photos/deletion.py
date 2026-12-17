@@ -35,7 +35,7 @@ PHOTO_TABLES = ("pix_photo_camera", "pix_photo_positions", "pix_photo_video", "p
 VIEWER_TABLES = (("pix_favorite_photos", "photo_id"), ("pix_album_photos", "photo_id"), ("pix_ai_scans", "photo_id"), ("pix_ai_quality", "photo_id"),
                  ("pix_ai_text", "photo_id"), ("pix_ai_face_count", "photo_id"), ("pix_ai_objects", "photo_id"), ("pix_ai_descriptions", "photo_id"), ("pix_ai_looks", "photo_id"), ("pix_ai_face_ages", "photo_id"),
                  ("pix_ai_face_embeddings", "photo_id"), ("pix_ai_person_references", "photo_id"), ("pix_metadata_check", "photo_id"), ("pix_image_data_checksums", "photo_id"), ("pix_quality_accepted", "photo_id"),
-                 ("pix_ai_similar_photos", "photo_id"), ("pix_ai_similar_photos", "similar_photo_id"), ("pix_face_rejections", "photo_id"))
+                 ("pix_ai_similar_photos", "photo_id"), ("pix_ai_similar_photos", "similar_photo_id"), ("pix_face_rejections", "photo_id"), ("pix_offers", "photo_id"))
 
 
 def _roots() -> list:

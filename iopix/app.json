@@ -172,6 +172,12 @@
       "hint": "Where the library starts, at the first start only. Afterwards its folders are under Settings › Library › Library folders. Empty: a folder named photos in the data folder."
     },
     {
+      "name": "PERSONAL_ROOT",
+      "label": "Folder for people's own libraries",
+      "type": "text",
+      "hint": "Each person's own library gets a folder in here, named after their account, the first time they open it. Empty: a folder named personal in the data folder, beside the family's photos. Where an existing library is, is under Settings › Library › People's own libraries."
+    },
+    {
       "name": "EDITING",
       "label": "Allow metadata edits",
       "type": "switch",

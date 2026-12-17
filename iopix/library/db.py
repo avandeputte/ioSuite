@@ -81,6 +81,16 @@ def root_paths(con) -> dict:
     return {rid: path for rid, path in con.execute("SELECT id, path FROM pix_roots WHERE owner_id = ?", (libraries.current.get(),))}
 
 
+def photo_files(con, ids) -> dict:
+    """{photo: its file on this server} from the library itself, for the photos of the current library among these
+    (the search index has a photo's path too, but not before it was next built: a photo added a moment ago is
+    only here)."""
+    roots = root_paths(con)
+    return {pid: os.path.join(roots[root], rel.strip("/"), name)
+            for pid, root, rel, name in in_chunks(con, "SELECT p.id, f.root_id, f.path, p.name FROM pix_photos p JOIN pix_folders f ON f.id = p.folder_id "
+                                                       "WHERE p.id IN ({ids})", [int(i) for i in ids]) if root in roots}
+
+
 def root_dirs() -> list:
     """Where the library's folders are on the server, in their order."""
     with reader() as con:

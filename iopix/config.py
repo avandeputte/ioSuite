@@ -34,6 +34,11 @@ PHOTOS_ROOT = _path("PHOTOS_ROOT", shared.DATA_DIR / "photos")
 if not env("PHOTOS_ROOT"):
     PHOTOS_ROOT.mkdir(parents=True, exist_ok=True)
 
+# People's own libraries (library/personal.py): a folder for each person in here, unless the setting PERSONAL_ROOT
+# names another place. Beside the photos folder above, in the machine's data folder: kept across updates in every
+# kind of install, and never inside the family's photos.
+PERSONAL_ROOT_DEFAULT = shared.DATA_DIR / "personal"
+
 INDEX_DB = DATA_DIR / "index.db"
 CACHE_DIR = DATA_DIR / "cache"
 
