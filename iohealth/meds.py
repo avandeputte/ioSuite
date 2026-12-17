@@ -257,17 +257,24 @@ def take_all(uid: int, day: dt.date, slot: str) -> int:
 
 
 def history(uid: int, days: int, loc) -> dict:
-    """The last `days` days of the scheduled doses: per day and medicine, how many were due, taken and skipped."""
+    """The last `days` days of the scheduled doses: per day and medicine, how many were due, taken and skipped. A
+    medicine counts from its start date, or without one from the day it was added."""
     days = max(1, min(int(days), HISTORY_DAYS))
     today = dt.datetime.now(loc).date()
     frm = today - dt.timedelta(days=days - 1)
     meds = medicines(uid)
     marks = _marks(uid, frm, today)
+    # a medicine without a start date is counted from the day it was written down here: nobody could tick it before,
+    # so those days are not missed doses (a dose that was ticked for such a day afterwards still counts)
+    added = {r[0]: dt.datetime.fromtimestamp(db.unix(r[1]), loc).date() for r in db.q(
+        "SELECT id, created_at FROM hlt_medicines WHERE user_id = %s AND start_on IS NULL AND created_at IS NOT NULL", (uid,))}
     out = []
     for i in range(days):
         d = frm + dt.timedelta(days=i)
         per: dict = {}
         for m, slot in due(meds, d):
+            if d < added.get(m["id"], d) and (m["id"], d, slot) not in marks:
+                continue
             p = per.setdefault(m["id"], {"medicine": m["id"], "due": 0, "taken": 0, "skipped": 0})
             p["due"] += 1
             taken, skipped = marks.get((m["id"], d, slot), (None, False))
