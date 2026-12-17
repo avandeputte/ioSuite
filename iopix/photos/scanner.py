@@ -570,14 +570,15 @@ def _snapshot():
 
 def _discover(roots: dict, known: dict):
     """Walk every library folder and compare it with the snapshot. Returns (new files, modified, vanished, incomplete,
-    respelled): new files as (root id, folder, name, path), modified as (id, path), vanished as (id, album, name, path),
-    incomplete as ids, respelled as (id, album, name in the row, name on disk).
+    respelled, seen): new files as (root id, folder, name, path), modified as (id, path), vanished as (id, album, name,
+    path), incomplete as ids, respelled as (id, album, name in the row, name on disk), and seen as {root id: the folders
+    on disk, NFC} for the library folders that were walked in full (the only ones a folder can be called gone in).
     A name is matched with its accents composed either way (NFC/NFD): a row whose file the folder spells the other
     way gets the folder's spelling (respelled), so its path is the file's, and that file is not added a second time;
     a row whose file another row already holds under the folder's spelling is a stale twin and counts as vanished. A row with no stamp (file_time NULL) is one the viewer wrote: registered and never completed (no
     hash either: incomplete), or a file it changed itself, a rotate, crop, repair or restore (its rows are read again,
     as a modified file's)."""
-    new_files, modified, vanished, incomplete, respelled = [], [], [], [], []
+    new_files, modified, vanished, incomplete, respelled, seen = [], [], [], [], [], {}
     for root_id, root_dir in roots.items():
         rd = Path(root_dir)
         mine = {k: v for k, v in known.items() if k[0] == root_id}
@@ -592,6 +593,8 @@ def _discover(roots: dict, known: dict):
         if len(gone) > 20 and len(gone) > 0.3 * len(mine):
             progress["skipped"].append(f"{root_dir}: {len(gone)} of {len(mine)} photos would be removed; left alone (a disk not fully mounted?)")
             continue
+        if not unreadable:
+            seen[root_id] = {_nfc(rel) for rel in disk}
         # (id, album, name, path) as snapshotted: checked again before the row changes
         at = lambda rel, name: str(rd / rel.strip("/") / name) if rel != "/" else str(rd / name)  # noqa: E731
         gone_set, claimed = set(gone), set()
@@ -626,7 +629,7 @@ def _discover(roots: dict, known: dict):
                 st = libdb.file_stamp(path)
                 if st and (not _same_time(st[0], mdate) or st[1] != size):
                     modified.append((iid, path))
-    return new_files, modified, vanished, incomplete, respelled
+    return new_files, modified, vanished, incomplete, respelled, seen
 
 
 def _add_folders(new_files: list, albums: dict) -> dict:
@@ -712,15 +715,38 @@ def _remove_vanished(vanished: list) -> list:
     return still
 
 
+def _drop_gone_folders(roots: dict, albums: dict, seen: dict) -> int:
+    """Folders whose directory is no longer on disk and that hold nothing: their rows go, the deepest first, so a folder
+    removed or renamed outside ioPix does not stay behind as an empty one. Only under a library folder that was walked
+    in full. A folder with a photo's row in it, or with a folder under it that stays, is left alone; so is one whose
+    row changed, or whose directory is back, since the walk."""
+    gone = sorted(((root_id, rel, fid) for (root_id, rel), fid in albums.items()
+                   if rel != "/" and root_id in seen and _nfc(rel) not in seen[root_id]), key=lambda g: -g[1].count("/"))
+    if not gone:
+        return 0
+    dropped = 0
+    with writes.write_transaction() as con:
+        for root_id, rel, fid in gone:
+            row = con.execute("SELECT root_id, path FROM pix_folders WHERE id = ?", (fid,)).fetchone()
+            at = str(Path(roots[root_id]) / rel.strip("/"))
+            if not row or (row[0], row[1]) != (root_id, rel) or any(os.path.isdir(unicodedata.normalize(form, at)) for form in ("NFC", "NFD")):
+                continue
+            if con.execute("SELECT 1 FROM pix_photos WHERE folder_id = ? LIMIT 1", (fid,)).fetchone() \
+                    or con.execute("SELECT 1 FROM pix_folders WHERE root_id = ? AND LEFT(path, ?) = ? LIMIT 1", (root_id, len(rel) + 1, rel + "/")).fetchone():
+                continue
+            con.execute("DELETE FROM pix_folders WHERE id = ?", (fid,))
+            dropped += 1
+    return dropped
+
+
 def _pass() -> bool:
     """One pass over the folders of the current library: snapshot the database, walk the disk, then add, reread and
     remove; what it did is added to progress. True when anything changed."""
     roots, albums, known = _snapshot()
-    new_files, modified, vanished, incomplete, respelled = _discover(roots, known)
+    new_files, modified, vanished, incomplete, respelled, seen = _discover(roots, known)
     if respelled:
         progress["respelled"] += _respell(respelled)
     made = _add_folders(new_files, albums)
-    progress["folders"] += len(made)
     added_ids = _add_files(new_files, albums)
     progress["added"] += len(added_ids)
     if modified:
@@ -728,9 +754,11 @@ def _pass() -> bool:
         progress["modified"] += len(modified)
     removed = len(_remove_vanished(vanished)) if vanished else 0
     progress["removed"] += removed
+    dropped = _drop_gone_folders(roots, albums, seen)
+    progress["folders"] += len(made) - dropped
     if incomplete:  # registered by the viewer, and the completion then failed (a file that could not be read)
         progress["added"] += complete(incomplete)["completed"]
-    return bool(added_ids or modified or removed or made or respelled)
+    return bool(added_ids or modified or removed or made or respelled or dropped)
 
 
 def scan() -> dict:
@@ -748,8 +776,7 @@ def scan() -> dict:
             with libraries.use(library):
                 if _pass():
                     progress["libraries"].append(library)
-        made = progress["folders"]
-        progress["folders"] = before + made  # the folders there are now
+        progress["folders"] += before  # the folders there are now: those before, those made, less those gone from disk
         if progress["libraries"]:
             log.info("scanner: %d added, %d modified, %d removed, %d respelled, %d folders", progress["added"], progress["modified"], progress["removed"], progress["respelled"], progress["folders"])
     except Exception as e:
