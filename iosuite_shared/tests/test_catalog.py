@@ -42,7 +42,10 @@ def test_what_each_app_serves_to_devices():
     # of /api/, the calls the native apps make: the apps that have one, and no other
     assert {k for k, m in catalog.APPS.items() if m.get("devices")} == {"iopix", "ionote", "iohealth", "iostart", "iorecipe", "iomoney",
                                                                          "iodocs", "iothings"}
-    assert catalog.APPS["iohealth"]["devices"] == ["POST,DELETE /api/auth/device"]
+    # ioHealth's app looks at one's own figures: of what it changes, only its sign-in (its uploads are /v1/, a sync path)
+    assert {c for c in catalog.APPS["iohealth"]["devices"] if c.split(" ")[0] != "GET"} == {"POST,DELETE /api/auth/device"}
+    assert doors.device_call("iohealth", "/api/series") and doors.device_call("iohealth", "/api/workouts/AB-12")
+    assert not doors.device_call("iohealth", "/api/settings", "PUT") and not doors.device_call("iohealth", "/api/server")
     # the start page: its sign-in, and the feed reader of its iPhone app (with the feeds' site icons)
     assert all(c in ("POST,DELETE /api/auth/device", "GET /api/bookmarks/site-icon") or c.split(" ")[1].startswith("/api/news") for c in catalog.APPS["iostart"]["devices"])
     assert doors.device_call("iostart", "/api/news/items/7") and doors.device_call("iostart", "/api/news/read", "POST")

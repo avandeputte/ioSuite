@@ -9,9 +9,8 @@ The same app serves the web app. Accounts are the suite's shared ones (the same 
 [ioContact](../iocontact/)): every person in the household signs in with their own name
 and sees only their own health data.
 
-The iPhone app that uploads the data is in its own repository,
-[iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) (Health data only exists on the iPhone), as ioNote and
-ioPix keep theirs in [ionote-apps](https://github.com/avandeputte/iosuite-apps/tree/main/ionote) and iopix-apps.
+The app for iPhone and iPad that uploads the data, and shows it, is in the apps' repository,
+[iosuite-apps/iohealth](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) (only an iPhone sends Health data).
 
 <a href="https://apps.apple.com/app/iohealthsync/id6832069715"><img src="../iosuite_shared/static/public/app-store-badge.svg" alt="Download ioHealthSync on the App Store" height="40"></a>
 
@@ -95,7 +94,7 @@ and [one app or all of them](../docs/docs/start/one-or-all.md).
 | | |
 | --- | --- |
 | Address | `/health/` at the suite's address (`https://home.example.com/health/`), and a name of its own if you give it one |
-| Devices | the ioHealthSync iPhone app's sign-in and its uploads at `/health/v1/…`, at the [address for devices](../docs/docs/reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
+| Devices | the ioHealthSync app's sign-in, its uploads at `/health/v1/…` and the calls its screens read (`app.json`'s `devices`), at the [address for devices](../docs/docs/reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
 | Database | `iohealth`, beside the Shared ioSuite database (the accounts and every setting), both under the suite's one login; the tables are made on the first start and brought up to date by later versions by themselves |
 
 Accounts are the suite's: `iosuite admin NAME --app iohealth` makes someone an admin of ioHealth only (`iosuite admin NAME`: of
