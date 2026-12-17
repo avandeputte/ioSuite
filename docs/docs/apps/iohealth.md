@@ -1,17 +1,17 @@
 ---
-description: ioHealth, Apple Health data on your own server, with the ioHealthSync app for iPhone and iPad.
+description: ioHealth, Apple Health data on your own server, with the ioHealth app for iPhone and iPad.
 ---
 
 # ioHealth <small>health</small>
 
 Copies your Apple Health data, all of it or just the types you pick, into your own MariaDB database, and gives you a
-fitness web app on top of it. Nothing goes through a cloud service: the **ioHealthSync** iPhone app uploads straight to
+fitness web app on top of it. Nothing goes through a cloud service: the **ioHealth** iPhone app uploads straight to
 your server.
 
 [The ioHealth page on the website, with more screenshots →](https://iosuite.iothing.net/ioHealth/)
 { .md-button }
 
-[![Download ioHealthSync on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apps.apple.com/app/iohealthsync/id6832069715)
+[![Download ioHealth on the App Store](../img/app-store-badge.svg){ width="120" height="40" }](https://apps.apple.com/app/id6832069715)
 
 ![The ioHealth dashboard: activity rings, last night's sleep and the trend of every metric](../img/iohealth.jpg)
 
@@ -35,8 +35,8 @@ your server.
 
 ## On its own
 
-ioHealth is a complete fitness web app. It needs its database, the Shared ioSuite database, and the ioHealthSync app
-on an iPhone. The app (ioHealth on the Home Screen) also has the pages of the web app, on the iPhone and the iPad, and reminds you of
+ioHealth is a complete fitness web app. It needs its database, the Shared ioSuite database, and its app
+on an iPhone. The app also has the pages of the web app, on the iPhone and the iPad, and reminds you of
 your medicines with a Taken button; exports and the settings of the server and the suite stay on the web. Only an
 iPhone sends Health data, and each iPhone has a switch for it, so one of several syncs. The app
 allows plain `http://` only to addresses on your own network; anything else must be HTTPS.
@@ -47,7 +47,7 @@ allows plain `http://` only to addresses on your own network; anything else must
   sleep on the ioHealth tile.
 - **ioContact** and **ioDocs**: the emergency card takes your doctor and the people to call from your contacts, and
   your health insurance from your papers; it shows only what you see in those apps.
-- The same accounts as every other app: each person signs in to ioHealthSync with their suite account.
+- The same accounts as every other app: each person signs in to the app with their suite account.
 
 ## Install
 
@@ -60,8 +60,8 @@ iosuite install --add iohealth
 | | |
 | --- | --- |
 | Address | `/health/` at the suite's address (`https://home.example.com/health/`), and a name of its own if you give it one |
-| Devices | the ioHealthSync app's sign-in, its uploads at `/health/v1/…` and the calls its pages make (`app.json`'s `devices`), at the [address for devices](../reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
-| Source | [iohealth](https://github.com/avandeputte/iosuite/tree/main/iohealth) (server), [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) (the ioHealthSync app for iPhone and iPad) |
+| Devices | the ioHealth app's sign-in, its uploads at `/health/v1/…` and the calls its pages make (`app.json`'s `devices`), at the [address for devices](../reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
+| Source | [iohealth](https://github.com/avandeputte/iosuite/tree/main/iohealth) (server), [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) (the ioHealth app for iPhone and iPad) |
 
-The app is on the [App Store](https://apps.apple.com/app/iohealthsync/id6832069715); to build it yourself, it is in [iosuite-apps/iohealth](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth). See
+The app is on the [App Store](https://apps.apple.com/app/id6832069715) as *ioHealth by ioSuite*; to build it yourself, it is in [iosuite-apps/iohealth](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth). See
 [Phones, Macs and other apps](devices.md).

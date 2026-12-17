@@ -12,7 +12,7 @@ and sees only their own health data.
 The app for iPhone and iPad that uploads the data, and shows it, is in the apps' repository,
 [iosuite-apps/iohealth](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) (only an iPhone sends Health data).
 
-<a href="https://apps.apple.com/app/iohealthsync/id6832069715"><img src="../iosuite_shared/static/public/app-store-badge.svg" alt="Download ioHealthSync on the App Store" height="40"></a>
+<a href="https://apps.apple.com/app/id6832069715"><img src="../iosuite_shared/static/public/app-store-badge.svg" alt="Download ioHealth on the App Store" height="40"></a>
 
 ```
 ┌──────────────┐   HTTPS (REST, gzip NDJSON)   ┌───────────────┐        ┌──────────┐
@@ -94,7 +94,7 @@ and [one app or all of them](../docs/docs/start/one-or-all.md).
 | | |
 | --- | --- |
 | Address | `/health/` at the suite's address (`https://home.example.com/health/`), and a name of its own if you give it one |
-| Devices | the ioHealthSync app's sign-in, its uploads at `/health/v1/…` and the calls its pages make (`app.json`'s `devices`), at the [address for devices](../docs/docs/reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
+| Devices | the ioHealth app's sign-in, its uploads at `/health/v1/…` and the calls its pages make (`app.json`'s `devices`), at the [address for devices](../docs/docs/reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
 | Database | `iohealth`, beside the Shared ioSuite database (the accounts and every setting), both under the suite's one login; the tables are made on the first start and brought up to date by later versions by themselves |
 
 Accounts are the suite's: `iosuite admin NAME --app iohealth` makes someone an admin of ioHealth only (`iosuite admin NAME`: of
@@ -187,7 +187,7 @@ resending anything is safe.
 
 ## The iPhone app
 
-Install ioHealthSync from the [App Store](https://apps.apple.com/app/iohealthsync/id6832069715), or build it yourself from [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth), whose README has the steps.
+Install ioHealth from the [App Store](https://apps.apple.com/app/id6832069715), or build it yourself from [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth), whose README has the steps.
 On the phone, enter the suite's address for devices with ioHealth's folder (`https://sync.example.com/health`, or `http://192.168.1.10:8443/health` at home) and your
 user name and password (the app trades them once for an app password of its own and keeps only that), then **Sync now**. Later syncs only send what's new or changed; with "Sync automatically" on
 the phone also syncs in the background when new Health data arrives. The server has to be reachable at that moment; a
