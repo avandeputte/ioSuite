@@ -447,18 +447,20 @@ def _dump_options(tool: str) -> list:
     return ["--column-statistics=0"] if "mariadb" not in v.lower() and major >= 8 else []
 
 
-def dump(dst: Path, cfg: dict = None):
+def dump(dst: Path, cfg: dict = None, only: list = None):
     """A mysqldump of the viewer database into `dst` (the backup form of the viewer's data: restore with
-    `mariadb <database> < file.sql`). Raises when no dump tool is installed or the dump fails."""
+    `mariadb <database> < file.sql`), or of the tables in `only`. Raises when no dump tool is installed or the dump fails."""
     tool = dump_tool()
     if not tool:
         raise RuntimeError("no mysqldump/mariadb-dump on this machine (install mariadb-client)")
     c = cfg or settings()
-    con = connect(cfg=c)
-    try:  # the viewer's own tables only: the database may hold the other ioSuite apps' tables too
-        tables = sorted(t for t in table_names(con) if t.startswith(PREFIX + "_"))
-    finally:
-        con.close()
+    tables = sorted(only or ())
+    if not tables:
+        con = connect(cfg=c)
+        try:  # the viewer's own tables only: the database may hold the other ioSuite apps' tables too
+            tables = sorted(t for t in table_names(con) if t.startswith(PREFIX + "_"))
+        finally:
+            con.close()
     cmd = [tool, *_dump_options(tool), "-h", str(c["host"]), "-P", str(c["port"]), "-u", c["user"], "--single-transaction", "--skip-extended-insert", c["database"], *tables]
     with open(dst, "wb") as f:
         res = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, timeout=1800,

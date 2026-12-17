@@ -8,6 +8,7 @@ old tables, and this module can be deleted once every install has started with i
                    volume identifiers, dates as text, a photo's rating and date in one table and its caption in
                    another, faces as XML on special tags). They become the tables of library/tables.py; every
                    photo, folder and tag keeps its id.
+- keep_a_copy():   before either: a dump of the library's tables as they are, in the data folder.
 - old_trash():     what is in a library folder's .dtrash moves to its .trash, with its records in pix_trash.
 - finish():        once the app runs: the sidecars that still list a "Date approximate" keyword are written again.
 """
@@ -33,6 +34,7 @@ NEW_ONLY = ("pix_roots", "pix_photo_camera", "pix_photo_video", "pix_photo_credi
 RECT = re.compile(r'x="(-?\d+)" y="(-?\d+)" width="(\d+)" height="(\d+)"')
 PRECISION = {"Month and year": 1, "Year only": 2, "Unknown": 3}  # the tags under "Date approximate" -> pix_photos.taken_precision
 REWRITE = "sidecars_without_date_tags"  # pix_state: the photos whose sidecars finish() writes again
+COPY = "library-before-own-tables.sql"  # in the data folder: the library's tables as they were (keep_a_copy)
 
 
 def _names(con) -> set:
@@ -349,9 +351,26 @@ def old_trash(con):
         log.info("library: %d photos moved from the old trash folders to the new ones; %d files stay there (no photo of the trash is theirs)", moved, left)
 
 
+def keep_a_copy(con):
+    """The library's tables as they are, dumped into the data folder before they change shape: what a restore would
+    start from (`mariadb <database> < file`). A server without the MariaDB client converts without one."""
+    from iopix.data import appdb  # lazy: this module is imported by data.appdb
+    names = _names(con)
+    try:
+        database = con.execute("SELECT DATABASE()").fetchone()[0]
+        appdb.dump(config.DATA_DIR / COPY, {**appdb.settings(), "database": database},
+                   only=[t for t in (MARK, *RESHAPED, *OLD_ONLY, "pix_library_info") if t in names])
+        log.info("the library as it was is in %s", config.DATA_DIR / COPY)
+    except Exception as e:  # noqa: BLE001 - the copy is a precaution: its absence does not stop the conversion
+        log.warning("no copy of the library was made before its conversion: %s", e)
+
+
 def run(con, version: int):
     """From ensure_schema, before it creates tables: the conversions a database of this schema version still needs."""
-    if version < 2 and _old(RESHAPED[0]) not in _names(con):  # (not once a run that was cut short moved the old tables aside)
+    whole = _old(RESHAPED[0]) not in _names(con)  # not once a run that was cut short moved the old tables aside
+    if whole:
+        keep_a_copy(con)
+    if version < 2 and whole:
         alone(con)
     to_own_tables(con)
 

@@ -128,10 +128,12 @@ def old(tmp_path):
     con = appdb.connect(cfg=mariadb.fresh_database("iopix_test_convert"))
     root = tmp_path / "lib"
     root.mkdir()
+    (config.DATA_DIR / convert.COPY).unlink(missing_ok=True)
     try:
         yield con, root
     finally:
         con.close()
+        (config.DATA_DIR / convert.COPY).unlink(missing_ok=True)
         pixsetting("ALBUM_ROOTS", "")
         with appdb.writer() as own:
             own.execute("DELETE FROM pix_state WHERE name = ?", (convert.REWRITE,))
@@ -152,6 +154,10 @@ def test_a_library_of_before_keeps_everything_in_the_new_tables(old):
     pixsetting("ALBUM_ROOTS", json.dumps({RECORDED + "/": str(root)}))  # where Settings said that recorded folder is here
     appdb.ensure_schema(con)
 
+    if appdb.dump_tool():
+        copy = (config.DATA_DIR / convert.COPY).read_text(errors="replace")
+        assert all(f"CREATE TABLE `{t}`" in copy for t in (convert.MARK, "pix_photos", "pix_face_regions", "pix_tag_properties")), "the library as it was is kept in the data folder"
+        assert "a_v1.jpg" in copy and "CREATE TABLE `pix_roots`" not in copy and "pix_ai_" not in copy, "its rows, and nothing but the library"
     names = _tables(con)
     assert not [t for t in names if t.startswith("pix_old_")] and not names & {convert.MARK, *convert.OLD_ONLY}, "the old tables are gone"
     assert set(tables.tables()) <= names
@@ -225,14 +231,26 @@ def test_a_conversion_cut_short_starts_again(old, monkeypatch, cut):
     con.rollback()
     assert schema.current_version(con.raw.cursor(), appdb.PREFIX) == 2
     assert convert.pending(con) is (cut == "_history_faces")
+    copy = config.DATA_DIR / convert.COPY
+    before = copy.read_bytes() if copy.exists() else None
     monkeypatch.setattr(convert, cut, real)
     appdb.ensure_schema(con)
+    assert (copy.read_bytes() if copy.exists() else None) == before, "the copy stays the library as it was, not as the cut left it"
     names = _tables(con)
     assert not [t for t in names if t.startswith("pix_old_")] and not names & {convert.MARK, *convert.OLD_ONLY}
     assert schema.current_version(con.raw.cursor(), appdb.PREFIX) == 3
     assert [r[0] for r in _all(con, "SELECT id FROM pix_photos ORDER BY id")] == [11, 12, 13, 14, 15, 16]
     assert len(_all(con, "SELECT id FROM pix_faces")) == 5 and len(_all(con, "SELECT id FROM pix_tags")) == 10, "nothing twice, nothing lost (the labels stay: only a library of before schema 2 loses them)"
     assert _all(con, "SELECT path FROM pix_roots") == [(str(config.PHOTOS_ROOT),)], "a library of one folder with no saved path is on the configured photos folder"
+
+
+def test_a_server_without_the_dump_tool_converts_all_the_same(old, monkeypatch):
+    con, _root = old
+    _old_library(con)
+    monkeypatch.setattr(appdb, "dump_tool", lambda: None)
+    appdb.ensure_schema(con)
+    assert not (config.DATA_DIR / convert.COPY).exists()
+    assert schema.current_version(con.raw.cursor(), appdb.PREFIX) == 3 and not convert.pending(con)
 
 
 def test_two_library_folders_keep_their_recorded_paths_and_other_fingerprints_are_taken_again(old):
