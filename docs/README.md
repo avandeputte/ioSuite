@@ -12,6 +12,7 @@ landing/            the landing page, served at /  (index.html, 404.html, robots
 landing/img/        the app icons (each app's static/icons/mark.svg) and the screenshots
 landing/site.css    the styles of the landing page and the app pages; landing/app.js their copy buttons, tabs, lightbox
 landing/apps.toml   the words and screenshots of each app's own page (/ioContact/ and so on)
+landing/app-store/  the apps for iPhone, iPad, Mac and Apple TV on one page, served at /app-store/, with their icons
 landing/compose/    the Docker Compose builder, served at /compose/: index.html, page.js (the form) and compose.js (the file it writes)
 docs/               the guide (MkDocs Material), served at /docs/
 docs/stylesheets/   the Material theme in the landing page's palette

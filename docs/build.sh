@@ -54,6 +54,7 @@ cat > site/sitemap.xml <<XML
   <url><loc>https://iosuite.iothing.net/</loc></url>
   <url><loc>https://iosuite.iothing.net/compose/</loc></url>
   <url><loc>https://iosuite.iothing.net/wall/</loc></url>
+  <url><loc>https://iosuite.iothing.net/app-store/</loc></url>
 $(python3 -c 'import glob, json; ms = sorted((json.load(open(f)) for f in glob.glob("../io*/app.json")), key=lambda m: m.get("order", 0)); print("\n".join("  <url><loc>https://iosuite.iothing.net/%s/</loc></url>" % m["name"] for m in ms if not m.get("adminTool")))')
 $(grep -o '<loc>[^<]*</loc>' site/docs/sitemap.xml | sed 's/^/  <url>/; s/$/<\/url>/')
 </urlset>
