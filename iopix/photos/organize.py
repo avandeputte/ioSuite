@@ -120,6 +120,34 @@ def trash(ids: list) -> dict:
     return {"trashed": [r["id"] for r in moved], "gone": [r["id"] for r in gone], "failed": failed}
 
 
+def keep_one(sets: list) -> dict:
+    """Of files with one size and one fingerprint, keep one and move the others to the trash. sets: [{keep: photo id,
+    drop: [photo ids]}]. A fingerprint reads parts of a file, so each copy is first compared with the one kept, byte
+    for byte: only a copy that is the same in full goes. Returns trash()'s {trashed, gone, failed}, and different:
+    the ids that turned out not to be the same file (or whose kept file could not be read), which stay."""
+    from iopix.photos import scanner  # lazy: photos.scanner imports photos.folders, which this module's users import first
+    pairs = []
+    for s in sets:
+        keep = int(s.get("keep") or 0)
+        pairs += [(keep, int(d)) for d in s.get("drop") or [] if int(d) != keep]
+    with libdb.reader() as con:
+        rows = {r["id"]: r for r in _rows(con, list({i for pair in pairs for i in pair}))}
+    kept = {k for k, _d in pairs}
+    go, different = [], []
+    for keep, drop in dict.fromkeys(pairs):
+        a, b = rows.get(keep), rows.get(drop)
+        if not b or drop in kept:  # not in the library any more, or the copy another set keeps
+            continue
+        if not os.path.exists(b["path"]):
+            go.append(drop)  # its file is gone: trash() takes the row out of the library
+        elif a and scanner.same_bytes(a["path"], b["path"]):
+            go.append(drop)
+        else:
+            different.append(drop)
+    out = trash(go) if go else {"trashed": [], "gone": [], "failed": []}
+    return {**out, "different": different}
+
+
 def listing(ids: list = None) -> list:
     """What is in the trash of every library folder (or these photos of it): [{id, name, path, when, trash, root,
     folder, size, exists}], newest first."""

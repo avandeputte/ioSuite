@@ -297,34 +297,42 @@ export async function showDuplicates() {
   if (S.route.view !== 'duplicates') return;
   const src = { id: d.groups.flatMap((g) => g.items.map((x) => x.id)) };
   let k = 0;
-  // the extra copies go to the trash (asked first, restorable from there); the page is drawn again once the index has caught up
-  const toTrash = async (ids, question) => {
+  // the extra copies go to the trash (asked first, restorable from there), each compared in full with the copy kept
+  // first; a few sets a request, so a long list never waits on one answer. The page is drawn again once the index has caught up
+  const toTrash = async (sets, question) => {
     if (!await confirmDialog(question, { ok: 'Move to trash', danger: true })) return;
-    let r;
-    try { r = await post('api/photos/trash', { ids }); } catch (e) { toastError(e, TOAST_LONG); return; }
-    const moved = (r.trashed?.length || 0) + (r.gone?.length || 0);
-    if (r.failed?.length) toast(`${plural(moved, 'copy', 'copies')} moved to the trash; ${nf.format(r.failed.length)} could not be moved (${r.failed[0].error}).`, null, null, TOAST_LONG);
-    else toast(`${plural(moved, 'copy', 'copies')} moved to the trash.`, r.trashed?.length ? 'Undo' : null, async () => {
+    const r = { trashed: [], gone: [], failed: [], different: [] };
+    try {
+      for (let i = 0; i < sets.length; i += 20) {
+        const part = await post('api/duplicates/keep', { sets: sets.slice(i, i + 20) });
+        for (const key of Object.keys(r)) r[key].push(...(part[key] || []));
+      }
+    } catch (e) { toastError(e, TOAST_LONG); if (!r.trashed.length && !r.gone.length) return; }
+    const moved = r.trashed.length + r.gone.length;
+    const notes = [r.different.length ? `${nf.format(r.different.length)} turned out not to be the same file byte for byte and ${r.different.length === 1 ? 'stays' : 'stay'}` : '',
+      r.failed.length ? `${nf.format(r.failed.length)} could not be moved (${r.failed[0].error})` : ''].filter(Boolean);
+    toast(`${plural(moved, 'copy', 'copies')} moved to the trash${notes.length ? `; ${notes.join('; ')}` : ''}.`, r.trashed.length ? 'Undo' : null, async () => {
       try { await post('api/trash/restore', { ids: r.trashed }); toast('Restored.'); } catch (e) { toastError(e); return; }
       await awaitReindex(() => true, 30, 500);
       if (S.route.view === 'duplicates') showDuplicates();
-    }, 9000);
+    }, notes.length ? TOAST_LONG : 9000);
     await awaitReindex(() => true, 30, 500);
     if (S.route.view === 'duplicates') showDuplicates();
   };
-  const extras = d.groups.flatMap((g) => g.items.slice(1).map((x) => x.id));
+  const firsts = d.groups.map((g) => ({ keep: g.items[0].id, drop: g.items.slice(1).map((x) => x.id) }));
+  const extras = firsts.flatMap((s) => s.drop);
   const where = (x) => `${x.album.replace(/^\//, '')}/${x.name}`.replace(/^\//, '');
   main.replaceChildren(h('div', { class: 'page' }, crumbs([['Explore', '#/explore'], ['Duplicate files', null]]), pageTitle('dup', 'purple', 'Duplicate files'),
-    h('div', { class: 'muted' }, d.groups.length ? `${nf.format(d.groups.length)} sets of byte-identical files, ${fmtBytes(d.wasted)} that could be freed. ${S.APP_NAME} removes nothing by itself${S.EDITING ? ': choose the copy to keep in a set, or keep the first of every set' : ''}.`
-      : 'No byte-identical files found: every file’s fingerprint is its own.'),
-    S.EDITING && extras.length ? h('div', { class: 'toolbar my10' }, h('button', { class: 'pillbtn', onclick: () => toTrash(extras,
+    h('div', { class: 'muted' }, d.groups.length ? `${nf.format(d.groups.length)} sets of files with one size and one fingerprint, ${fmtBytes(d.wasted)} that could be freed. ${S.APP_NAME} removes nothing by itself${S.EDITING ? ': choose the copy to keep in a set, or keep the first of every set. A copy is compared with the one kept byte for byte before it goes' : ''}.`
+      : 'No duplicate files found: every file’s fingerprint is its own.'),
+    S.EDITING && extras.length ? h('div', { class: 'toolbar my10' }, h('button', { class: 'pillbtn', onclick: () => toTrash(firsts,
       `Move the ${plural(extras.length, 'extra copy', 'extra copies')} to the trash and keep the first copy of each of the ${plural(d.groups.length, 'set')}? They can be put back from Folders › Trash. Tags, people and albums of a copy that goes are not carried over to the copy that stays.`) },
       icon('trash'), 'Keep the first copy of every set')) : null,
     d.groups.map((g) => h('div', { class: 'dupgroup' }, h('div', { class: 'muted' }, `${g.items.length} copies · ${fmtBytes(g.size)} each`),
       h('div', { class: 'duprow' }, g.items.map((x) => { const i = k++; return h('div', { class: 'dupitem' },
         h('div', { class: 'tile', 'data-id': x.id, style: `width:${Math.round(150 * Math.min(2, x.w / (x.h || 1)))}px;height:150px`, onclick: () => openLightbox(src, i, true) }, h('img', { src: `thumb/${x.id}`, loading: 'lazy', alt: '' })),
         h('div', { class: 'nm', title: x.name }, x.name), h('a', { class: 'sb lnk', href: hashFor('photos', photosWith({ album: albumIdByPath(x.album), sort: 'old' })) }, x.album.replace(/^\//, '')),
-        S.EDITING ? h('button', { type: 'button', class: 'sb lnk keep', title: 'The other copies of this file go to the trash', onclick: () => toTrash(g.items.filter((y) => y.id !== x.id).map((y) => y.id),
+        S.EDITING ? h('button', { type: 'button', class: 'sb lnk keep', title: 'The other copies of this file go to the trash', onclick: () => toTrash([{ keep: x.id, drop: g.items.filter((y) => y.id !== x.id).map((y) => y.id) }],
           `Keep ${where(x)} and move the other ${plural(g.items.length - 1, 'copy', 'copies')} of this file to the trash? ${g.items.length === 2 ? 'It' : 'They'} can be put back from Folders › Trash. Tags, people and albums of a copy that goes are not carried over to the copy that stays.`) }, 'Keep only this copy') : null); })))),
     nearDupsSection(src)));
   badgeTiles(main);
@@ -347,9 +355,9 @@ function nearDupsSection(src) {
       : !d.gen ? 'Not computed yet. Every photo is compared with every other using the content-search embeddings; a minute or two for a large library.'
       : d.current ? `${nf.format(d.groups.length)} sets of similar photos at the “${d.level}” level. Sharpest copy first in each set.` : `Computed for an older search index (${d.level}); run it again for current results.`;
     fill(sec, h('h2', { style: '--hue:var(--c-purple)' }, h('span', { class: 'hic' }, icon('spark')), 'Similar photos'),
-      h('div', { class: 'muted intro' }, `Resized, re-saved or re-edited copies and burst neighbors, which the byte-identical check above cannot see. These are different files, so ${S.APP_NAME} only shows the sets: open a photo to move it to the trash.`),
+      h('div', { class: 'muted intro' }, `Resized, re-saved or re-edited copies and burst neighbors, which the fingerprint check above cannot see. These are different files, so ${S.APP_NAME} only shows the sets: open a photo to move it to the trash.`),
       h('div', { class: 'toolbar my10',}, S.IS_ADMIN ? h('span', null, 'Strictness: ', level) : null, run, h('span', { class: 'muted' }, note)),
-      d.groups.map((g) => h('div', { class: 'dupgroup' }, h('div', { class: 'muted' }, `${g.n} similar · ${Math.round(g.score * 100)}% alike${g.identical ? ' · also byte-identical' : ''}`),
+      d.groups.map((g) => h('div', { class: 'dupgroup' }, h('div', { class: 'muted' }, `${g.n} similar · ${Math.round(g.score * 100)}% alike${g.identical ? ' · same fingerprint too' : ''}`),
         h('div', { class: 'duprow' }, g.items.map((x) => { const i = src.id.push(x.id) - 1; return h('div', { class: 'dupitem' },
           h('div', { class: 'tile', 'data-id': x.id, style: `width:${Math.round(150 * Math.min(2, x.w / (x.h || 1)))}px;height:150px`, onclick: () => openLightbox(src, i, true) }, h('img', { src: `thumb/${x.id}`, loading: 'lazy', alt: '' })),
           h('div', { class: 'nm', title: x.name }, x.name), h('div', { class: 'sb' }, `${fmtBytes(x.size || 0)}${x.sharpn != null ? ' · sharpness ' + Math.round(x.sharpn * 100) + '%' : ''}`),

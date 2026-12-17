@@ -320,3 +320,39 @@ def test_trash_finds_a_file_whose_name_the_folder_spells_with_decomposed_accents
         con = library(lib)
         con.execute("UPDATE pix_photos SET name = ?, status = 1, folder_id = ? WHERE id = ?", (name, album, pid)); con.commit(); con.close()
         index.build()
+
+
+def test_keeping_one_copy_compares_the_files_in_full(client, lib):
+    """The duplicates page lists files with one size and one fingerprint. Before a copy goes to the trash it is
+    compared with the copy kept, byte for byte: a file that only shares the fingerprint stays, and is named."""
+    import shutil
+    from iopix.photos import scanner
+    pid = lib["ids"][46]
+    path = Path(_path(pid))
+    same, other = path.with_name("zz-same" + path.suffix), path.with_name("zz-other" + path.suffix)
+    shutil.copy(path, same)
+    data = bytearray(path.read_bytes())
+    data[-10] ^= 1
+    other.write_bytes(bytes(data))  # the same size, one byte apart
+    ids = {}
+    try:
+        assert scanner.scan()["added"] == 2
+        con = library(lib)
+        ids = dict(con.execute("SELECT name, id FROM pix_photos WHERE name IN (?, ?) AND status = 1", (same.name, other.name)).fetchall())
+        # as if the fingerprint had read around the byte that differs
+        con.execute("UPDATE pix_photos SET fingerprint = (SELECT fingerprint FROM (SELECT fingerprint FROM pix_photos WHERE id = ?) x) WHERE id = ?", (pid, ids[other.name]))
+        con.commit(); con.close()
+        for bad in ({}, {"sets": []}, {"sets": [{"keep": pid}]}, {"sets": [{"keep": "x", "drop": [1]}]}):
+            assert client.post("/api/duplicates/keep", json=bad).status_code == 400, bad
+        r = client.post("/api/duplicates/keep", json={"sets": [{"keep": pid, "drop": [ids[same.name], ids[other.name], pid, 999999999]}]})
+        assert r.status_code == 200, r.text
+        j = r.json()
+        assert j["trashed"] == [ids[same.name]] and j["different"] == [ids[other.name]] and not j["failed"] and not j["gone"], j
+        assert path.exists() and other.exists() and not same.exists(), "the copy kept and the file that differs stay"
+        assert _row(lib, ids[other.name])[2] == 1 and _row(lib, ids[same.name])[2] == 3
+    finally:
+        if ids:
+            client.post("/api/photos/trash", json={"ids": list(ids.values())})
+            client.post("/api/trash/empty", json={"ids": list(ids.values())})
+        same.unlink(missing_ok=True); other.unlink(missing_ok=True)
+        index.build()

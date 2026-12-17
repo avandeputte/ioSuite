@@ -457,7 +457,8 @@ def api_concepts(request: Request):
 
 @router.get("/api/duplicates", dependencies=[access.public])
 def api_duplicates(request: Request):
-    """Groups of files with identical content (same content hash and size)."""
+    """Groups of files with one size and one fingerprint: copies of one file, as far as a fingerprint tells
+    (POST /api/duplicates/keep compares them in full before any goes to the trash)."""
     con = db()
     try:
         rows = con.execute(

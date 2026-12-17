@@ -433,7 +433,7 @@ export async function showTools() {
       + (q.unnamed.count ? `${plural(q.unnamed.count, 'photo has', 'photos have')} faces but no names. ` : '')
       + (q.invalid.count ? `${plural(q.invalid.count, 'box is', 'boxes are')} outside the photo. ` : ''),
       'Missing locations, odd dates, duplicate faces and boxes outside the photo.', 'quality'),
-    toolRow('Duplicate files', 'api/duplicates', (d) => d.groups.length ? `${plural(d.groups.length, 'set')} of identical files, ${fmtBytes(d.wasted)} that could be freed. ` : 'No identical copies. ',
+    toolRow('Duplicate files', 'api/duplicates', (d) => d.groups.length ? `${plural(d.groups.length, 'set')} of files with one size and fingerprint, ${fmtBytes(d.wasted)} that could be freed. ` : 'No duplicate files. ',
       'Files with the same fingerprint.', 'duplicates'),
     toolRow('Damaged files', 'api/filecheck', (d) => d.progress.running ? `Checking… ${nf.format(d.progress.done)} / ${nf.format(d.progress.total)} files. `
       : !d.checked ? 'Not checked yet. ' : d.found.length ? `${plural(d.found.length, 'damaged file')} (${nf.format(d.found.filter((x) => x.fixable).length)} repairable). ` : 'Nothing damaged. ',

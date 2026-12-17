@@ -112,6 +112,7 @@
   "POST /api/consistency/sync": "editor+write",
   "POST /api/database/retry": "admin",
   "POST /api/datehints": "editor+write",
+  "POST /api/duplicates/keep": "editor+write",
   "POST /api/edit": "editor+write",
   "POST /api/faces/batch": "editor+write",
   "POST /api/faces/detect": "editor+write",

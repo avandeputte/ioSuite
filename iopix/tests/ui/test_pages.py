@@ -1280,7 +1280,7 @@ def test_duplicate_files_keep_only_one_copy(page, server, lib):
         page.locator(".dupitem", has=page.locator(f".nm:text-is('{src.name}')")).locator("button.keep").click()
         page.wait_for_selector(".modal-back", timeout=5000)
         assert "a-second-copy" not in page.locator(".modal").inner_text() and src.name in page.locator(".modal").inner_text(), "the question names the copy that stays"
-        with page.expect_response(lambda r: r.url.endswith("/api/photos/trash"), timeout=20000):
+        with page.expect_response(lambda r: r.url.endswith("/api/duplicates/keep"), timeout=20000):
             page.locator(".modal button", has_text="Move to trash").click()
         assert _eventually(lambda: the_set() is None, timeout=40), "the copy has left the set once it is in the trash"
         assert src.exists() and not copy.exists()
@@ -1294,5 +1294,5 @@ def test_duplicate_files_keep_only_one_copy(page, server, lib):
             _post(server, "/api/photos/trash", {"ids": [row["id"]]})
         for item in _get(server, "/api/trash")["items"]:
             if Path(item.get("path") or "").name == copy.name:
-                _post(server, "/api/trash/empty", {"infos": [item["info"]]})
+                _post(server, "/api/trash/empty", {"ids": [item["id"]]})
         copy.unlink(missing_ok=True)

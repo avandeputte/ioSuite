@@ -103,6 +103,22 @@ async def api_photos_trash(request: Request):
     return r
 
 
+@router.post("/api/duplicates/keep", dependencies=[access.editor_write])
+async def api_duplicates_keep(request: Request):
+    """Body {sets: [{keep: id, drop: [ids]}]}: of the copies of one file, keep one and move the others to the trash.
+    Each copy is compared with the one kept byte for byte first; one that differs stays, listed in different."""
+    sets = (await json_body(request)).get("sets")
+    if not isinstance(sets, list) or not sets or not all(isinstance(s, dict) and s.get("keep") and isinstance(s.get("drop"), list) for s in sets):
+        raise HTTPException(400, "Choose the copy to keep and the copies to move to the trash")
+    try:
+        clean = [{"keep": int(s["keep"]), "drop": [int(i) for i in s["drop"]][:1000]} for s in sets[:2000]]
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Photos are named by their numbers")
+    r = await run_in_threadpool(run_organize, organize.keep_one, clean)
+    _rebuild_soon()
+    return r
+
+
 TRASH_JOBS: dict = {}  # job -> {"done": Event, "result": {trashed, gone, failed}}; the last few only
 
 
