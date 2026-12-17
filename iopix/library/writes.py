@@ -6,8 +6,6 @@ error. `batch` is the same for an endpoint that changes many photos, each with i
 fails leaves the others standing. `apply_edits` writes what the Edit dialog and the info panel change: rating,
 title, caption, date taken, GPS position, metadata template and keyword tags.
 """
-import datetime
-import math
 import logging
 import os
 from contextlib import contextmanager
@@ -16,9 +14,10 @@ from iopix import jobs
 from iopix.library import db as libdb
 from iopix.library.db import LibraryError, in_chunks
 from iopix.data import index
+from iopix.photos import dateprecision
 
 log = logging.getLogger(__name__)
-__all__ = ["LibraryError", "write_transaction", "AfterList", "batch", "gps_text", "photo_paths", "apply_edits"]
+__all__ = ["LibraryError", "write_transaction", "AfterList", "batch", "photo_paths", "apply_edits"]
 
 
 @contextmanager
@@ -110,8 +109,7 @@ def stamp_files(items: list, into_files=()) -> int:
     try:
         con = libdb.connect()
         try:
-            known = {r[0]: (r[1], r[2]) for r in in_chunks(con, "SELECT id, modificationDate, fileSize FROM Images WHERE id IN ({ids})", [int(i) for i, _p in items])}
-            how = scanner.hash_version(con) if into_files else None
+            known = {r[0]: (r[1], r[2]) for r in in_chunks(con, "SELECT id, file_time, file_size FROM pix_photos WHERE id IN ({ids})", [int(i) for i, _p in items])}
         finally:
             con.close()
         rows, rewritten = [], []
@@ -120,21 +118,20 @@ def stamp_files(items: list, into_files=()) -> int:
             if not st or not was:
                 continue
             if int(iid) in into_files:
-                rewritten.append((scanner.unique_hash(path, how), st[1], st[0], int(iid)))
+                rewritten.append((scanner.fingerprint(path), st[1], st[0], int(iid)))
                 continue
             if not was[0] or st[0] == was[0]:
                 continue
             try:
-                recorded = datetime.datetime.fromisoformat(str(was[0])[:23]).timestamp()
                 own = os.stat(path).st_mtime
-            except (OSError, ValueError):
+            except OSError:
                 continue
-            if st[1] == was[1] and own <= recorded + 2:
+            if st[1] == was[1] and own <= was[0] / 1000 + 2:
                 rows.append((st[0], int(iid)))
         if rows or rewritten:
             with index.writing([i for _stamp, i in rows] + [r[3] for r in rewritten]), write_transaction() as con:
-                con.executemany("UPDATE Images SET modificationDate = ? WHERE id = ?", rows)
-                con.executemany("UPDATE Images SET uniqueHash = COALESCE(?, uniqueHash), fileSize = ?, modificationDate = ? WHERE id = ?", rewritten)
+                con.executemany("UPDATE pix_photos SET file_time = ? WHERE id = ?", rows)
+                con.executemany("UPDATE pix_photos SET fingerprint = COALESCE(?, fingerprint), file_size = ?, file_time = ? WHERE id = ?", rewritten)
         return len(rows) + len(rewritten)
     except Exception as e:
         log.warning("the files' new times were not recorded: %s", e)
@@ -149,8 +146,8 @@ def file_rewritten(iid: int, path: str, con=None):
     from iopix.photos import scanner  # lazy: photos.scanner imports this module
 
     def write(c):
-        c.execute("UPDATE Images SET uniqueHash = COALESCE(?, uniqueHash), fileSize = ?, modificationDate = NULL WHERE id = ?",
-                  (scanner.unique_hash(path, scanner.hash_version(c)), os.path.getsize(path), int(iid)))
+        c.execute("UPDATE pix_photos SET fingerprint = COALESCE(?, fingerprint), file_size = ?, file_time = NULL WHERE id = ?",
+                  (scanner.fingerprint(path), os.path.getsize(path), int(iid)))
     if con is not None:
         write(con)
         return
@@ -158,55 +155,28 @@ def file_rewritten(iid: int, path: str, con=None):
         write(c)
 
 
-def gps_text(is_lat: bool, v: float) -> str:
-    """A coordinate as text, degrees and decimal minutes: 'DDD,MM.mmmmmmmmN'."""
-    ref = ("N" if v >= 0 else "S") if is_lat else ("E" if v >= 0 else "W")
-    v = abs(v)
-    deg = math.floor(v)
-    return f"{deg},{(v - deg) * 60.0:.8f}{ref}"
-
-
 def _set_position(con, image_id: int, g):
     if not g:
-        con.execute("DELETE FROM ImagePositions WHERE imageid = ?", (image_id,))
+        con.execute("DELETE FROM pix_photo_positions WHERE photo_id = ?", (image_id,))
         return
-    lat, lon = float(g["lat"]), float(g["lon"])
     alt = float(g["alt"]) if g.get("alt") is not None else None
-    acc = float(g["accuracy"]) if g.get("accuracy") else None  # how far off it may be, in metres (ImagePositions.accuracy)
-    con.execute("REPLACE INTO ImagePositions (imageid, latitude, latitudeNumber, longitude, longitudeNumber, altitude, "
-                "orientation, tilt, roll, accuracy, description) VALUES (?,?,?,?,?,?,NULL,NULL,NULL,?,NULL)",
-                (image_id, gps_text(True, lat), lat, gps_text(False, lon), lon, alt, acc))
+    acc = float(g["accuracy"]) if g.get("accuracy") else None  # how far off it may be, in metres
+    con.execute("REPLACE INTO pix_photo_positions (photo_id, latitude, longitude, altitude, direction, accuracy) VALUES (?,?,?,?,NULL,?)",
+                (image_id, float(g["lat"]), float(g["lon"]), alt, acc))
 
 
-def _set_copyright(con, image_id: int, template: dict):
+def _set_credits(con, image_id: int, template: dict):
     """A metadata template: each property it names is replaced; copyright and usage terms carry the x-default
-    language in extraValue."""
+    language in extra."""
     from iopix.photos.edits import TEMPLATE_FIELDS  # lazy: photos.edits -> library.writes would be an import cycle
     for prop, value in template.items():
         if prop not in TEMPLATE_FIELDS:
             continue
-        con.execute("DELETE FROM ImageCopyright WHERE imageid = ? AND property = ?", (image_id, prop))
+        con.execute("DELETE FROM pix_photo_credits WHERE photo_id = ? AND property = ?", (image_id, prop))
         value = (value or "").strip()
         if value:
             extra = "x-default" if prop in ("copyrightNotice", "rightsUsageTerms") else None
-            con.execute("INSERT INTO ImageCopyright (imageid, property, value, extraValue) VALUES (?,?,?,?)",
-                        (image_id, prop, value, extra))
-
-
-def _set_comment(con, image_id: int, ctype: int, text: str, date: str = None):
-    """type 1 = caption, 3 = title; the entry edited here is language x-default with no author."""
-    # every x-default entry of this kind, whoever wrote it (the authorless one first): the sidecar holds one x-default
-    # value with no author, so the database keeps one too; other languages stay as they are
-    rows = con.execute("SELECT id FROM ImageComments WHERE imageid = ? AND type = ? AND language = 'x-default' "
-                       "ORDER BY CASE WHEN author IS NULL OR author = '' THEN 0 ELSE 1 END, id", (image_id, ctype)).fetchall()
-    if not text:
-        con.executemany("DELETE FROM ImageComments WHERE id = ?", rows)
-    elif rows:
-        con.execute("UPDATE ImageComments SET comment = ?, author = NULL, date = coalesce(?, date) WHERE id = ?", (text, date, rows[0][0]))
-        con.executemany("DELETE FROM ImageComments WHERE id = ?", rows[1:])
-    else:
-        con.execute("INSERT INTO ImageComments (imageid, type, language, author, date, comment) VALUES (?,?,?,?,?,?)",
-                    (image_id, ctype, "x-default", None, date, text))
+            con.execute("INSERT INTO pix_photo_credits (photo_id, property, value, extra) VALUES (?,?,?,?)", (image_id, prop, value, extra))
 
 
 def photo_paths(ids: list) -> list:
@@ -221,7 +191,7 @@ def photo_paths(ids: list) -> list:
 
 
 def apply_edits(changes: dict) -> dict:
-    """changes: {photo id: {rating, title, caption, caption_date, taken, gps, template, add_tags, remove_tags}}, each
+    """changes: {photo id: {rating, title, caption, taken, date_precision, gps, template, add_tags, remove_tags}}, each
     key optional. Writes them into the library in one transaction and tells the index which photos changed. A tag
     is named by its full path and must exist. Returns {applied: [ids], skipped: [{id, reason}]}."""
     applied, skipped = [], []
@@ -233,7 +203,7 @@ def apply_edits(changes: dict) -> dict:
             by_full = {libdb.tag_path(tags, tid): tid for tid in tags}
             for image_id, e in changes.items():
                 image_id = int(image_id)
-                if not con.execute("SELECT 1 FROM Images WHERE id = ? AND status = 1", (image_id,)).fetchone():
+                if not con.execute("SELECT 1 FROM pix_photos WHERE id = ? AND status = 1", (image_id,)).fetchone():
                     skipped.append({"id": image_id, "reason": "no longer in the library"})
                     continue
                 add = [(t, by_full.get(t)) for t in e.get("add_tags", [])]
@@ -242,29 +212,27 @@ def apply_edits(changes: dict) -> dict:
                 if missing:
                     skipped.append({"id": image_id, "reason": f"tag not found: {', '.join(missing)}"})
                     continue
-                if ("rating" in e or "taken" in e) and not con.execute("SELECT 1 FROM ImageInformation WHERE imageid = ?", (image_id,)).fetchone():
-                    con.execute("INSERT INTO ImageInformation (imageid) VALUES (?)", (image_id,))
                 if "rating" in e:
-                    con.execute("UPDATE ImageInformation SET rating = ? WHERE imageid = ?", (max(0, min(5, int(e["rating"]))), image_id))
+                    con.execute("UPDATE pix_photos SET rating = ? WHERE id = ?", (max(0, min(5, int(e["rating"]))), image_id))
                 if "taken" in e:
-                    con.execute("UPDATE ImageInformation SET creationDate = ? WHERE imageid = ?", (e["taken"] + ".000", image_id))
+                    con.execute("UPDATE pix_photos SET taken_at = ? WHERE id = ?", (e["taken"], image_id))
+                if "date_precision" in e:  # how much of the date is known (photos/dateprecision.py): "exact" is NULL
+                    con.execute("UPDATE pix_photos SET taken_precision = ? WHERE id = ?", (dateprecision.LEVELS.get(e["date_precision"]), image_id))
                 if "gps" in e:
                     _set_position(con, image_id, e["gps"])
                 if "template" in e:
-                    _set_copyright(con, image_id, e["template"])
+                    _set_credits(con, image_id, e["template"])
                 if "title" in e:
-                    _set_comment(con, image_id, 3, e["title"])
+                    con.execute("UPDATE pix_photos SET title = ? WHERE id = ?", (e["title"] or None, image_id))
                 if "caption" in e:
-                    stamp = e.get("caption_date")
-                    _set_comment(con, image_id, 1, e["caption"], stamp + ".000" if stamp else None)
+                    con.execute("UPDATE pix_photos SET caption = ? WHERE id = ?", (e["caption"] or None, image_id))
                 for _, tid in add:
-                    con.execute("INSERT OR IGNORE INTO ImageTags (imageid, tagid) VALUES (?,?)", (image_id, tid))
+                    con.execute("INSERT OR IGNORE INTO pix_photo_tags (photo_id, tag_id) VALUES (?,?)", (image_id, tid))
                 for _, tid in rem:
                     # a person with a face box on the photo stays: the box says they are in it, and only a face change
                     # (remove or rename the face) takes them off. A tag removal never deletes face regions.
-                    if con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property IN ('tagRegion', 'autodetectedFace')",
-                                   (image_id, tid)).fetchone():
+                    if con.execute("SELECT 1 FROM pix_faces WHERE photo_id = ? AND person_id = ?", (image_id, tid)).fetchone():
                         continue
-                    con.execute("DELETE FROM ImageTags WHERE imageid = ? AND tagid = ?", (image_id, tid))
+                    con.execute("DELETE FROM pix_photo_tags WHERE photo_id = ? AND tag_id = ?", (image_id, tid))
                 applied.append(image_id)
     return {"applied": applied, "skipped": skipped}

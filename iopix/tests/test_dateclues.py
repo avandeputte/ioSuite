@@ -25,7 +25,7 @@ def _index(tmp_path):
     con.executescript("""
         CREATE TABLE photos (id INTEGER PRIMARY KEY, path TEXT, w INTEGER, h INTEGER, ts INTEGER, year INTEGER, dprec INTEGER, video INTEGER, camera TEXT, album_id INTEGER DEFAULT 1);
         CREATE TABLE albums (id INTEGER PRIMARY KEY, path TEXT);
-        CREATE TABLE album_closure (anc INTEGER, album INTEGER);
+        CREATE TABLE album_closure (anc INTEGER, folder_id INTEGER);
         INSERT INTO albums VALUES (1, '/1974'), (2, '/1974/scans');
         INSERT INTO album_closure VALUES (1, 1), (1, 2), (2, 2);
         CREATE TABLE faces (photo_id INTEGER, tag_id INTEGER, x INTEGER, y INTEGER, w INTEGER, h INTEGER, kind TEXT);

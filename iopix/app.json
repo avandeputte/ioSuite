@@ -422,13 +422,6 @@
       "byApp": true
     },
     {
-      "name": "ALBUM_ROOTS",
-      "label": "Where the library's folders are on this machine",
-      "type": "text",
-      "byApp": true,
-      "hint": "Set in Settings › Library when the folders are mounted somewhere else than where the library recorded them."
-    },
-    {
       "name": "EDIT_TEMPLATES",
       "label": "Edit templates",
       "type": "text",

@@ -24,7 +24,7 @@ def _photo_with(lib, where: str):
     con = _db(lib)
     try:
         for iid, rel, name, size, album in con.execute(
-                "SELECT i.id, a.relativePath, i.name, i.fileSize, i.album FROM Images i JOIN Albums a ON a.id = i.album "
+                "SELECT i.id, a.path, i.name, i.file_size, i.folder_id FROM pix_photos i JOIN pix_folders a ON a.id = i.folder_id "
                 f"WHERE i.status = 1 AND i.category = 1 AND (i.name LIKE '%.jpg' OR i.name LIKE '%.JPG' OR i.name LIKE '%.jpeg') AND {where} ORDER BY i.id"):
             p = _path(lib, rel, name)
             if p.exists() and p.stat().st_size == size:
@@ -36,9 +36,9 @@ def _photo_with(lib, where: str):
 
 def _forget(lib, ids, files=()):
     con = _db(lib)
-    for t in ("ImageInformation", "ImageMetadata", "ImagePositions", "ImageComments", "ImageCopyright", "ImageTags", "ImageTagProperties", "VideoMetadata", "ImageProperties"):
-        con.executemany(f"DELETE FROM {t} WHERE imageid = ?", [(i,) for i in ids])
-    con.executemany("DELETE FROM Images WHERE id = ?", [(i,) for i in ids])
+    for t in ("pix_photo_camera", "pix_photo_positions", "pix_photo_credits", "pix_photo_tags", "pix_faces", "pix_photo_video", "pix_photo_properties"):
+        con.executemany(f"DELETE FROM {t} WHERE photo_id = ?", [(i,) for i in ids])
+    con.executemany("DELETE FROM pix_photos WHERE id = ?", [(i,) for i in ids])
     con.commit(); con.close()
     for f in files:
         Path(f).unlink(missing_ok=True); Path(str(f) + ".xmp").unlink(missing_ok=True)
@@ -46,8 +46,8 @@ def _forget(lib, ids, files=()):
 
 
 def test_the_fingerprint_reads_the_start_of_a_file_and_five_blocks_of_the_rest(tmp_path):
-    """Version 3: the first 100 kB and five 25 kB blocks spread over what follows, so a large video is fingerprinted
-    without being read through. Version 2: the first and the last 100 kB."""
+    """The first 100 kB and five 25 kB blocks spread over what follows, so a large video is fingerprinted without
+    being read through."""
     import hashlib
     import random
     data = random.Random(7).randbytes(1_000_000)
@@ -59,23 +59,22 @@ def test_the_fingerprint_reads_the_start_of_a_file_and_five_blocks_of_the_rest(t
     for k in range(1, 6):
         at = min(step * k + head, len(data) - block)
         want.update(data[at:at + block])
-    assert scanner.unique_hash(str(f), 3) == want.hexdigest()
-    assert scanner.unique_hash(str(f), 2) == hashlib.md5(data[:head] + data[-head:]).hexdigest()
+    assert scanner.fingerprint(str(f)) == want.hexdigest()
     small = tmp_path / "small.bin"
     small.write_bytes(data[:5000])
-    assert scanner.unique_hash(str(small), 3) == hashlib.md5(data[:5000]).hexdigest(), "a small file is read whole"
+    assert scanner.fingerprint(str(small)) == hashlib.md5(data[:5000]).hexdigest(), "a small file is read whole"
     changed = bytearray(data); changed[head + step + 10] ^= 1
     f.write_bytes(bytes(changed))
-    assert scanner.unique_hash(str(f), 3) != want.hexdigest(), "a byte inside a block changes it"
-    assert scanner.unique_hash(str(tmp_path / "missing.bin"), 3) is None
+    assert scanner.fingerprint(str(f)) != want.hexdigest(), "a byte inside a block changes it"
+    assert scanner.fingerprint(str(tmp_path / "missing.bin")) is None
 
 
 def test_an_upload_gets_every_row_a_scanned_photo_has(client, lib, tmp_path):
-    src_id, src, album = _photo_with(lib, "i.id IN (SELECT imageid FROM ImageMetadata WHERE make IS NOT NULL) AND i.id IN (SELECT imageid FROM ImagePositions)")
+    src_id, src, album = _photo_with(lib, "i.id IN (SELECT photo_id FROM pix_photo_camera WHERE make IS NOT NULL) AND i.id IN (SELECT photo_id FROM pix_photo_positions)")
     con = _db(lib)
-    meta = con.execute("SELECT make, model, lens, aperture, focalLength, exposureTime, sensitivity FROM ImageMetadata WHERE imageid = ?", (src_id,)).fetchone()
-    pos = con.execute("SELECT latitudeNumber, longitudeNumber FROM ImagePositions WHERE imageid = ?", (src_id,)).fetchone()
-    info = con.execute("SELECT width, height, orientation, creationDate FROM ImageInformation WHERE imageid = ?", (src_id,)).fetchone()
+    meta = con.execute("SELECT make, model, lens, aperture, focal_length, exposure_time, sensitivity FROM pix_photo_camera WHERE photo_id = ?", (src_id,)).fetchone()
+    pos = con.execute("SELECT latitude, longitude FROM pix_photo_positions WHERE photo_id = ?", (src_id,)).fetchone()
+    info = con.execute("SELECT width, height, orientation, taken_at FROM pix_photos WHERE id = ?", (src_id,)).fetchone()
     con.close()
     # a different file (its comment changed), so it is scanned rather than copied from its twin
     probe = tmp_path / "zz-scan-probe.jpg"
@@ -89,21 +88,21 @@ def test_an_upload_gets_every_row_a_scanned_photo_has(client, lib, tmp_path):
     dest = _path(lib, f["rel"], r.json()["added"][0]["name"])
     try:
         con = _db(lib)
-        img = con.execute("SELECT uniqueHash, fileSize, modificationDate FROM Images WHERE id = ?", (nid,)).fetchone()
-        assert img[0] == scanner.unique_hash(str(dest), scanner.hash_version()) and img[1] == dest.stat().st_size and img[2], "the fingerprint, size and time"
-        m2 = con.execute("SELECT make, model, lens, aperture, focalLength, exposureTime, sensitivity FROM ImageMetadata WHERE imageid = ?", (nid,)).fetchone()
+        img = con.execute("SELECT fingerprint, file_size, file_time FROM pix_photos WHERE id = ?", (nid,)).fetchone()
+        assert img[0] == scanner.fingerprint(str(dest)) and img[1] == dest.stat().st_size and img[2], "the fingerprint, size and time"
+        m2 = con.execute("SELECT make, model, lens, aperture, focal_length, exposure_time, sensitivity FROM pix_photo_camera WHERE photo_id = ?", (nid,)).fetchone()
         assert m2[:3] == meta[:3] and abs(m2[3] - meta[3]) < 0.01 and abs(m2[4] - meta[4]) < 0.01 and m2[6] == meta[6], (m2, meta)
-        p2 = con.execute("SELECT latitudeNumber, longitudeNumber FROM ImagePositions WHERE imageid = ?", (nid,)).fetchone()
+        p2 = con.execute("SELECT latitude, longitude FROM pix_photo_positions WHERE photo_id = ?", (nid,)).fetchone()
         assert p2 and abs(p2[0] - pos[0]) < 1e-5 and abs(p2[1] - pos[1]) < 1e-5
-        i2 = con.execute("SELECT width, height, orientation, creationDate, format, colorModel FROM ImageInformation WHERE imageid = ?", (nid,)).fetchone()
-        assert i2[:3] == info[:3] and i2[3][:19] == info[3][:19] and i2[4] == "JPG" and i2[5] == 5
+        i2 = con.execute("SELECT width, height, orientation, taken_at, format FROM pix_photos WHERE id = ?", (nid,)).fetchone()
+        assert i2[:3] == info[:3] and i2[3][:19] == info[3][:19] and i2[4] == "JPG"
         con.close()
         # the identical file: attributes copied from the photo it duplicates
         r = client.post(f"/api/folders/{album}/upload", files=[("files", ("zz-scan-twin.jpg", src.read_bytes(), "image/jpeg"))])
         tid = r.json()["added"][0]["id"]
         con = _db(lib)
-        tags = lambda i: sorted(t for (t,) in con.execute("SELECT tagid FROM ImageTags WHERE imageid = ?", (i,)))
-        same = con.execute("SELECT id, album, status, name FROM Images WHERE uniqueHash = (SELECT uniqueHash FROM Images WHERE id = ?)", (src_id,)).fetchall()
+        tags = lambda i: sorted(t for (t,) in con.execute("SELECT tag_id FROM pix_photo_tags WHERE photo_id = ?", (i,)))
+        same = con.execute("SELECT id, folder_id, status, name FROM pix_photos WHERE fingerprint = (SELECT fingerprint FROM pix_photos WHERE id = ?)", (src_id,)).fetchall()
         assert tags(tid) == tags(src_id), f"a copy of a known file keeps its tags and faces (rows with its fingerprint: {same})"
         con.close()
         _forget(lib, [tid], [_path(lib, f["rel"], "zz-scan-twin.jpg")])
@@ -125,12 +124,12 @@ def test_scan_finds_new_changed_and_vanished_files(client, lib, tmp_path):
         s = scanner.scan()
         assert s["error"] is None and s["added"] == 1 and s["folders"] >= 2, s  # and the root folder row, when the library had none
         con = _db(lib)
-        rels = {r[0]: r[1] for r in con.execute("SELECT relativePath, id FROM Albums WHERE relativePath LIKE '/zz-scan-new%'")}
+        rels = {r[0]: r[1] for r in con.execute("SELECT path, id FROM pix_folders WHERE path LIKE '/zz-scan-new%'")}
         assert set(rels) == {"/zz-scan-new", "/zz-scan-new/sub"}
-        row = con.execute("SELECT id, uniqueHash, modificationDate FROM Images WHERE album = ? AND name = 'found.jpg' AND status = 1", (rels["/zz-scan-new/sub"],)).fetchone()
+        row = con.execute("SELECT id, fingerprint, file_time FROM pix_photos WHERE folder_id = ? AND name = 'found.jpg' AND status = 1", (rels["/zz-scan-new/sub"],)).fetchone()
         assert row and row[1] and row[2]
         nid = row[0]
-        assert con.execute("SELECT width FROM ImageInformation WHERE imageid = ?", (nid,)).fetchone()[0] > 0
+        assert con.execute("SELECT width FROM pix_photos WHERE id = ?", (nid,)).fetchone()[0] > 0
         con.close()
         assert scanner.scan()["added"] == 0, "a second pass finds nothing new"
         # changed on disk: the modified-file scan updates size, hash and time, nothing else
@@ -140,21 +139,21 @@ def test_scan_finds_new_changed_and_vanished_files(client, lib, tmp_path):
         s = scanner.scan()
         assert s["modified"] == 1, s
         con = _db(lib)
-        assert con.execute("SELECT fileSize FROM Images WHERE id = ?", (nid,)).fetchone()[0] == added.stat().st_size
+        assert con.execute("SELECT file_size FROM pix_photos WHERE id = ?", (nid,)).fetchone()[0] == added.stat().st_size
         con.close()
-        # gone from disk: status 3 and no album
+        # gone from disk: status 3 and out of its folder
         added.unlink()
         s = scanner.scan()
         assert s["removed"] == 1, s
         con = _db(lib)
-        assert con.execute("SELECT status, album FROM Images WHERE id = ?", (nid,)).fetchone() == (3, None)
+        assert con.execute("SELECT status, folder_id FROM pix_photos WHERE id = ?", (nid,)).fetchone() == (3, None)
         con.close()
     finally:
         client.post("/api/settings", json={"scan_interval": 15})
         shutil.rmtree(root / "zz-scan-new", ignore_errors=True)
         con = _db(lib)
-        ids = [r[0] for r in con.execute("SELECT id FROM Images WHERE name = 'found.jpg'")]
-        con.execute("DELETE FROM Albums WHERE relativePath LIKE '/zz-scan-new%'"); con.commit(); con.close()
+        ids = [r[0] for r in con.execute("SELECT id FROM pix_photos WHERE name = 'found.jpg'")]
+        con.execute("DELETE FROM pix_folders WHERE path LIKE '/zz-scan-new%'"); con.commit(); con.close()
         _forget(lib, ids)
 
 
@@ -168,13 +167,13 @@ def test_an_empty_or_missing_root_is_left_alone(lib, monkeypatch, tmp_path):
     finally:
         con.close()
     con = library(lib)
-    present = con.execute("SELECT count(*) FROM Images WHERE status = 1").fetchone()[0]
+    present = con.execute("SELECT count(*) FROM pix_photos WHERE status = 1").fetchone()[0]
     con.close()
     monkeypatch.setattr(libdb, "root_paths", lambda con: {k: str(empty) for k in roots})
     s = scanner.scan()
     assert s["removed"] == 0 and any("unmounted" in x or "left alone" in x for x in s["skipped"]), s
     con = library(lib)
-    assert present and con.execute("SELECT count(*) FROM Images WHERE status = 1").fetchone()[0] == present, "nothing was marked removed"
+    assert present and con.execute("SELECT count(*) FROM pix_photos WHERE status = 1").fetchone()[0] == present, "nothing was marked removed"
     con.close()
 
 
@@ -223,17 +222,16 @@ def test_apple_regions_on_the_sensor_grid_land_on_the_face():
 
 def test_faces_from_a_file_use_its_own_keyword_and_unnamed_faces_assign_no_tag(lib):
     """A face named "Zz Kw Person" on a photo that has the keyword People/Zz Fam/Zz Kw Person: that keyword becomes the
-    person (one tag, not two); an unnamed face is an Unknown face without the Unknown tag on the photo."""
+    person (one tag, not two); an unnamed face is a face with no person, and puts no tag on the photo."""
     from iopix.library import writes
     from iopix.photos import scanner
-    from iopix.faces.facemgr import special_tags
     d = {"ImageWidth": 1000, "ImageHeight": 500, "HierarchicalSubject": ["People|Zz Fam|Zz Kw Person"],
          "RegionInfo": {"AppliedToDimensions": {"W": 1000, "H": 500}, "RegionList": [
              {"Name": "Zz Kw Person", "Type": "Face", "Area": {"X": 0.5, "Y": 0.5, "W": 0.1, "H": 0.2}},
              {"Type": "Face", "Area": {"X": 0.2, "Y": 0.5, "W": 0.1, "H": 0.2}}]}}
     dk = library(lib)
-    album = dk.execute("SELECT album FROM Images WHERE status = 1 LIMIT 1").fetchone()[0]
-    iid = dk.execute("INSERT INTO Images (album, name, status, category) VALUES (?, 'zz-scan-probe.jpg', 1, 1)", (album,)).lastrowid
+    album = dk.execute("SELECT folder_id FROM pix_photos WHERE status = 1 LIMIT 1").fetchone()[0]
+    iid = dk.execute("INSERT INTO pix_photos (folder_id, name, status, category) VALUES (?, 'zz-scan-probe.jpg', 1, 1)", (album,)).lastrowid
     dk.commit(); dk.close()
     probe = Path(lib["root"]) / "zz-scan-probe.jpg"
     from PIL import Image as _I
@@ -241,26 +239,25 @@ def test_faces_from_a_file_use_its_own_keyword_and_unnamed_faces_assign_no_tag(l
     try:
         rows = scanner.rows_for(str(probe), d, 1)
         with writes.write_transaction() as con:
-            scanner.write_rows(con, iid, rows, scanner.Tags(con), special_tags(con), full=True)
+            scanner.write_rows(con, iid, rows, scanner.Tags(con), full=True)
         dk = library(lib)
-        tags = {r[1]: r[0] for r in dk.execute("SELECT id, name FROM Tags WHERE name = 'Zz Kw Person'")}
-        assert len(dk.execute("SELECT id FROM Tags WHERE name = 'Zz Kw Person'").fetchall()) == 1, "one tag, not two"
+        tags = {r[1]: r[0] for r in dk.execute("SELECT id, name FROM pix_tags WHERE name = 'Zz Kw Person'")}
+        assert len(dk.execute("SELECT id FROM pix_tags WHERE name = 'Zz Kw Person'").fetchall()) == 1, "one tag, not two"
         tid = tags["Zz Kw Person"]
-        assert dk.execute("SELECT 1 FROM TagProperties WHERE tagid = ? AND property = 'person'", (tid,)).fetchone()
-        assert dk.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = 'tagRegion'", (iid, tid)).fetchone()
-        unknown = dk.execute("SELECT tagid FROM TagProperties WHERE property = 'unknownPerson'").fetchone()[0]
-        assert dk.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = 'autodetectedFace'", (iid, unknown)).fetchone()
-        assert not dk.execute("SELECT 1 FROM ImageTags WHERE imageid = ? AND tagid = ?", (iid, unknown)).fetchone(), "the Unknown tag is not assigned"
+        assert dk.execute("SELECT person FROM pix_tags WHERE id = ?", (tid,)).fetchone()[0] == 1
+        faces = sorted(dk.execute("SELECT person_id, state, x, y, w, h FROM pix_faces WHERE photo_id = ?", (iid,)).fetchall(), key=lambda r: r[2])
+        assert [tuple(r) for r in faces] == [(None, "unknown", 150, 200, 100, 100), (tid, "confirmed", 450, 200, 100, 100)], faces
+        on_photo = {t for (t,) in dk.execute("SELECT tag_id FROM pix_photo_tags WHERE photo_id = ?", (iid,))}
+        assert on_photo == {tid}, "the person, and no tag for the unnamed face"
         dk.close()
     finally:
         probe.unlink(missing_ok=True)
         dk = library(lib)
-        for t in ("ImageTags", "ImageTagProperties", "ImageInformation", "ImageMetadata", "ImagePositions", "ImageComments", "ImageCopyright"):
-            dk.execute(f"DELETE FROM {t} WHERE imageid = ?", (iid,))
-        dk.execute("DELETE FROM Images WHERE id = ?", (iid,))
-        ids = [t for (t,) in dk.execute("SELECT id FROM Tags WHERE name IN ('Zz Kw Person', 'Zz Fam')")]
-        dk.executemany("DELETE FROM TagProperties WHERE tagid = ?", [(t,) for t in ids])
-        dk.executemany("DELETE FROM Tags WHERE id = ?", [(t,) for t in sorted(ids, reverse=True)])
+        for t in ("pix_photo_tags", "pix_faces", "pix_photo_camera", "pix_photo_positions", "pix_photo_credits"):
+            dk.execute(f"DELETE FROM {t} WHERE photo_id = ?", (iid,))
+        dk.execute("DELETE FROM pix_photos WHERE id = ?", (iid,))
+        ids = [t for (t,) in dk.execute("SELECT id FROM pix_tags WHERE name IN ('Zz Kw Person', 'Zz Fam')")]
+        dk.executemany("DELETE FROM pix_tags WHERE id = ?", [(t,) for t in sorted(ids, reverse=True)])
         dk.commit(); dk.close()
 
 
@@ -271,27 +268,27 @@ def test_a_file_of_an_unknown_kind_is_not_reported_gone(lib, tmp_path):
     from iopix.photos import scanner
     import unicodedata
     con = library(lib)
-    pid, name, album = con.execute("SELECT i.id, i.name, i.album FROM Images i WHERE i.status = 1 LIMIT 1").fetchone()
-    rel = con.execute("SELECT relativePath FROM Albums WHERE id = ?", (album,)).fetchone()[0]
+    pid, name, album = con.execute("SELECT i.id, i.name, i.folder_id FROM pix_photos i WHERE i.status = 1 LIMIT 1").fetchone()
+    rel = con.execute("SELECT path FROM pix_folders WHERE id = ?", (album,)).fetchone()[0]
     con.close()
     folder = Path(lib["root"]) / rel.strip("/")
     src = folder / name
     crw = folder / "old.crw"; shutil.copy2(src, crw)
     nfd = folder / unicodedata.normalize("NFD", "café.jpg"); shutil.copy2(src, nfd)
     con = library(lib)
-    con.execute("INSERT INTO Images (album, name, status, category, modificationDate, fileSize, uniqueHash) VALUES (?, 'old.crw', 1, 1, '2020-01-01T00:00:00', 1, 'x')", (album,))
-    con.execute("INSERT INTO Images (album, name, status, category, modificationDate, fileSize, uniqueHash) VALUES (?, ?, 1, 1, '2020-01-01T00:00:00', 1, 'y')", (album, unicodedata.normalize("NFC", "café.jpg")))
+    con.execute("INSERT INTO pix_photos (folder_id, name, status, category, file_time, file_size, fingerprint) VALUES (?, 'old.crw', 1, 1, 1577836800000, 1, 'x')", (album,))
+    con.execute("INSERT INTO pix_photos (folder_id, name, status, category, file_time, file_size, fingerprint) VALUES (?, ?, 1, 1, 1577836800000, 1, 'y')", (album, unicodedata.normalize("NFC", "café.jpg")))
     con.commit(); con.close()
     try:
         scanner.scan()
         con = library(lib)
         both = (unicodedata.normalize("NFC", "café.jpg"), unicodedata.normalize("NFD", "café.jpg"))
-        rows = {r[0]: r[1] for r in con.execute("SELECT name, status FROM Images WHERE album = ? AND name IN ('old.crw', ?, ?)", (album, *both))}
+        rows = {r[0]: r[1] for r in con.execute("SELECT name, status FROM pix_photos WHERE folder_id = ? AND name IN ('old.crw', ?, ?)", (album, *both))}
         con.close()
         assert rows == {"old.crw": 1, both[1]: 1}, rows
     finally:
         crw.unlink(missing_ok=True); nfd.unlink(missing_ok=True)
-        con = library(lib); con.execute("DELETE FROM Images WHERE name IN ('old.crw', ?, ?)", (unicodedata.normalize("NFC", "café.jpg"), unicodedata.normalize("NFD", "café.jpg"))); con.commit(); con.close()
+        con = library(lib); con.execute("DELETE FROM pix_photos WHERE name IN ('old.crw', ?, ?)", (unicodedata.normalize("NFC", "café.jpg"), unicodedata.normalize("NFD", "café.jpg"))); con.commit(); con.close()
 
 
 def test_a_stale_twin_whose_file_another_row_holds_is_removed(lib):
@@ -299,26 +296,26 @@ def test_a_stale_twin_whose_file_another_row_holds_is_removed(lib):
     scanner left behind): the row whose spelling is not on disk goes, as a vanished file's does; the other stays."""
     import unicodedata
     con = library(lib)
-    pid, name, album = con.execute("SELECT i.id, i.name, i.album FROM Images i WHERE i.status = 1 LIMIT 1").fetchone()
-    rel = con.execute("SELECT relativePath FROM Albums WHERE id = ?", (album,)).fetchone()[0]
+    pid, name, album = con.execute("SELECT i.id, i.name, i.folder_id FROM pix_photos i WHERE i.status = 1 LIMIT 1").fetchone()
+    rel = con.execute("SELECT path FROM pix_folders WHERE id = ?", (album,)).fetchone()[0]
     nfc, nfd = unicodedata.normalize("NFC", "twin-é.jpg"), unicodedata.normalize("NFD", "twin-é.jpg")
     folder = Path(lib["root"]) / rel.strip("/")
     shutil.copy2(folder / name, folder / nfd)
-    cur = con.execute("INSERT INTO Images (album, name, status, category, modificationDate, fileSize, uniqueHash) VALUES (?, ?, 1, 1, '2020-01-01T00:00:00', 1, 'y')", (album, nfc))
+    cur = con.execute("INSERT INTO pix_photos (folder_id, name, status, category, file_time, file_size, fingerprint) VALUES (?, ?, 1, 1, 1577836800000, 1, 'y')", (album, nfc))
     stale = cur.lastrowid
-    cur = con.execute("INSERT INTO Images (album, name, status, category, modificationDate, fileSize, uniqueHash) VALUES (?, ?, 1, 1, '2020-01-01T00:00:00', 1, 'z')", (album, nfd))
+    cur = con.execute("INSERT INTO pix_photos (folder_id, name, status, category, file_time, file_size, fingerprint) VALUES (?, ?, 1, 1, 1577836800000, 1, 'z')", (album, nfd))
     kept = cur.lastrowid
     con.commit(); con.close()
     try:
         s = scanner.scan()
         assert s["error"] is None and s["added"] == 0, s
         con = library(lib)
-        st = dict(con.execute("SELECT id, status FROM Images WHERE id IN (?, ?)", (stale, kept)).fetchall())
+        st = dict(con.execute("SELECT id, status FROM pix_photos WHERE id IN (?, ?)", (stale, kept)).fetchall())
         con.close()
         assert st == {stale: 3, kept: 1}, st
     finally:
         (folder / nfd).unlink(missing_ok=True)
-        con = library(lib); con.execute("DELETE FROM Images WHERE id IN (?, ?)", (stale, kept)); con.commit(); con.close()
+        con = library(lib); con.execute("DELETE FROM pix_photos WHERE id IN (?, ?)", (stale, kept)); con.commit(); con.close()
 
 
 def test_a_file_name_is_never_read_as_exiftool_arguments(tmp_path, monkeypatch):

@@ -108,36 +108,34 @@ def _heif_ok() -> bool:
 
 def build(dst: Path, seed: int = 20261114) -> dict:
     from iopix.library import db as libdb, tables
-    from iopix.photos.scanner import unique_hash
+    from iopix.photos.scanner import fingerprint
     rnd = random.Random(seed)
     root = Path(dst) / "photos"
     shutil.rmtree(root, ignore_errors=True)
     root.mkdir(parents=True)
     assert tables.start_new(), "the test database already holds a library"
     con = libdb.connect(write=True)
-    root_id = con.execute("SELECT id FROM AlbumRoots").fetchone()[0]
+    root_id = con.execute("SELECT id FROM pix_roots").fetchone()[0]
 
-    def tag(name, pid=0, *props):
-        tid = con.execute("INSERT INTO Tags (pid, name) VALUES (?, ?)", (pid, name)).lastrowid
-        for p, v in props:
-            con.execute("INSERT INTO TagProperties (tagid, property, value) VALUES (?, ?, ?)", (tid, p, v))
-        return tid
-    special = dict(con.execute("SELECT property, tagid FROM TagProperties").fetchall())
-    people = con.execute("SELECT id FROM Tags WHERE pid = 0 AND name = 'People'").fetchone()[0]
-    unknown, unconfirmed, ignored = special["unknownPerson"], special["unconfirmedPerson"], special["ignoredPerson"]
-    person = {n: tag(n, people, ("person", n), ("faceEngineName", n)) for n in PEOPLE}
+    def tag(name, parent=0, person=0):
+        return con.execute("INSERT INTO pix_tags (parent_id, name, person) VALUES (?, ?, ?)", (parent, name, person)).lastrowid
+    people = con.execute("SELECT id FROM pix_tags WHERE parent_id = 0 AND name = 'People'").fetchone()[0]
+    person = {n: tag(n, people, 1) for n in PEOPLE}
     kw = {}
     for name, parent in KEYWORDS:
         kw[name] = tag(name, kw[parent] if parent else 0)
 
+    def face(iid, who, box, state):
+        con.execute("INSERT INTO pix_faces (photo_id, person_id, x, y, w, h, state) VALUES (?,?,?,?,?,?,?)", (iid, who, *box, state))
+
     albums = {}
     start = datetime(2018, 5, 28, 10, 0, 0)
-    # every folder of the root has a row, the year folders included (the root's own was made with the library)
+    # every folder of the library folder has a row, the year folders included (its own was made with the library)
     for rel in sorted({"/" + "/".join(a.strip("/").split("/")[:k]) for a in ALBUMS for k in range(1, a.count("/"))}):
-        con.execute("INSERT INTO Albums (albumRoot, relativePath, date, caption, collection) VALUES (?, ?, ?, NULL, NULL)", (root_id, rel, start.strftime("%Y-%m-%d")))
+        con.execute("INSERT INTO pix_folders (root_id, path, date) VALUES (?, ?, ?)", (root_id, rel, start.strftime("%Y-%m-%d")))
     for i, rel in enumerate(ALBUMS):
         (root / rel.lstrip("/")).mkdir(parents=True, exist_ok=True)
-        albums[rel] = con.execute("INSERT INTO Albums (albumRoot, relativePath, date, caption, collection) VALUES (?, ?, ?, NULL, NULL)",
+        albums[rel] = con.execute("INSERT INTO pix_folders (root_id, path, date) VALUES (?, ?, ?)",
                                   (root_id, rel, (start + timedelta(days=400 * i)).strftime("%Y-%m-%d"))).lastrowid
 
     heif = _heif_ok()
@@ -168,56 +166,49 @@ def build(dst: Path, seed: int = 20261114) -> dict:
         else:
             im.save(path, "PNG")
             camera, gps = (None, None, None), None
-        stamp = when.strftime("%Y-%m-%dT%H:%M:%S.000")
         os.utime(path, (when.timestamp(), when.timestamp()))
-        iid = con.execute("INSERT INTO Images (album, name, status, category, modificationDate, fileSize, uniqueHash) VALUES (?,?,1,1,?,?,?)",
-                          (albums[rel], name, stamp, path.stat().st_size, unique_hash(path))).lastrowid
-        con.execute("INSERT INTO ImageInformation (imageid, rating, creationDate, digitizationDate, orientation, width, height, format, colorDepth, colorModel) "
-                    "VALUES (?,?,?,?,1,?,?,?,8,5)", (iid, rating := rnd.choice([-1, -1, 0, 1, 3, 4, 5]) if kind != "png" else -1, stamp, stamp, w, h, {"jpg": "JPG", "png": "PNG", "heic": "HEIF"}[kind]))
+        rating = rnd.choice([-1, -1, 0, 1, 3, 4, 5]) if kind != "png" else -1  # -1: not rated
+        iid = con.execute("INSERT INTO pix_photos (folder_id, name, status, category, file_time, file_size, fingerprint, rating, taken_at, orientation, width, height, format) "
+                          "VALUES (?,?,1,1,?,?,?,?,?,1,?,?,?)",
+                          (albums[rel], name, int(when.timestamp() * 1000), path.stat().st_size, fingerprint(path), rating if rating >= 0 else None, when, w, h,
+                           {"jpg": "JPG", "png": "PNG", "heic": "HEIF"}[kind])).lastrowid
         if camera[0]:
-            con.execute("INSERT INTO ImageMetadata (imageid, make, model, lens, aperture, focalLength, exposureTime, sensitivity, flash) VALUES (?,?,?,?,?,?,?,?,0)",
+            con.execute("INSERT INTO pix_photo_camera (photo_id, make, model, lens, aperture, focal_length, exposure_time, sensitivity, flash) VALUES (?,?,?,?,?,?,?,?,0)",
                         (iid, camera[0], camera[1], shot["lens"], shot["aperture"], shot["focal"], shot["exposure"], shot["iso"]))
         if gps:
             lat, lon = gps
-            con.execute("INSERT INTO ImagePositions (imageid, latitude, latitudeNumber, longitude, longitudeNumber, altitude) VALUES (?,?,?,?,?,?)",
-                        (iid, "%d,%.8f%s" % (int(abs(lat)), (abs(lat) % 1) * 60, "N" if lat >= 0 else "S"), lat,
-                         "%d,%.8f%s" % (int(abs(lon)), (abs(lon) % 1) * 60, "E" if lon >= 0 else "W"), lon, float(rnd.randrange(0, 1500))))
+            con.execute("INSERT INTO pix_photo_positions (photo_id, latitude, longitude, altitude) VALUES (?,?,?,?)", (iid, lat, lon, float(rnd.randrange(0, 1500))))
             with_gps.append(iid)
         named, regions = 0, []
-        for j, (x, y, fw, fh) in enumerate(faces):  # the rows iopix/faces/facemgr.py writes
-            region = f'<rect x="{x}" y="{y}" width="{fw}" height="{fh}"/>'
+        for j, box in enumerate(faces):  # the rows iopix/faces/facemgr.py writes
             who = PEOPLE[(i + j) % len(PEOPLE)]
             if j == 0 or j < len(faces) - 1 or rnd.random() < .5:  # confirmed: every photo with faces has a named one
-                tid = person[who]
-                con.execute("INSERT OR IGNORE INTO ImageTags (imageid, tagid) VALUES (?, ?)", (iid, tid))
-                con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, 'tagRegion', ?)", (iid, tid, region))
-                con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, 'faceToTrain', ?)", (iid, tid, region))
+                con.execute("INSERT OR IGNORE INTO pix_photo_tags (photo_id, tag_id) VALUES (?, ?)", (iid, person[who]))
+                face(iid, person[who], box, "confirmed")
                 named += 1
-                regions.append((who, (x, y, fw, fh)))
+                regions.append((who, box))
             elif rnd.random() < .5:  # unknown: found, nobody named
-                con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, 'autodetectedFace', ?)", (iid, unknown, region))
+                face(iid, None, box, "unknown")
             else:  # suggested: recognition thinks it is someone
-                con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, 'autodetectedFace', ?)", (iid, person[who], region))
-                con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, 'autodetectedPerson', ?)",
-                            (iid, unconfirmed, f"{person[who]},autodetectedFace,{region}"))
+                face(iid, person[who], box, "suggested")
         if faces and i % 4 == 1:  # a face somebody said to ignore
             x, y, fw, fh = faces[0]
-            con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, 'ignoredFace', ?)",
-                        (iid, ignored, f'<rect x="{x + 2 * fw}" y="{y}" width="{fw}" height="{fh}"/>'))
+            face(iid, None, (x + 2 * fw, y, fw, fh), "ignored")
         if faces:
             with_faces.append(iid)
         keys = list(KEYED.get(rel, []))
         if gps == PLACES[0]:
             keys.append("Paris")
         for k in keys:
-            con.execute("INSERT OR IGNORE INTO ImageTags (imageid, tagid) VALUES (?, ?)", (iid, kw[k]))
+            con.execute("INSERT OR IGNORE INTO pix_photo_tags (photo_id, tag_id) VALUES (?, ?)", (iid, kw[k]))
         if keys or named:
             with_tags.append(iid)
-        if kind != "png":  # a sidecar beside every photo that has something to say
-            Path(str(path) + ".xmp").write_text(_sidecar([_full(k) for k in keys] + [f"People/{n}" for n, _ in regions], regions, rating, w, h), encoding="utf-8")
+        if kind != "png":  # a sidecar beside every photo that has something to say, no newer than the photo's row says
+            side = Path(str(path) + ".xmp")
+            side.write_text(_sidecar([_full(k) for k in keys] + [f"People/{n}" for n, _ in regions], regions, rating, w, h), encoding="utf-8")
+            os.utime(side, (when.timestamp(), when.timestamp()))
         if i % 7 == 0:
-            con.execute("INSERT INTO ImageComments (imageid, type, language, comment) VALUES (?, 1, 'x-default', ?)",
-                        (iid, f"{rel.rsplit('/', 1)[-1]}, a day to remember"))
+            con.execute("UPDATE pix_photos SET caption = ? WHERE id = ?", (f"{rel.rsplit('/', 1)[-1]}, a day to remember", iid))
         ids.append(iid)
         n += 1
 
@@ -228,14 +219,11 @@ def build(dst: Path, seed: int = 20261114) -> dict:
             path = root / rel.lstrip("/") / name
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"testsrc=duration={2 + k}:size=320x240:rate=15",
                             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-metadata", "creation_time=" + when.strftime("%Y-%m-%dT%H:%M:%SZ"), str(path)], check=True)
-            stamp = when.strftime("%Y-%m-%dT%H:%M:%S.000")
             os.utime(path, (when.timestamp(), when.timestamp()))
-            iid = con.execute("INSERT INTO Images (album, name, status, category, modificationDate, fileSize, uniqueHash) VALUES (?,?,1,2,?,?,?)",
-                              (albums[rel], name, stamp, path.stat().st_size, unique_hash(path))).lastrowid
-            con.execute("INSERT INTO ImageInformation (imageid, rating, creationDate, digitizationDate, orientation, width, height, format, colorDepth, colorModel) "
-                        "VALUES (?,0,?,?,1,320,240,'MP4',8,5)", (iid, stamp, stamp))
-            con.execute("INSERT INTO VideoMetadata (imageid, aspectRatio, duration, frameRate, videoCodec) VALUES (?, '4:3', ?, '15', 'h264')",
-                        (iid, str((2 + k) * 1000)))
+            iid = con.execute("INSERT INTO pix_photos (folder_id, name, status, category, file_time, file_size, fingerprint, rating, taken_at, orientation, width, height, format) "
+                              "VALUES (?,?,1,2,?,?,?,0,?,1,320,240,'MP4')",
+                              (albums[rel], name, int(when.timestamp() * 1000), path.stat().st_size, fingerprint(path), when)).lastrowid
+            con.execute("INSERT INTO pix_photo_video (photo_id, aspect_ratio, duration, frame_rate, video_codec) VALUES (?, ?, ?, 15, 'h264')", (iid, 320 / 240, (2 + k) * 1000))
             ids.append(iid); videos.append(iid); n += 1
     con.commit()
     con.close()

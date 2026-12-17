@@ -17,8 +17,8 @@ Crop
 Every edit: the true original is kept once in file-backups and a copy of the file as it was just before
 this edit is kept beside it (Undo puts it back); the library's rows change (width, height, orientation, the
 file's size and its new fingerprint, with the stamp cleared so the file scanner reads the file's rows again on
-its next pass); face regions turn, flip or shift with the picture (ImageTagProperties
-and the sidecar's mwg-rs and MP regions), the sidecar's orientation follows, the viewer's cached thumbnails
+its next pass); faces turn, flip or shift with the picture (their boxes in the library and the sidecar's
+mwg-rs and MP regions), the sidecar's orientation follows, the viewer's cached thumbnails
 of the photo are dropped, and the change log has an entry with Undo.
 """
 import logging
@@ -33,7 +33,7 @@ from iopix import config, thumbs
 from iopix.library import db as libdb, writes
 from iopix.photos import edits, history
 from iopix.faces import facemgr
-from iopix.data import index, appdb
+from iopix.data import appdb
 from iopix.library.db import LibraryError
 from iopix.photos.pixelguard import Guard
 from iosuite_shared.errors import Invalid
@@ -127,16 +127,15 @@ def upright_size(w: int, h: int, orientation: int):
 def photo(pid: int) -> dict:
     with libdb.reader() as con:
         row = con.execute(
-            "SELECT i.id, i.name, i.category, i.fileSize, a.albumRoot, a.relativePath, ii.width, ii.height, ii.orientation "
-            "FROM Images i JOIN Albums a ON a.id = i.album LEFT JOIN ImageInformation ii ON ii.imageid = i.id WHERE i.id = ? AND i.status = 1", (int(pid),)).fetchone()
+            "SELECT i.id, i.name, i.category, i.file_size, a.root_id, a.path, i.width, i.height, i.orientation "
+            "FROM pix_photos i JOIN pix_folders a ON a.id = i.folder_id WHERE i.id = ? AND i.status = 1", (int(pid),)).fetchone()
         if not row:
             raise LibraryError("That photo is not in the library")
         roots = libdb.root_paths(con)
         if row[4] not in roots:
-            raise LibraryError("The album root of that photo is not mounted here")
+            raise LibraryError("The library folder that photo is under is not on this server")
         path = roots[row[4]] + row[5].rstrip("/") + "/" + row[1]
-        regions = [(r[0], r[1], r[2]) for r in con.execute(
-            "SELECT tagid, property, value FROM ImageTagProperties WHERE imageid = ? AND value LIKE '%<rect%'", (int(pid),))]
+        regions = [tuple(r) for r in con.execute("SELECT id, person_id, x, y, w, h, state FROM pix_faces WHERE photo_id = ?", (int(pid),))]
     return {"id": row[0], "name": row[1], "category": row[2], "size": row[3], "path": path, "w": row[6] or 0, "h": row[7] or 0,
             "orientation": row[8] or 1, "ext": os.path.splitext(row[1])[1].lower(), "regions": regions}
 
@@ -212,24 +211,23 @@ def _sidecar(path: str, orientation: int):
         log.warning("orientation not written into %s: %s", side, (res.stderr or "").strip()[:200])
 
 
-def _new_values(regions: list, fn) -> tuple:
-    """(kept [(tagid, property, old, new)], dropped [(tagid, property, old)]) with every rectangle in the values mapped by fn."""
+def _moved(regions: list, fn) -> tuple:
+    """(kept [(face id, old box, new box)], dropped [face rows]) with every face's box (id, person, x, y, w, h, state)
+    mapped by fn; None from fn: the face is cut away."""
     kept, dropped = [], []
-    for tagid, prop, val in regions:
-        gone = []
-
-        def sub(m):
-            r = fn(tuple(map(int, m.groups())))
-            if r is None:
-                gone.append(1)
-                return m.group(0)
-            return f'x="{r[0]}" y="{r[1]}" width="{r[2]}" height="{r[3]}"'
-        new = index.RECT_RE.sub(sub, val)
-        if gone:
-            dropped.append((tagid, prop, val))
-        elif new != val:
-            kept.append((tagid, prop, val, new))
+    for r in regions:
+        old = tuple(r[2:6])
+        new = fn(old)
+        if new is None:
+            dropped.append(r)
+        elif tuple(new) != old:
+            kept.append((r[0], old, tuple(int(v) for v in new)))
     return kept, dropped
+
+
+def _as_saved(regions: list) -> list:
+    """The faces as a change-log entry keeps them for Undo: [person, x, y, w, h, state]."""
+    return [list(r[1:]) for r in regions]
 
 
 INVERSE = {"right": "left", "left": "right", "180": "180", "fliph": "fliph", "flipv": "flipv"}
@@ -246,15 +244,21 @@ def _write_db(pid: int, w: int, h: int, orientation: int, size: int, kept: list,
 
 
 def _write_rows(con, pid, w, h, orientation, size, kept, dropped, add_regions):
-    con.execute("UPDATE ImageInformation SET width = ?, height = ?, orientation = ? WHERE imageid = ?", (w, h, orientation, pid))
-    con.execute("UPDATE Images SET fileSize = ?, modificationDate = NULL WHERE id = ?", (size, pid))
-    for tagid, prop, old, new in kept:
-        con.execute("UPDATE ImageTagProperties SET value = ? WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?", (new, pid, tagid, prop, old))
-    for tagid, prop, old in dropped:
-        con.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?", (pid, tagid, prop, old))
-    for tagid, prop, val in add_regions:
-        if not con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?", (pid, tagid, prop, val)).fetchone():
-            con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, ?, ?)", (pid, tagid, prop, val))
+    con.execute("UPDATE pix_photos SET width = ?, height = ?, orientation = ?, file_size = ?, file_time = NULL WHERE id = ?", (w, h, orientation, size, pid))
+    for fid, _old, new in kept:
+        con.execute("UPDATE pix_faces SET x = ?, y = ?, w = ?, h = ? WHERE id = ?", (*new, fid))
+    for r in dropped:
+        con.execute("DELETE FROM pix_faces WHERE id = ?", (r[0],))
+    for person, x, y, fw, fh, state in add_regions:
+        if not con.execute("SELECT 1 FROM pix_faces WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ?", (pid, x, y, fw, fh)).fetchone():
+            con.execute("INSERT INTO pix_faces (photo_id, person_id, x, y, w, h, state) VALUES (?,?,?,?,?,?,?)", (pid, person, x, y, fw, fh, state))
+    # the names someone said no to follow their faces (all read first: one face's new box can be another's old one)
+    said_no = con.execute("SELECT x, y, w, h, tag_id FROM pix_face_rejections WHERE photo_id = ?", (pid,)).fetchall()
+    if said_no:
+        to, gone = {old: new for _fid, old, new in kept}, {tuple(r[2:6]) for r in dropped}
+        con.execute("DELETE FROM pix_face_rejections WHERE photo_id = ?", (pid,))
+        con.executemany("INSERT OR IGNORE INTO pix_face_rejections (photo_id, x, y, w, h, tag_id) VALUES (?,?,?,?,?,?)",
+                        [(pid, *to.get(tuple(r[:4]), tuple(r[:4])), r[4]) for r in said_no if tuple(r[:4]) not in gone])
 
 
 def forget_checksum(pid: int):
@@ -283,9 +287,9 @@ def transform_one(pid: int, op: str) -> dict:
     p = photo(pid)
     check(p)
     W, H = upright_size(p["w"], p["h"], p["orientation"])
-    before = {"width": p["w"], "height": p["h"], "orientation": p["orientation"], "fileSize": p["size"], "regions": p["regions"]}
+    before = {"width": p["w"], "height": p["h"], "orientation": p["orientation"], "file_size": p["size"], "regions": _as_saved(p["regions"])}
     copy = copy_before(p["path"])
-    kept, dropped = _new_values(p["regions"], lambda r: turn_rect(r, op, W, H))
+    kept, dropped = _moved(p["regions"], lambda r: turn_rect(r, op, W, H))
     jt = jpegtran()
     if p["ext"] in JPEG_EXT and jt:
         src, t1, t2 = p["path"], _tmp(p["path"], 1), _tmp(p["path"], 2)
@@ -358,7 +362,7 @@ def crop(pid: int, rect: list, reencode_damaged: bool = False, con=None, after: 
         raise LibraryError("Cropping HEIC needs the pillow-heif package on the server")
     if p["ext"] not in JPEG_EXT and p["ext"] not in PIL_CROP_EXT and p["ext"] not in HEIF_EXT:
         raise LibraryError("Cropping here works for JPEG, PNG, TIFF, WebP and HEIC files")
-    before = {"width": p["w"], "height": p["h"], "orientation": p["orientation"], "fileSize": p["size"], "regions": p["regions"]}
+    before = {"width": p["w"], "height": p["h"], "orientation": p["orientation"], "file_size": p["size"], "regions": _as_saved(p["regions"])}
     copy = copy_before(p["path"])
     lossless_jpeg = p["ext"] in JPEG_EXT
     if lossless_jpeg:
@@ -417,7 +421,7 @@ def crop(pid: int, rect: list, reencode_damaged: bool = False, con=None, after: 
         if res.returncode != 0:  # the cropped file would have lost its dates, position and the rest: put the original back
             shutil.copy2(copy, p["path"])
             raise LibraryError("The metadata could not be copied into the cropped file; the photo is as it was")
-    kept, dropped = _new_values(p["regions"], lambda r: crop_rect(r, box))
+    kept, dropped = _moved(p["regions"], lambda r: crop_rect(r, box))
     size = os.stat(p["path"]).st_size
     try:
         _write_db(p["id"], nw, nh, 1, size, kept, dropped, con=con)
@@ -456,13 +460,13 @@ def undo(entry: dict) -> dict:
     W, H = upright_size(p["w"], p["h"], p["orientation"])
     restore = []
     if op in INVERSE:
-        kept, dropped = _new_values(p["regions"], lambda r: turn_rect(r, INVERSE[op], W, H))
+        kept, dropped = _moved(p["regions"], lambda r: turn_rect(r, INVERSE[op], W, H))
     elif op == "crop" and d.get("box"):
         cx, cy = d["box"][0], d["box"][1]
-        kept, dropped = _new_values(p["regions"], lambda r: (r[0] + cx, r[1] + cy, r[2], r[3]))
+        kept, dropped = _moved(p["regions"], lambda r: (r[0] + cx, r[1] + cy, r[2], r[3]))
         # and the faces the crop cut away, as they were (they cannot have changed since)
         bw, bh = d["box"][2], d["box"][3]
-        restore = [tuple(r) for r in u.get("regions") or [] if _new_values([tuple(r)], lambda q: crop_rect(q, (cx, cy, bw, bh)))[1]]
+        restore = [tuple(r) for r in u.get("regions") or [] if crop_rect(tuple(r[1:5]), (cx, cy, bw, bh)) is None]
     else:
         raise Invalid("This change has nothing to undo")
     shutil.copy2(copy, p["path"])

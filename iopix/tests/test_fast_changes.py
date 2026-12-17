@@ -15,6 +15,6 @@ def test_new_person_is_in_the_index_right_away(client, lib):
     assert time.time() - t0 < 5
     con = library(lib)
     try:
-        assert con.execute("SELECT 1 FROM Tags WHERE id = ?", (tid,)).fetchone(), "and in the library"
+        assert con.execute("SELECT 1 FROM pix_tags WHERE id = ?", (tid,)).fetchone(), "and in the library"
     finally:
         con.close()

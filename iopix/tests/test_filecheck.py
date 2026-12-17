@@ -67,7 +67,7 @@ def test_run_repair_and_undo_on_the_scratch_library(client, lib):
     con.close()
     original = open(path, "rb").read()
     db = library(lib)
-    row_before = db.execute("SELECT fileSize, modificationDate FROM Images WHERE id = ?", (pid,)).fetchone()
+    row_before = db.execute("SELECT file_size, file_time FROM pix_photos WHERE id = ?", (pid,)).fetchone()
     db.close()
     status, end = filecheck._walk(original)
     assert status == "ok"
@@ -83,7 +83,7 @@ def test_run_repair_and_undo_on_the_scratch_library(client, lib):
         assert r["repaired"] == [pid], r
         assert open(path, "rb").read() == damaged + b"\xff\xd9" and filecheck.check_file(path) is None
         db = library(lib)
-        assert db.execute("SELECT fileSize, modificationDate FROM Images WHERE id = ?", (pid,)).fetchone() == (len(damaged) + 2, None)
+        assert db.execute("SELECT file_size, file_time FROM pix_photos WHERE id = ?", (pid,)).fetchone() == (len(damaged) + 2, None)
         db.close()
         entry = client.get(f"/api/history?photo={pid}").json()["entries"][0]
         assert entry["action"] == "filerepair" and "undo" in entry["restore"]
@@ -97,7 +97,7 @@ def test_run_repair_and_undo_on_the_scratch_library(client, lib):
         with open(path, "wb") as f:
             f.write(original)
         db = library(lib)  # the row as it was: other tests find this photo by its size
-        db.execute("UPDATE Images SET fileSize = ?, modificationDate = ? WHERE id = ?", (*row_before, pid))
+        db.execute("UPDATE pix_photos SET file_size = ?, file_time = ? WHERE id = ?", (*row_before, pid))
         db.commit()
         db.close()
         index.build()
@@ -113,9 +113,9 @@ def test_keep_rect_follows_the_orientation():
 def _db_row(lib, pid):
     db = library(lib)
     try:
-        return (db.execute("SELECT fileSize, modificationDate FROM Images WHERE id = ?", (pid,)).fetchone(),
-                db.execute("SELECT width, height, orientation FROM ImageInformation WHERE imageid = ?", (pid,)).fetchone(),
-                db.execute("SELECT tagid, property, value FROM ImageTagProperties WHERE imageid = ? AND value LIKE '%<rect%'", (pid,)).fetchall())
+        return (db.execute("SELECT file_size, file_time FROM pix_photos WHERE id = ?", (pid,)).fetchone(),
+                db.execute("SELECT width, height, orientation FROM pix_photos WHERE id = ?", (pid,)).fetchone(),
+                db.execute("SELECT tag_id, property, value FROM pix_face_regions WHERE photo_id = ? AND value LIKE '%<rect%'", (pid,)).fetchall())
     finally:
         db.close()
 
@@ -157,10 +157,10 @@ def test_keeping_the_intact_part_of_a_cut_off_photo(client, lib):
         with open(path, "wb") as f:
             f.write(original)
         db = library(lib)
-        db.execute("UPDATE Images SET fileSize = ?, modificationDate = ? WHERE id = ?", (*rows_before[0], pid))
-        db.execute("UPDATE ImageInformation SET width = ?, height = ?, orientation = ? WHERE imageid = ?", (*rows_before[1], pid))
-        db.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND value LIKE '%<rect%'", (pid,))  # the face boxes as they were
-        db.executemany("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", [(pid, *r) for r in rows_before[2]])
+        db.execute("UPDATE pix_photos SET file_size = ?, file_time = ? WHERE id = ?", (*rows_before[0], pid))
+        db.execute("UPDATE pix_photos SET width = ?, height = ?, orientation = ? WHERE id = ?", (*rows_before[1], pid))
+        db.execute("DELETE FROM pix_face_regions WHERE photo_id = ? AND value LIKE '%<rect%'", (pid,))  # the face boxes as they were
+        db.executemany("INSERT INTO pix_face_regions (photo_id, tag_id, property, value) VALUES (?,?,?,?)", [(pid, *r) for r in rows_before[2]])
         db.commit()
         db.close()
         index.build()

@@ -304,8 +304,8 @@ export async function showDuplicates() {
     try { r = await post('api/photos/trash', { ids }); } catch (e) { toastError(e, TOAST_LONG); return; }
     const moved = (r.trashed?.length || 0) + (r.gone?.length || 0);
     if (r.failed?.length) toast(`${plural(moved, 'copy', 'copies')} moved to the trash; ${nf.format(r.failed.length)} could not be moved (${r.failed[0].error}).`, null, null, TOAST_LONG);
-    else toast(`${plural(moved, 'copy', 'copies')} moved to the trash.`, r.infos?.length ? 'Undo' : null, async () => {
-      try { await post('api/trash/restore', { infos: r.infos }); toast('Restored.'); } catch (e) { toastError(e); return; }
+    else toast(`${plural(moved, 'copy', 'copies')} moved to the trash.`, r.trashed?.length ? 'Undo' : null, async () => {
+      try { await post('api/trash/restore', { ids: r.trashed }); toast('Restored.'); } catch (e) { toastError(e); return; }
       await awaitReindex(() => true, 30, 500);
       if (S.route.view === 'duplicates') showDuplicates();
     }, 9000);

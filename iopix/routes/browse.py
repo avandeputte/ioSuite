@@ -398,8 +398,7 @@ def api_photo(photo_id: int, request: Request):
         d["faces_other"] = [dict(r) for r in con.execute(
             "SELECT f.tag_id AS tag, f.kind, f.x, f.y, f.w, f.h, (SELECT name FROM tags t WHERE t.id = f.tag_id) AS name "
             "FROM faces f WHERE f.photo_id = ? AND f.kind != 'confirmed' ORDER BY f.x", (photo_id,))]
-        d["datePrecision"] = dateprecision.of_paths([t["full"] for t in d["tags"]])  # None: the date is exact
-        d["dprec"] = dateprecision.LEVELS.get(d["datePrecision"])
+        d["datePrecision"] = dateprecision.NAMES.get(d.get("dprec"))  # None: the date is exact
         d.pop("hash", None)
         if hide_path:
             d.pop("path", None)
@@ -410,7 +409,7 @@ def api_photo(photo_id: int, request: Request):
         d["similar"] = semantic_enabled()
         d["concepts"] = concepts.for_photo(photo_id) if semantic_enabled() else []
         d["boxes"] = analysis.boxes(photo_id)
-        d["versions"] = versions.versions_of(photo_id)  # the photo's version family (ImageRelations), when there is one
+        d["versions"] = versions.versions_of(photo_id)  # the photo's version family, when there is one
         d["quality"] = _quality(d)
         writer = users.can_write(request.state.user)  # the suggestions below are for editors; asked once
         if d.get("dprec") == 3 and writer:  # a year suggestion from the library's clues (dateclues.py), editors only

@@ -29,8 +29,8 @@ def test_delete_removes_file_sidecar_rows_and_viewer_data_after_a_backup(client,
     state.set_favorites([(pid, uhash)], True)
     db = lib
     dk = library(db)
-    dump = {t: dk.execute(f"SELECT * FROM {t} WHERE {'id' if t == 'Images' else 'imageid'} = ?", (pid,)).fetchall()
-            for t in ("Images", "ImageInformation", "ImageTags", "ImageTagProperties", "ImageComments")}
+    dump = {t: dk.execute(f"SELECT * FROM {t} WHERE {'id' if t == 'Images' else 'photo_id'} = ?", (pid,)).fetchall()
+            for t in ("Images", "pix_photo_information", "pix_photo_tags", "pix_face_regions", "pix_comments")}
     dk.close()
     r = client.post("/api/photos/delete", json={"ids": [pid], "confirm": True})
     assert r.status_code == 200, r.text
@@ -42,9 +42,9 @@ def test_delete_removes_file_sidecar_rows_and_viewer_data_after_a_backup(client,
     assert all((backup / f).exists() for f in m["photos"][0]["files"]), "the files and sidecar were copied first"
     assert not os.path.exists(path) and not os.path.exists(side), "file and sidecar are gone"
     dk = library(db)
-    assert not dk.execute("SELECT 1 FROM Images WHERE id = ?", (pid,)).fetchone()
-    assert not dk.execute("SELECT 1 FROM ImageTags WHERE imageid = ?", (pid,)).fetchone()
-    assert not dk.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ?", (pid,)).fetchone()
+    assert not dk.execute("SELECT 1 FROM pix_photos WHERE id = ?", (pid,)).fetchone()
+    assert not dk.execute("SELECT 1 FROM pix_photo_tags WHERE photo_id = ?", (pid,)).fetchone()
+    assert not dk.execute("SELECT 1 FROM pix_face_regions WHERE photo_id = ?", (pid,)).fetchone()
     # put the scratch library back as it was
     for t, rows in dump.items():
         for row in rows:

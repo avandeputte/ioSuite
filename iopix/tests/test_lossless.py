@@ -114,7 +114,7 @@ def test_other_formats_turn_by_their_orientation_flag(client, lib):
             assert r.status_code == 200 and r.json()["failed"] and not r.json()["done"]
     finally:
         con = library(lib)
-        con.execute("DELETE FROM ImageInformation WHERE imageid = ?", (pid,)); con.execute("DELETE FROM Images WHERE id = ?", (pid,)); con.commit(); con.close()
+        con.execute("DELETE FROM pix_photos WHERE id = ?", (pid,)); con.execute("DELETE FROM pix_photos WHERE id = ?", (pid,)); con.commit(); con.close()
         png.unlink(missing_ok=True); Path(str(png) + ".xmp").unlink(missing_ok=True)
         index.build()
 
@@ -156,7 +156,7 @@ def test_heic_crops_by_re_encoding(client, lib):
         assert _info(lib, pid)[0][2] == 8
     finally:
         con = library(lib)
-        con.execute("DELETE FROM ImageInformation WHERE imageid = ?", (pid,)); con.execute("DELETE FROM Images WHERE id = ?", (pid,)); con.commit(); con.close()
+        con.execute("DELETE FROM pix_photos WHERE id = ?", (pid,)); con.execute("DELETE FROM pix_photos WHERE id = ?", (pid,)); con.commit(); con.close()
         heic.unlink(missing_ok=True); Path(str(heic) + ".xmp").unlink(missing_ok=True)
         index.build()
 
@@ -170,7 +170,7 @@ def test_undoing_a_rotation_keeps_face_changes_made_since(client, lib):
     assert r.status_code == 200 and not r.json()["failed"], r.text
     e = client.get(f"/api/history?photo={pid}&limit=1").json()["entries"][0]
     con = library(lib)
-    person = con.execute("SELECT tagid FROM TagProperties WHERE property = 'person' AND value != '' AND tagid != ? LIMIT 1", (tag,)).fetchone()[0]
+    person = con.execute("SELECT id FROM pix_tags WHERE person = 1 AND id != ? ORDER BY id LIMIT 1", (tag,)).fetchone()[0]
     con.close()
     new_rect = [10, 10, 60, 60]  # in the turned picture (H x W upright)
     assert client.post("/api/faces/op", json={"op": "add", "image": pid, "rect": new_rect, "tag": person}).status_code == 200
@@ -180,6 +180,6 @@ def test_undoing_a_rotation_keeps_face_changes_made_since(client, lib):
     assert regs[tag] == rect, "the face that was there turned back"
     assert regs[person] == lossless.turn_rect(tuple(new_rect), "left", H, W), "the face added since turned back too"
     con = library(lib)
-    assert con.execute("SELECT 1 FROM ImageTags WHERE imageid = ? AND tagid = ?", (pid, person)).fetchone()
+    assert con.execute("SELECT 1 FROM pix_photo_tags WHERE photo_id = ? AND tag_id = ?", (pid, person)).fetchone()
     con.close()
     client.post("/api/faces/op", json={"op": "remove", "image": pid, "rect": list(regs[person])})

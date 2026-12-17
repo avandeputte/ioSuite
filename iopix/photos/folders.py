@@ -1,12 +1,12 @@
 """The library's folders: creating one, and putting new files into one.
 
-A folder is a directory under one of the library's folders on disk plus a row in Albums (the root it is
+A folder is a directory under one of the library's folders on disk plus its row (the library folder it is
 under, its path, caption, date and category). Creating one makes the directory and the row in one guarded
 transaction.
 
-An upload copies the file into the folder and adds the Images row with modificationDate NULL, plus the
-basic ImageInformation exiftool can read (date, size, orientation, format) so the photo shows at once;
-scanner.complete then fills every other table from the file's metadata, keeping the id.
+An upload copies the file into the folder and adds the photo's row with no file time, holding what exiftool
+reads at once (date, size, orientation, format) so the photo shows straight away; scanner.complete then fills
+the rest from the file's metadata, keeping the id.
 """
 import json
 import os
@@ -29,14 +29,74 @@ MAX_UPLOAD = 2 * 1024 ** 3
 
 
 def album_of(con, album_id: int) -> dict:
-    r = con.execute("SELECT id, albumRoot, relativePath FROM Albums WHERE id = ?", (album_id,)).fetchone()
+    r = con.execute("SELECT id, root_id, path FROM pix_folders WHERE id = ?", (album_id,)).fetchone()
     if not r:
         raise LibraryError("That folder no longer exists.")
     roots = libdb.root_paths(con)
     if r[1] not in roots:
-        raise LibraryError("The album root of that folder is not mounted here (Settings › Album roots).")
+        raise LibraryError("The library folder this one is under is not on this server (Settings › Library › Library folders).")
     rel = r[2]
     return {"id": r[0], "root": r[1], "rel": rel, "dir": Path(roots[r[1]]) / rel.strip("/")}
+
+
+# ---- the library's folders on the server
+def _root_dir(path) -> str:
+    p = str(path or "").strip()
+    if not p or not os.path.isabs(p):
+        raise LibraryError("Give the folder's full path on the server, such as /srv/photos")
+    p = os.path.normpath(p)
+    if not os.path.isdir(p):
+        raise LibraryError(f"There is no folder {p} on this server")
+    return p
+
+
+def _apart(con, path: str, but: int = None):
+    """No library folder is inside another: a photo would be in the library twice."""
+    mine = path.rstrip("/") + "/"
+    for rid, other in libdb.root_paths(con).items():
+        theirs = str(other).rstrip("/") + "/"
+        if rid != but and (mine.startswith(theirs) or theirs.startswith(mine)):
+            raise LibraryError(f"{path} and the library folder {other} are inside one another")
+
+
+def add_root(path, label: str = "") -> dict:
+    """One more folder on the server for the library to hold photos in; the file scanner then reads what is in it."""
+    path = _root_dir(path)
+    with writes.write_transaction() as con:
+        _apart(con, path)
+        rid = con.execute("INSERT INTO pix_roots (path, label) VALUES (?, ?)", (path, str(label or "").strip()[:255] or os.path.basename(path) or "Photos")).lastrowid
+        con.execute("INSERT INTO pix_folders (root_id, path, date) VALUES (?, '/', ?)", (rid, time.strftime("%Y-%m-%d")))
+    return {"id": rid, "path": path}
+
+
+def set_root(root_id: int, path=None, label=None) -> dict:
+    """Where a library folder is on the server (after it was moved or mounted elsewhere), or what it is called."""
+    with writes.write_transaction() as con:
+        if not con.execute("SELECT 1 FROM pix_roots WHERE id = ?", (int(root_id),)).fetchone():
+            raise LibraryError("That library folder no longer exists.")
+        if path is not None:
+            path = _root_dir(path)
+            _apart(con, path, but=int(root_id))
+            con.execute("UPDATE pix_roots SET path = ? WHERE id = ?", (path, int(root_id)))
+        if label is not None:
+            con.execute("UPDATE pix_roots SET label = ? WHERE id = ?", (str(label).strip()[:255] or None, int(root_id)))
+    return {"id": int(root_id)}
+
+
+def remove_root(root_id: int) -> dict:
+    """Take a library folder off the list: only one that holds no photo, in the library or in its trash, and never
+    the last one. Nothing on disk is touched."""
+    with writes.write_transaction() as con:
+        if not con.execute("SELECT 1 FROM pix_roots WHERE id = ?", (int(root_id),)).fetchone():
+            raise LibraryError("That library folder no longer exists.")
+        if con.execute("SELECT count(*) FROM pix_roots").fetchone()[0] < 2:
+            raise LibraryError("The library needs at least one folder.")
+        if con.execute("SELECT 1 FROM pix_photos p JOIN pix_folders f ON f.id = p.folder_id WHERE f.root_id = ? LIMIT 1", (int(root_id),)).fetchone() \
+                or con.execute("SELECT 1 FROM pix_trash WHERE root_id = ? LIMIT 1", (int(root_id),)).fetchone():
+            raise LibraryError("That library folder still holds photos; move them to another folder or delete them first.")
+        con.execute("DELETE FROM pix_folders WHERE root_id = ?", (int(root_id),))
+        con.execute("DELETE FROM pix_roots WHERE id = ?", (int(root_id),))
+    return {"removed": int(root_id)}
 
 
 def clean_name(name: str, what: str) -> str:
@@ -50,12 +110,12 @@ def clean_name(name: str, what: str) -> str:
 def list_all() -> list:
     """Every folder of the library, empty ones included (the index drops those), as a tree."""
     with libdb.reader() as con:
-        roots = {r[0]: r[1] for r in con.execute("SELECT id, label FROM AlbumRoots")}
+        roots = {r[0]: r[1] for r in con.execute("SELECT id, label FROM pix_roots")}
         single = len(roots) == 1
-        rows = con.execute("SELECT id, albumRoot, relativePath, caption, date, collection, icon FROM Albums ORDER BY albumRoot, relativePath").fetchall()
+        rows = con.execute("SELECT id, root_id, path, caption, date, category, cover_id FROM pix_folders ORDER BY root_id, path").fetchall()
     by_path = {(r[1], r[2]): r[0] for r in rows}
     out = []
-    for aid, root, rel, caption, adate, collection, icon in rows:
+    for aid, root, rel, caption, adate, category_, cover in rows:
         if root not in roots or config.is_system_folder(rel):  # a sync tool's or NAS's folder (config.SYSTEM_DIRS)
             continue
         if rel == "/":
@@ -64,17 +124,17 @@ def list_all() -> list:
             pid, name = by_path.get((root, rel.rsplit("/", 1)[0] or "/")), rel.rsplit("/", 1)[1]
         out.append({"id": aid, "pid": pid, "name": name, "root": root, "rel": rel,
                     "path": rel if single else f"/{roots[root]}{'' if rel == '/' else rel}",
-                    "caption": caption or "", "date": str(adate)[:10] if adate else "", "category": collection or "", "icon": icon})
+                    "caption": caption or "", "date": str(adate)[:10] if adate else "", "category": category_ or "", "icon": cover})
     return out
 
 
 def set_properties(album_id: int, props: dict) -> dict:
-    """A folder's properties: caption, date (YYYY-MM-DD), category (Albums.collection) and cover (Albums.icon,
-    an image id; None for automatic). Only the keys given change."""
+    """A folder's properties: caption, date (YYYY-MM-DD), category and cover (`icon`: a photo's id; None for
+    automatic). Only the keys given change."""
     import re as _re
     with libdb.reader() as con:
         album_of(con, album_id)
-        if props.get("icon") is not None and not con.execute("SELECT 1 FROM Images WHERE id = ? AND status = 1", (int(props["icon"]),)).fetchone():
+        if props.get("icon") is not None and not con.execute("SELECT 1 FROM pix_photos WHERE id = ? AND status = 1", (int(props["icon"]),)).fetchone():
             raise LibraryError("That photo is not in the library")
     sets, vals = [], []
     if "caption" in props:
@@ -85,23 +145,23 @@ def set_properties(album_id: int, props: dict) -> dict:
             raise LibraryError("The date must look like 2026-10-17")
         sets.append("date = ?"); vals.append(d or None)
     if "category" in props:
-        sets.append("collection = ?"); vals.append((props["category"] or "").strip()[:200] or None)
+        sets.append("category = ?"); vals.append((props["category"] or "").strip()[:200] or None)
     if "icon" in props:
-        sets.append("icon = ?"); vals.append(int(props["icon"]) if props["icon"] is not None else None)
+        sets.append("cover_id = ?"); vals.append(int(props["icon"]) if props["icon"] is not None else None)
     if not sets:
         return {"id": album_id}
     with writes.write_transaction() as con:
-        con.execute(f"UPDATE Albums SET {', '.join(sets)} WHERE id = ?", (*vals, album_id))
+        con.execute(f"UPDATE pix_folders SET {', '.join(sets)} WHERE id = ?", (*vals, album_id))
     return {"id": album_id, **{k: props[k] for k in ("caption", "date", "category", "icon") if k in props}}
 
 
 def create(parent_id: int, name: str) -> dict:
-    """mkdir under the parent folder, and the folder's Albums row."""
+    """mkdir under the parent folder, and the folder's row."""
     name = clean_name(name, "folder")
     with libdb.reader() as con:
         parent = album_of(con, parent_id)
         rel = ("" if parent["rel"] == "/" else parent["rel"]) + "/" + name
-        if con.execute("SELECT 1 FROM Albums WHERE albumRoot = ? AND relativePath = ?", (parent["root"], rel)).fetchone():
+        if con.execute("SELECT 1 FROM pix_folders WHERE root_id = ? AND path = ?", (parent["root"], rel)).fetchone():
             raise LibraryError("A folder with that name already exists there.")
     target = parent["dir"] / name
     try:
@@ -109,7 +169,7 @@ def create(parent_id: int, name: str) -> dict:
     except OSError as e:
         raise LibraryError(f"Could not create the folder on disk: {e}")
     with writes.write_transaction() as con:
-        cur = con.execute("INSERT INTO Albums (albumRoot, relativePath, date, caption, collection) VALUES (?, ?, ?, NULL, NULL)",
+        cur = con.execute("INSERT INTO pix_folders (root_id, path, date) VALUES (?, ?, ?)",
                           (parent["root"], rel, time.strftime("%Y-%m-%d")))
         new_id = cur.lastrowid
     return {"id": new_id, "path": rel, "dir": str(target)}
@@ -159,7 +219,7 @@ def staged_entry(path: Path) -> tuple:
 
 
 def album_for_dir(directory: Path):
-    """The folder (Albums id) for a directory on disk, or None."""
+    """The folder (its id) for a directory on disk, or None."""
     with libdb.reader() as con:
         roots = libdb.root_paths(con)
         d = str(directory).rstrip("/")
@@ -167,7 +227,7 @@ def album_for_dir(directory: Path):
             rp = str(rpath).rstrip("/")
             if d == rp or d.startswith(rp + "/"):
                 rel = "/" + d[len(rp):].strip("/") if d != rp else "/"
-                row = con.execute("SELECT id FROM Albums WHERE albumRoot = ? AND relativePath = ?", (rid, rel)).fetchone()
+                row = con.execute("SELECT id FROM pix_folders WHERE root_id = ? AND path = ?", (rid, rel)).fetchone()
                 if row:
                     return row[0]
         return None
@@ -217,7 +277,7 @@ def upload(album_id: int, files: list) -> dict:
 
 
 def register(album_id: int, staged: list, con=None) -> list:
-    """Files already in the folder on disk -> their Images and ImageInformation rows, as an upload makes them.
+    """Files already in the folder on disk -> their rows in the library, as an upload makes them.
     staged: [(file name, category, extension, path, probe info)]. With `con`, the rows go into the caller's own
     write transaction (which took the backup) instead of one of their own."""
     if con is not None:
@@ -229,11 +289,9 @@ def register(album_id: int, staged: list, con=None) -> list:
 def register_rows(con, album_id: int, staged: list) -> list:
     added = []
     for final, cat, ext, path, info in staged:
-        cur = con.execute("INSERT INTO Images (album, name, status, category, modificationDate, fileSize, uniqueHash) "
-                          "VALUES (?, ?, 1, ?, NULL, ?, NULL)", (album_id, final, cat, path.stat().st_size))
-        iid = cur.lastrowid
         fmt = FORMATS.get(ext, ("RAW-" + ext.upper()) if ext in IMAGE_EXT else ext.upper())
-        con.execute("INSERT INTO ImageInformation (imageid, rating, creationDate, digitizationDate, orientation, width, height, format, colorDepth, colorModel) "
-                    "VALUES (?, -1, ?, ?, ?, ?, ?, ?, 8, 1)", (iid, info["when"], info["when"], info["orientation"], info["w"], info["h"], fmt))
-        added.append({"id": iid, "name": final})
+        cur = con.execute("INSERT INTO pix_photos (folder_id, name, status, category, file_size, taken_at, orientation, width, height, format) "
+                          "VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?)",
+                          (album_id, final, cat, path.stat().st_size, info["when"], info["orientation"], info["w"], info["h"], fmt))
+        added.append({"id": cur.lastrowid, "name": final})
     return added

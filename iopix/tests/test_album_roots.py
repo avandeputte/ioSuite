@@ -18,7 +18,7 @@ def test_default_single_root_uses_photos_root(client, lib):
 
 def test_override_maps_the_recorded_path(client, lib, tmp_path):
     with library() as con:
-        recorded = con.execute("SELECT specificPath FROM AlbumRoots").fetchone()[0]
+        recorded = con.execute("SELECT specificPath FROM pix_roots").fetchone()[0]
     r = client.post("/api/settings", json={"album_roots": {recorded: str(tmp_path)}})
     assert r.status_code == 200 and r.json()["album_roots"] == {recorded.rstrip("/"): str(tmp_path)}
     with library() as con:

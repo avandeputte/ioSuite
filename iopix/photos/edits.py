@@ -18,7 +18,6 @@ import shutil
 import subprocess
 import tempfile
 import threading
-import time
 
 from iopix import config, events
 from iopix.library import db as libdb, writes
@@ -72,7 +71,7 @@ def available() -> bool:
 # programs commonly read it from, so the photo says the same thing wherever it is opened.
 # --------------------------------------------------------------------------
 
-# Metadata template fields: property name in ImageCopyright -> XMP tag, in-file tag(s).
+# Metadata template fields: property name in pix_photo_credits -> XMP tag, in-file tag(s).
 # dc:creator is a list, dc:rights a language alternative.
 TEMPLATE_FIELDS = {
     "creator": ("XMP-dc:Creator", ["IFD0:Artist", "IPTC:By-line", "XMP-tiff:Artist"]),
@@ -319,8 +318,6 @@ def apply(photos: list, changes: dict, per_photo: dict = None) -> dict:
     changes = dict(changes)
     per_photo = dict(per_photo or {})
     shift = changes.pop("shift", None)
-    if "caption" in changes:
-        changes["caption_date"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     in_files = writes_files()
     failed, snaps = [], {}
     from iopix.photos import history  # lazy: photos.history -> photos.edits would be an import cycle
@@ -394,17 +391,16 @@ def _current_values(ids: list) -> dict:
     try:
         for part in chunked(ids, 500):
             chunk = ",".join(str(int(x)) for x in part)
-            for pid, rating, title, caption, taken, lat, lon, alt in con.execute(
-                    f"SELECT id, rating, title, caption, taken, lat, lon, alt FROM photos WHERE id IN ({chunk})"):
+            for pid, rating, title, caption, taken, lat, lon, alt, dprec in con.execute(
+                    f"SELECT id, rating, title, caption, taken, lat, lon, alt, dprec FROM photos WHERE id IN ({chunk})"):
                 out[pid] = {"rating": max(rating or 0, 0), "title": title or "", "caption": caption or "", "taken": taken,
-                            "gps": {"lat": lat, "lon": lon, "alt": alt} if lat is not None else None, "tags": []}
+                            "gps": {"lat": lat, "lon": lon, "alt": alt} if lat is not None else None, "tags": [],
+                            "date_precision": dateprecision.NAMES.get(dprec, "exact")}
             for pid, full in con.execute(f"SELECT pt.photo_id, t.full FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id IN ({chunk})"):
                 if pid in out:
                     out[pid]["tags"].append(full)
     finally:
         con.close()
-    for v in out.values():
-        v["date_precision"] = dateprecision.of_paths(v["tags"]) or "exact"
     return out
 
 
@@ -423,7 +419,7 @@ def _log_edits(ok: list, photos: list, mine: dict, before: dict, snaps: dict, in
         if ch.get("remove_tags"):
             undo["add_tags"] = [t for t in ch["remove_tags"] if t in b.get("tags", [])]
         rows.append({"photo_id": pid, "action": "edit", "summary": history.describe_edit(b, ch),
-                     "details": {"before": {k: b.get(k) for k in ch if k in b}, "after": {k: v for k, v in ch.items() if k != "caption_date"},
+                     "details": {"before": {k: b.get(k) for k in ch if k in b}, "after": dict(ch),
                                  "written_to": "sidecar and file" if in_files else "sidecar"},
                      "undo": undo or None, "sidecar": snaps.get(pid), "path": paths.get(pid)})
     history.record(rows)
@@ -466,7 +462,7 @@ def library_state(photo_ids: list) -> dict:
         v["gps"] = None
     src = libdb.connect()
     try:  # the position at full precision (db_values rounds it for comparing)
-        for pid, lat, lon, alt in in_chunks(src, "SELECT imageid, latitudeNumber, longitudeNumber, altitude FROM ImagePositions WHERE imageid IN ({ids})", map(int, photo_ids)):
+        for pid, lat, lon, alt in in_chunks(src, "SELECT photo_id, latitude, longitude, altitude FROM pix_photo_positions WHERE photo_id IN ({ids})", map(int, photo_ids)):
             if pid in vals and lat is not None and lon is not None:
                 vals[pid]["gps"] = {"lat": float(lat), "lon": float(lon), "alt": float(alt) if alt is not None else None}
     finally:

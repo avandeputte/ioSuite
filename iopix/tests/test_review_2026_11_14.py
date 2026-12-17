@@ -21,7 +21,7 @@ def _path(pid):
 def _row(db, pid):
     con = library(db)
     try:
-        return con.execute("SELECT album, name, status, modificationDate, uniqueHash FROM Images WHERE id = ?", (pid,)).fetchone()
+        return con.execute("SELECT folder_id, name, status, file_time, fingerprint FROM pix_photos WHERE id = ?", (pid,)).fetchone()
     finally:
         con.close()
 
@@ -34,7 +34,7 @@ def test_a_trash_in_the_background_names_who_did_it(client, lib):
     e = client.get(f"/api/history?photo={pid}&limit=1").json()["entries"][0]
     assert e["action"] == "trashed" and e["user"] == "visitor", e  # open mode: the request's name, not "system"
     index.build()
-    assert client.post("/api/trash/restore", json={"infos": j["infos"]}).json()["restored"] == [pid]
+    assert client.post("/api/trash/restore", json={"ids": j["trashed"]}).json()["restored"] == [pid]
 
 
 def test_a_move_whose_sidecar_cannot_follow_goes_back(client, lib, monkeypatch):
@@ -100,9 +100,6 @@ def test_the_scanner_rereads_a_file_the_viewer_changed(client, lib):
         s = scanner.scan()
         assert s["error"] is None and s["modified"] >= 1, s
         row = _row(lib, pid)
-        con = library(lib)
-        version = scanner.hash_version(con)
-        con.close()
-        assert row[3] and row[4] == scanner.unique_hash(str(path), version)
+        assert row[3] and row[4] == scanner.fingerprint(str(path))
     finally:
         client.post(f"/api/history/{e['id']}/restore", json={"kind": "undo"})

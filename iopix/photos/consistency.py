@@ -130,7 +130,7 @@ def _boxed_people(ids: list) -> dict:
         tags = libdb.tag_tree(src)
         for part in chunked(ids, 500):
             chunk = ",".join(str(int(x)) for x in part)
-            for pid, tid in src.execute(f"SELECT imageid, tagid FROM ImageTagProperties WHERE imageid IN ({chunk}) AND property IN ('tagRegion', 'autodetectedFace')"):
+            for pid, tid in src.execute(f"SELECT photo_id, person_id FROM pix_faces WHERE photo_id IN ({chunk}) AND state = 'confirmed'"):
                 if tid in tags:
                     out.setdefault(pid, set()).add(libdb.tag_path(tags, tid))
     finally:
@@ -146,22 +146,13 @@ def db_values(photo_ids: list) -> dict:
         tags = libdb.tag_tree(src)
         for part in chunked(photo_ids, 500):
             chunk = ",".join(str(int(x)) for x in part)
-            for pid, rating in src.execute(f"SELECT imageid, rating FROM ImageInformation WHERE imageid IN ({chunk})"):
-                out[pid] = {**_blank(), "rating": rating}
-            for pid, tid in src.execute(f"SELECT imageid, tagid FROM ImageTags WHERE imageid IN ({chunk})"):
+            for pid, rating, title, caption, taken in src.execute(f"SELECT id, rating, title, caption, taken_at FROM pix_photos WHERE id IN ({chunk})"):
+                out[pid] = {**_blank(), "rating": rating or 0, "title": title or "", "caption": caption or "", "taken": _taken(taken)}
+            for pid, tid in src.execute(f"SELECT photo_id, tag_id FROM pix_photo_tags WHERE photo_id IN ({chunk})"):
                 d = out.setdefault(pid, _blank())
                 if tid in tags:
                     d["tags"].append(libdb.tag_path(tags, tid))
-            for pid, typ, text in src.execute(
-                    f"SELECT imageid, type, comment FROM ImageComments WHERE language = 'x-default' AND type IN (1, 3) "
-                    f"AND imageid IN ({chunk}) ORDER BY CASE WHEN author IS NULL OR author = '' THEN 0 ELSE 1 END, id"):
-                d = out.setdefault(pid, _blank())
-                key = "title" if typ == 3 else "caption"
-                if not d[key]:
-                    d[key] = text or ""
-            for pid, created in src.execute(f"SELECT imageid, creationDate FROM ImageInformation WHERE imageid IN ({chunk})"):
-                out.setdefault(pid, _blank())["taken"] = _taken(created)
-            for pid, lat, lon, alt in src.execute(f"SELECT imageid, latitudeNumber, longitudeNumber, altitude FROM ImagePositions WHERE imageid IN ({chunk})"):
+            for pid, lat, lon, alt in src.execute(f"SELECT photo_id, latitude, longitude, altitude FROM pix_photo_positions WHERE photo_id IN ({chunk})"):
                 out.setdefault(pid, _blank())["gps"] = _gps(lat, lon, alt)
     finally:
         src.close()
@@ -464,8 +455,6 @@ def sync(photo_ids: list, source: str, targets: list, fields: list = None) -> di
                 ch["remove_tags"] = [t for t in ch["remove_tags"] if not is_person(p["id"], t)]
             if "add_tags" in ch:
                 ch["add_tags"] = [t for t in ch["add_tags"] if not is_person(p["id"], t)]
-            if "caption" in ch:
-                ch["caption_date"] = time.strftime("%Y-%m-%dT%H:%M:%S")
             changes[p["id"]] = ch
         if changes:
             res = writes.apply_edits(changes)
@@ -484,8 +473,6 @@ def sync(photo_ids: list, source: str, targets: list, fields: list = None) -> di
             use = fields_for(src_vals)
             ch = {f: norm(f, src_vals.get(f)) for f in use if f not in ("tags", "taken", "gps")}
             ch.update({k: v for k, v in _changes_from(src_vals, [f for f in use if f in ("taken", "gps")], []).items()})
-            if "caption" in ch:
-                ch["caption_date"] = time.strftime("%Y-%m-%dT%H:%M:%S")
             tag_paths = None
             if "tags" in use:
                 kw = [t for t in norm("tags", src_vals.get("tags")) if not is_person(p["id"], t)]

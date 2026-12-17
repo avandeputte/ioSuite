@@ -3,8 +3,8 @@
 adjust(photo, params) renders the photo (upright) with the adjustments, saves it as <name>_v<n>.jpg in the same folder
 (JPEG at quality 95, its colour profile kept), copies the original's metadata into it (exiftool) and its sidecar beside
 it, and registers it in the library with the original's attributes (rating, keywords, captions, position,
-copyright; face regions too unless the picture was straightened). The two are linked by an ImageRelations row
-(the version derived from the original). The original file and its rows are not changed.
+credits; faces too unless the picture was straightened). The two are linked in the library (the version's row
+names its original). The original file and its rows are not changed.
 
 params: exposure (EV, -2..2), contrast and saturation (-100..100 %), warmth (-100..100), angle (degrees, -15..15,
 cropped to the largest upright rectangle), autolevel (bool).
@@ -24,7 +24,6 @@ from iopix import thumbs
 from iopix.library.db import LibraryError
 from iopix.faces import facemgr
 
-DERIVED_FROM = 1  # ImageRelations.type: the subject is a version of the object
 HEIC = thumbs.pillow_heif is not None
 
 
@@ -129,19 +128,18 @@ def adjust(pid: int, params: dict) -> dict:
         subprocess.run([*edits.exiftool_cmd(), "-q", "-m", "-overwrite_original", "-XMP-tiff:Orientation#=1",
                         *(["-XMP-mwg-rs:RegionInfo=", "-XMP-MP:RegionInfoMP="] if p["angle"] else []), edits.sidecar_path(dst)], capture_output=True, text=True, timeout=120)
     w, h = im.size
-    version = scanner.hash_version()
     # one transaction registers the file, copies the original's attributes and links the two as versions: if any of
     # it is refused, nothing is in the database and the new file goes again
     try:
         with writes.write_transaction() as con:
             vid = folders.register(album, [folders.staged_entry(Path(dst))], con=con)[0]["id"]
             scanner.copy_attributes(con, int(pid), vid)
-            con.execute("UPDATE ImageInformation SET width = ?, height = ?, orientation = 1, format = 'JPG', colorDepth = 8, colorModel = 5 WHERE imageid = ?", (w, h, vid))
             if p["angle"]:
-                con.execute("DELETE FROM ImageTagProperties WHERE imageid = ?", (vid,))
+                con.execute("DELETE FROM pix_faces WHERE photo_id = ?", (vid,))
             st = libdb.file_stamp(dst)
-            con.execute("UPDATE Images SET uniqueHash = ?, fileSize = ?, modificationDate = ? WHERE id = ?", (scanner.unique_hash(dst, version), st[1], st[0], vid))
-            con.execute("INSERT INTO ImageRelations (subject, object, type) VALUES (?, ?, ?)", (vid, int(pid), DERIVED_FROM))
+            con.execute("UPDATE pix_photos SET width = ?, height = ?, orientation = 1, format = 'JPG', fingerprint = ?, file_size = ?, file_time = ? WHERE id = ?",
+                        (w, h, scanner.fingerprint(dst), st[1], st[0], vid))
+            con.execute("INSERT INTO pix_photo_versions (photo_id, original_id) VALUES (?, ?)", (vid, int(pid)))
     except BaseException:
         for f in (dst, edits.sidecar_path(dst)):
             try:
@@ -158,7 +156,7 @@ def adjust(pid: int, params: dict) -> dict:
 
 
 def versions_of(pid: int) -> list:
-    """[{id, role}] of the photo's version family (ImageRelations), the photo included."""
+    """[{id, role}] of the photo's version family (its original, and every version made from either), the photo included."""
     con = libdb.connect()
     try:
         seen, todo, out = set(), [int(pid)], []
@@ -167,17 +165,17 @@ def versions_of(pid: int) -> list:
             if x in seen:
                 continue
             seen.add(x)
-            for (o,) in con.execute("SELECT object FROM ImageRelations WHERE subject = ? AND type = ?", (x, DERIVED_FROM)):
+            for (o,) in con.execute("SELECT original_id FROM pix_photo_versions WHERE photo_id = ?", (x,)):
                 todo.append(o)
-            for (s,) in con.execute("SELECT subject FROM ImageRelations WHERE object = ? AND type = ?", (x, DERIVED_FROM)):
+            for (s,) in con.execute("SELECT photo_id FROM pix_photo_versions WHERE original_id = ?", (x,)):
                 todo.append(s)
         if len(seen) == 1:
             return []
-        status = dict(libdb.in_chunks(con, "SELECT id, status FROM Images WHERE id IN ({ids})", seen))
-        parents = {s for (s,) in libdb.in_chunks(con, "SELECT subject FROM ImageRelations WHERE subject IN ({ids}) AND type = ?", seen, params_after=(DERIVED_FROM,))}
+        status = dict(libdb.in_chunks(con, "SELECT id, status FROM pix_photos WHERE id IN ({ids})", seen))
+        made = {s for (s,) in libdb.in_chunks(con, "SELECT photo_id FROM pix_photo_versions WHERE photo_id IN ({ids})", seen)}
         for x in sorted(seen):
             if status.get(x) == 1:
-                out.append({"id": x, "role": "version" if x in parents else "original"})
+                out.append({"id": x, "role": "version" if x in made else "original"})
         return out
     except Exception:
         return []

@@ -48,8 +48,8 @@ def scene(lib):
     assert _kind(photo, rect)[0] == "unknown"
     yield {"photo": photo, "rect": rect, "ann": people[0], "ben": people[1]}
     con = library(lib)
-    con.execute("DELETE FROM ImageTagProperties WHERE imageid = ?", (photo,))
-    con.execute("DELETE FROM ImageTags WHERE imageid = ? AND tagid IN (?, ?)", (photo, *people))
+    con.execute("DELETE FROM pix_face_regions WHERE photo_id = ?", (photo,))
+    con.execute("DELETE FROM pix_photo_tags WHERE photo_id = ? AND tag_id IN (?, ?)", (photo, *people))
     con.commit()
     con.close()
     clear()
@@ -149,7 +149,7 @@ def test_new_photos_are_looked_at_without_being_asked(client, lib, monkeypatch):
         assert found["n"] == 1, "the runtime hears of the new faces (the pages, face grouping)"
         assert facedetect.coverage() == len(stills)
         con = library(lib)
-        assert con.execute("SELECT count(*) FROM ImageTagProperties WHERE imageid = ? AND property = 'autodetectedFace'", (photos[0],)).fetchone()[0] == 1
+        assert con.execute("SELECT count(*) FROM pix_face_regions WHERE photo_id = ? AND property = 'autodetectedFace'", (photos[0],)).fetchone()[0] == 1
         con.close()
         # nothing new: the job ends without a run, and the last run's report stays
         assert facedetect.auto() is True
@@ -158,7 +158,7 @@ def test_new_photos_are_looked_at_without_being_asked(client, lib, monkeypatch):
     finally:
         pixsetting("AUTO_FACES", "")
         con = library(lib)
-        con.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND property = 'autodetectedFace'", (photos[0],))
+        con.execute("DELETE FROM pix_face_regions WHERE photo_id = ? AND property = 'autodetectedFace'", (photos[0],))
         con.commit()
         con.close()
         with appdb.writer() as con:

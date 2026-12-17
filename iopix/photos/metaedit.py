@@ -9,7 +9,7 @@ write(photo, changes) changes: [{group, tag, value}] ("" removes the field).
     library says what the metadata says. Every change is in the change log, with the sidecar and the original
     file kept for restore.
 reread(photo): the library's rows of the photo filled again from its file and sidecar (camera, dates, position,
-    comments, copyright, keywords, faces).
+    title and caption, credits, keywords, faces).
 """
 import json
 import os
@@ -162,34 +162,11 @@ def reread(pid: int) -> dict:
     if not meta.get(p["path"]):  # a rewrite from nothing would empty the photo's tags, faces, caption and position
         raise LibraryError("The file's metadata could not be read, so nothing was changed in the library")
     with libdb.reader() as con:
-        cat = con.execute("SELECT category FROM Images WHERE id = ?", (p["id"],)).fetchone()
-        version = scanner.hash_version(con)
+        cat = con.execute("SELECT category FROM pix_photos WHERE id = ?", (p["id"],)).fetchone()
     rows = scanner.rows_for(p["path"], meta[p["path"]], cat[0] if cat else 1)
     with index.writing([p["id"]]), writes.write_transaction() as con:  # (the index rewrites this photo's rows only)
-        # what files and sidecars do not hold, and a reread must not lose: captions in other languages, and the faces
-        # the library alone holds (unknown, ignored and suggested ones)
-        keep_comments = con.execute("SELECT type, language, author, date, comment FROM ImageComments WHERE imageid = ? AND language != 'x-default'",
-                                    (p["id"],)).fetchall()
-        keep_faces = con.execute("SELECT tagid, property, value FROM ImageTagProperties WHERE imageid = ? AND property IN "
-                                 "('autodetectedFace', 'autodetectedPerson', 'ignoredFace')", (p["id"],)).fetchall()
-        tags = scanner.Tags(con)
-        try:
-            special = facemgr.special_tags(con)
-        except LibraryError:
-            special = {}
-        scanner.write_rows(con, p["id"], rows, tags, special, full=True)
-        for c in keep_comments:
-            if not con.execute("SELECT 1 FROM ImageComments WHERE imageid = ? AND type = ? AND language = ? AND coalesce(author, '') = coalesce(?, '')",
-                               (p["id"], c[0], c[1], c[2])).fetchone():
-                con.execute("INSERT INTO ImageComments (imageid, type, language, author, date, comment) VALUES (?,?,?,?,?,?)", (p["id"], *c))
-        named = {v for (v,) in con.execute("SELECT value FROM ImageTagProperties WHERE imageid = ? AND property = 'tagRegion'", (p["id"],))}
-        for tid, prop, val in keep_faces:
-            rect = val.split(",", 2)[2] if prop == "autodetectedPerson" and val.count(",") >= 2 else val
-            if rect in named:  # that face is named in the file now
-                continue
-            if not con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?", (p["id"], tid, prop, val)).fetchone():
-                con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", (p["id"], tid, prop, val))
+        scanner.write_rows(con, p["id"], rows, scanner.Tags(con), full=True)  # faces nobody named are the library's alone and stay
         st = libdb.file_stamp(p["path"])
-        con.execute("UPDATE Images SET uniqueHash = ?, fileSize = ?, modificationDate = ? WHERE id = ?",
-                    (scanner.unique_hash(p["path"], version), st[1] if st else None, st[0] if st else None, p["id"]))
+        con.execute("UPDATE pix_photos SET fingerprint = COALESCE(?, fingerprint), file_size = ?, file_time = ? WHERE id = ?",
+                    (scanner.fingerprint(p["path"]), st[1] if st else None, st[0] if st else None, p["id"]))
     return {"id": p["id"]}

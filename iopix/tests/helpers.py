@@ -115,8 +115,7 @@ def wait_for(pred, timeout=5.0):
 # --- library probes used by more than one module --------------------------------------------------
 
 def library(lib=None):
-    """A connection to the library tables (iopix/library), under the names the code uses for them. It is a connection of
-    its own that commits each statement, so a test sees what the app wrote a moment ago and the app sees what the test
+    """A connection to the library tables (iopix/library). It is a connection of its own that commits each statement, so a test sees what the app wrote a moment ago and the app sees what the test
     wrote; commit() still tells the search index that the library changed. With the browser tests' `lib` it is the
     library of their server (another database, lib["db"])."""
     from iopix.data import appdb
@@ -134,8 +133,8 @@ def _src(lib):
     (path, photo id)."""
     con = library(lib)
     try:
-        rows = con.execute("SELECT i.id, a.relativePath, i.name, i.fileSize FROM Images i JOIN Albums a ON a.id = i.album "
-                           "WHERE i.status = 1 AND i.fileSize > 20000 AND lower(i.name) LIKE '%.jpg' ORDER BY i.id").fetchall()
+        rows = con.execute("SELECT i.id, a.path, i.name, i.file_size FROM pix_photos i JOIN pix_folders a ON a.id = i.folder_id "
+                           "WHERE i.status = 1 AND i.file_size > 20000 AND lower(i.name) LIKE '%.jpg' ORDER BY i.id").fetchall()
     finally:
         con.close()
     for pid, rel, name, size in rows:
@@ -173,10 +172,9 @@ def _cleanup(client, lib, rels):
     root = Path(lib["root"])
     con = library(lib)
     for rel in rels:
-        for (aid,) in con.execute("SELECT id FROM Albums WHERE relativePath = ? OR relativePath LIKE ?", (rel, rel + "/%")).fetchall():
-            con.execute("DELETE FROM ImageInformation WHERE imageid IN (SELECT id FROM Images WHERE album = ?)", (aid,))
-            con.execute("DELETE FROM Images WHERE album = ?", (aid,))
-            con.execute("DELETE FROM Albums WHERE id = ?", (aid,))
+        for (aid,) in con.execute("SELECT id FROM pix_folders WHERE path = ? OR path LIKE ?", (rel, rel + "/%")).fetchall():
+            con.execute("DELETE FROM pix_photos WHERE folder_id = ?", (aid,))
+            con.execute("DELETE FROM pix_folders WHERE id = ?", (aid,))
         shutil.rmtree(root / rel.strip("/"), ignore_errors=True)
     con.commit(); con.close()
     try:
@@ -186,36 +184,33 @@ def _cleanup(client, lib, rels):
 
 
 def _face_jpeg(lib):
-    """(photo id, path, (tagid, rect), (w, h, orientation)) of a JPEG with a confirmed face region."""
-    from iopix.data import index
+    """(photo id, path, (person's tag id, (x, y, w, h)), (w, h, orientation)) of a JPEG with a named face."""
     con = library(lib)
     try:
         for pid in lib["with_faces"]:
-            row = con.execute("SELECT i.name, a.relativePath, ii.width, ii.height, ii.orientation FROM Images i JOIN Albums a ON a.id = i.album "
-                              "LEFT JOIN ImageInformation ii ON ii.imageid = i.id WHERE i.id = ? AND i.status = 1", (pid,)).fetchone()
+            row = con.execute("SELECT i.name, a.path, i.width, i.height, i.orientation FROM pix_photos i JOIN pix_folders a ON a.id = i.folder_id "
+                              "WHERE i.id = ? AND i.status = 1", (pid,)).fetchone()
             if not row or not row[0].lower().endswith((".jpg", ".jpeg")) or not row[2]:
                 continue
-            reg = con.execute("SELECT tagid, value FROM ImageTagProperties WHERE imageid = ? AND property = 'tagRegion'", (pid,)).fetchone()
+            reg = con.execute("SELECT person_id, x, y, w, h FROM pix_faces WHERE photo_id = ? AND state = 'confirmed' ORDER BY id", (pid,)).fetchone()
             if not reg:
                 continue
             path = Path(lib["root"]) / row[1].strip("/") / row[0]
             if path.exists():
-                m = index.RECT_RE.search(reg[1])
-                return pid, path, (reg[0], tuple(map(int, m.groups()))), (row[2], row[3], row[4] or 1)
+                return pid, path, (reg[0], tuple(reg[1:])), (row[2], row[3], row[4] or 1)
     finally:
         con.close()
     pytest.skip("no JPEG with a face region in the test library")
 
 
 def _info(lib, pid):
-    """(width/height/orientation, fileSize/modificationDate, {tagid: rect}) of a photo in the library."""
-    from iopix.data import index
+    """(width/height/orientation, file_size/file_time, {person's tag id: (x, y, w, h)}) of a photo in the library."""
     con = library(lib)
     try:
-        ii = con.execute("SELECT width, height, orientation FROM ImageInformation WHERE imageid = ?", (pid,)).fetchone()
-        im = con.execute("SELECT fileSize, modificationDate FROM Images WHERE id = ?", (pid,)).fetchone()
-        regs = con.execute("SELECT tagid, value FROM ImageTagProperties WHERE imageid = ? AND property = 'tagRegion'", (pid,)).fetchall()
-        return tuple(ii) if ii else ii, tuple(im) if im else im, {t: tuple(map(int, index.RECT_RE.search(v).groups())) for t, v in regs}
+        ii = con.execute("SELECT width, height, orientation FROM pix_photos WHERE id = ?", (pid,)).fetchone()
+        im = con.execute("SELECT file_size, file_time FROM pix_photos WHERE id = ?", (pid,)).fetchone()
+        regs = con.execute("SELECT person_id, x, y, w, h FROM pix_faces WHERE photo_id = ? AND state = 'confirmed'", (pid,)).fetchall()
+        return tuple(ii) if ii else ii, tuple(im) if im else im, {r[0]: tuple(r[1:]) for r in regs}
     finally:
         con.close()
 

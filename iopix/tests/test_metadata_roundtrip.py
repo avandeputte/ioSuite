@@ -19,7 +19,7 @@ def _photo(lib, ext=(".jpg", ".jpeg")):
     from iopix.photos import importer
     con = library(lib)
     try:
-        rows = con.execute("SELECT id, name FROM Images WHERE status = 1 AND category = 1 ORDER BY id DESC").fetchall()
+        rows = con.execute("SELECT id, name FROM pix_photos WHERE status = 1 AND category = 1 ORDER BY id DESC").fetchall()
     finally:
         con.close()
     pid = next(i for i, n in rows if n.lower().endswith(ext))
@@ -46,7 +46,7 @@ def _read(path, *tags):
 def pid_tag(lib):
     con = library(lib)
     try:
-        person = con.execute("SELECT tagid FROM TagProperties WHERE property = 'person' AND value != '' LIMIT 1").fetchone()[0]
+        person = con.execute("SELECT id FROM pix_tags WHERE person = 1 ORDER BY id LIMIT 1").fetchone()[0]
     finally:
         con.close()
     return person
@@ -99,7 +99,7 @@ def test_faces_and_person_tags_round_trip(client, lib, pid_tag):
     assert _diff(p) == {}, _diff(p)
     # renamed person: the sidecar's region name and tag list follow, and the person's name in the library too
     con = library(lib)
-    old = con.execute("SELECT name FROM Tags WHERE id = ?", (pid_tag,)).fetchone()[0]
+    old = con.execute("SELECT name FROM pix_tags WHERE id = ?", (pid_tag,)).fetchone()[0]
     con.close()
     tagmanager.apply({"op": "rename", "id": pid_tag, "name": old + " Zz"}, queue=False)
     try:
@@ -108,7 +108,7 @@ def test_faces_and_person_tags_round_trip(client, lib, pid_tag):
         names = side.get("RegionName") if isinstance(side.get("RegionName"), list) else [side.get("RegionName")]
         assert old + " Zz" in names, side
         con = library(lib)
-        assert con.execute("SELECT value FROM TagProperties WHERE tagid = ? AND property = 'person'", (pid_tag,)).fetchone()[0] == old + " Zz"
+        assert con.execute("SELECT name, person FROM pix_tags WHERE id = ?", (pid_tag,)).fetchone() == (old + " Zz", 1), "renamed, still a person"
         con.close()
         assert _diff(p) == {}, _diff(p)
     finally:
@@ -137,8 +137,8 @@ def test_a_sync_or_an_old_sidecar_never_takes_a_person_off(client, lib, pid_tag)
         c.commit(); c.close()
         consistency.sync([p["id"]], "sidecar", ["db"], ["tags"])
         con = library(lib)
-        assert con.execute("SELECT 1 FROM ImageTags WHERE imageid = ? AND tagid = ?", (p["id"], pid_tag)).fetchone(), "the person stays"
-        assert con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = 'tagRegion'", (p["id"], pid_tag)).fetchone(), "and the face box"
+        assert con.execute("SELECT 1 FROM pix_photo_tags WHERE photo_id = ? AND tag_id = ?", (p["id"], pid_tag)).fetchone(), "the person stays"
+        assert con.execute("SELECT 1 FROM pix_faces WHERE photo_id = ? AND person_id = ? AND state = 'confirmed'", (p["id"], pid_tag)).fetchone(), "and the face box"
         con.close()
         _ = con
     finally:
@@ -177,7 +177,7 @@ def test_an_approximate_position_keeps_its_accuracy_everywhere(client, lib):
             time.sleep(0.25)
         assert d["extra"]["gpsAccuracy"] == 2000, "shown as approximate"
         con = library(lib)
-        assert con.execute("SELECT accuracy FROM ImagePositions WHERE imageid = ?", (p["id"],)).fetchone()[0] == 2000
+        assert con.execute("SELECT accuracy FROM pix_photo_positions WHERE photo_id = ?", (p["id"],)).fetchone()[0] == 2000
         con.close()
         assert _diff(p) == {}, _diff(p)
         client.post("/api/edit", json={"ids": [p["id"]], "changes": {"gps": {"lat": 40.3834, "lon": -80.0459, "alt": 300}}})
@@ -197,12 +197,12 @@ def test_a_file_iopix_writes_into_takes_its_new_fingerprint_at_once(client, lib)
     def row():
         con = library(lib)
         try:
-            return con.execute("SELECT uniqueHash, fileSize FROM Images WHERE id = ?", (p["id"],)).fetchone()
+            return con.execute("SELECT fingerprint, file_size FROM pix_photos WHERE id = ?", (p["id"],)).fetchone()
         finally:
             con.close()
 
     def on_disk():
-        return scanner.unique_hash(p["path"], scanner.hash_version()), os.path.getsize(p["path"])
+        return scanner.fingerprint(p["path"]), os.path.getsize(p["path"])
 
     was = client.get(f"/api/photo/{p['id']}").json()["caption"]
     assert client.post("/api/settings", json={"write_files": True}).status_code == 200

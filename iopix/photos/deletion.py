@@ -6,8 +6,8 @@ their folder path, with manifest.json listing what was deleted (path, id, hash, 
 tags).
 
 Then, in this order, so a failure never leaves a photo half deleted in the library:
-1. one transaction removes the Images row and every row about the photo (information, metadata,
-   position, video, captions, copyright, properties, tags, faces) and clears it as a tag's or folder's
+1. one transaction removes the photo's row and every row about it (camera,
+   position, video, credits, properties, tags, faces, versions) and clears it as a tag's or folder's
    picture;
 2. the file and its sidecars are removed from the disk: "photo.jpg.xmp" always, and "photo.xmp" when no
    other file in the folder shares that base name;
@@ -31,12 +31,11 @@ from iopix.ai import semantic
 
 log = logging.getLogger("iopix.photos.deletion")
 BACKUP_DIR = config.DATA_DIR / "deleted-photos"
-PHOTO_TABLES = ("ImageInformation", "ImageMetadata", "ImagePositions", "VideoMetadata", "ImageComments", "ImageCopyright",
-                "ImageProperties", "ImageTags", "ImageTagProperties")
+PHOTO_TABLES = ("pix_photo_camera", "pix_photo_positions", "pix_photo_video", "pix_photo_credits", "pix_photo_properties", "pix_photo_tags", "pix_faces")
 VIEWER_TABLES = (("pix_favorite_photos", "photo_id"), ("pix_album_photos", "photo_id"), ("pix_ai_scans", "photo_id"), ("pix_ai_quality", "photo_id"),
                  ("pix_ai_text", "photo_id"), ("pix_ai_face_count", "photo_id"), ("pix_ai_objects", "photo_id"), ("pix_ai_descriptions", "photo_id"), ("pix_ai_looks", "photo_id"), ("pix_ai_face_ages", "photo_id"),
                  ("pix_ai_face_embeddings", "photo_id"), ("pix_ai_person_references", "photo_id"), ("pix_metadata_check", "photo_id"), ("pix_image_data_checksums", "photo_id"), ("pix_quality_accepted", "photo_id"),
-                 ("pix_ai_similar_photos", "photo_id"), ("pix_ai_similar_photos", "similar_photo_id"))
+                 ("pix_ai_similar_photos", "photo_id"), ("pix_ai_similar_photos", "similar_photo_id"), ("pix_face_rejections", "photo_id"))
 
 
 def _roots() -> list:
@@ -48,7 +47,7 @@ def _roots() -> list:
 
 
 def _root_of(path: str) -> Path:
-    """The album root this file sits in (the first root when none matches, as before there were several)."""
+    """The library folder this file sits in (the first one when none matches)."""
     p = Path(path)
     for r in _roots():
         try:
@@ -85,7 +84,7 @@ def delete(photos: list) -> dict:
     with libdb.reader() as rcon:
         where = {r["id"]: r["path"] for r in organize._rows(rcon, [int(p["id"]) for p in photos])}
     manifest, ok, failed = [], [], []
-    copied = {}  # where each copy in the backup came from: two album roots can hold the same relative path
+    copied = {}  # where each copy in the backup came from: two library folders can hold the same relative path
     moved = []
     for p in photos:
         now = where.get(int(p["id"]))
@@ -101,7 +100,7 @@ def delete(photos: list) -> dict:
             for f in files:
                 t = dest / _rel(f)
                 if copied.get(t, f) != f:
-                    raise OSError(f"another photo in this batch has the same path in another album root ({copied[t]}); delete them separately")
+                    raise OSError(f"another photo in this batch has the same path in another library folder ({copied[t]}); delete them separately")
                 t.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, t)
                 copied[t] = f
@@ -138,16 +137,16 @@ def delete(photos: list) -> dict:
 
 
 def drop_rows(con, ids: list):
-    """Every row of these photos in the library, inside the caller's transaction: the Images row and its child rows."""
+    """Every row of these photos in the library, inside the caller's transaction: the photo's row and the rows that hang from it."""
     ids = [int(i) for i in ids]
     for part in chunked(ids, 300):
         chunk = ",".join(map(str, part))
         for t in PHOTO_TABLES:
-            con.execute(f"DELETE FROM {t} WHERE imageid IN ({chunk})")
-        con.execute(f"DELETE FROM ImageRelations WHERE subject IN ({chunk}) OR object IN ({chunk})")  # the links to its versions
-        con.execute(f"UPDATE Tags SET icon = NULL WHERE icon IN ({chunk})")
-        con.execute(f"UPDATE Albums SET icon = NULL WHERE icon IN ({chunk})")
-        con.execute(f"DELETE FROM Images WHERE id IN ({chunk})")
+            con.execute(f"DELETE FROM {t} WHERE photo_id IN ({chunk})")
+        con.execute(f"DELETE FROM pix_photo_versions WHERE photo_id IN ({chunk}) OR original_id IN ({chunk})")  # the links to its versions
+        con.execute(f"UPDATE pix_tags SET cover_id = NULL WHERE cover_id IN ({chunk})")
+        con.execute(f"UPDATE pix_folders SET cover_id = NULL WHERE cover_id IN ({chunk})")
+        con.execute(f"DELETE FROM pix_photos WHERE id IN ({chunk})")
 
 
 def forget(ids: list):

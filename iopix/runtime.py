@@ -16,6 +16,7 @@ from iopix.ai import analysis, concepts
 from iopix import config, events, jobs, thumbs
 from iopix.faces import ages, facedetect, facevecs
 from iopix.data import index, appdb
+from iopix.library import convert
 from iopix.ai.semantic import enabled as semantic_enabled, semantic
 from iopix.data.query import build_where
 from iosuite_shared import admin as suite_admin, live
@@ -223,6 +224,8 @@ def refresh(initial=False):
             if source != state.get("source"):
                 if state.get("source") is not None:  # not the first look after a start: photos came, went or changed
                     live.changed("iopix", "photos")  # the start page's strip and the other apps' pages ask again
+                else:  # the first look after a start: what a one-time conversion of the library left to do
+                    threading.Thread(target=convert.finish, name="library-convert", daemon=True).start()
                 state["source"] = source
                 start_prewarm()
                 threading.Thread(target=compute_tag_covers, args=(source,), daemon=True).start()

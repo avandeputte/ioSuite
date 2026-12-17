@@ -72,17 +72,17 @@ def test_detect_endpoint_adds_only_unmarked_faces(client, lib, monkeypatch):
     monkeypatch.setattr(facedetect, "detect_photo", lambda path, W, H: [overlapping, fresh])
     db = lib
     c = library(db)
-    before = c.execute("SELECT count(*) FROM ImageTagProperties WHERE imageid = ?", (pid,)).fetchone()[0]
+    before = c.execute("SELECT count(*) FROM pix_face_regions WHERE photo_id = ?", (pid,)).fetchone()[0]
     c.close()
     r = client.post("/api/faces/detect", json={"ids": [pid]})
     assert r.status_code == 200, r.text
     j = r.json()
     assert j["done"] and j["found"] == 2 and j["added"] == 1, j
     c = library(db)
-    rows = c.execute("SELECT property, value FROM ImageTagProperties WHERE imageid = ?", (pid,)).fetchall()
+    rows = c.execute("SELECT property, value FROM pix_face_regions WHERE photo_id = ?", (pid,)).fetchall()
     assert len(rows) == before + 1
     assert any(p == "autodetectedFace" and f'x="{fresh[0]}" y="{fresh[1]}"' in v for p, v in rows), rows
-    c.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND property = 'autodetectedFace' AND value LIKE ?",
+    c.execute("DELETE FROM pix_face_regions WHERE photo_id = ? AND property = 'autodetectedFace' AND value LIKE ?",
               (pid, f'%x="{fresh[0]}" y="{fresh[1]}"%'))  # put the scratch library back
     c.commit()
     c.close()

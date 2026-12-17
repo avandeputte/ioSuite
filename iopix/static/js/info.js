@@ -105,7 +105,7 @@ function infoDate(c) {
     const span = n === 2 ? { from: `${y}-01-01`, to: `${y}-12-31`, sort: 'old' } : n === 1 ? { from: `${ym}-01`, to: `${ym}-${String(new Date(Date.UTC(+y, +ym.slice(5), 0)).getUTCDate()).padStart(2, '0')}`, sort: 'old' } : null;
     const text = fmtKnown(x.ts, n);
     return irow('calendar', span ? lnk(text, span) : text,
-      h('span', { class: 'approx', style: 'margin:4px 0 0', title: 'Saved with a placeholder date where a full date is required; the tag under “Date approximate” says how much is known' },
+      h('span', { class: 'approx', style: 'margin:4px 0 0', title: 'Saved with a placeholder date where a full date is required; the library keeps how much of it is known' },
         ['', 'Approximate date · the day is not known', 'Approximate date · only the year is known', `Sorted under ${dfDay.format(date(x.ts))}, a placeholder`][n]));
   };
   return show('date') ? [dateRow(d), d.dateSuggestion ? suggestRow(d) : null,

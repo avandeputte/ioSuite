@@ -45,7 +45,7 @@ def test_repairing_a_library_video_in_place(client, lib):
         assert r["fixed_by"] and repair._decodes(FF, path), r
         assert edits.file_backup_path(path).exists(), "the damaged original is kept"
         con = library(lib)
-        assert con.execute("SELECT fileSize FROM Images WHERE id = ?", (vid,)).fetchone()[0] == os.path.getsize(path)
+        assert con.execute("SELECT file_size FROM pix_photos WHERE id = ?", (vid,)).fetchone()[0] == os.path.getsize(path)
         con.close()
         assert repair.video(vid)["fixed_by"] is None, "a video that plays is left alone"
     finally:
@@ -55,7 +55,7 @@ def test_repairing_a_library_video_in_place(client, lib):
         from iopix.library import db as libdb
         st = libdb.file_stamp(path)
         con = library(lib)
-        con.execute("UPDATE Images SET uniqueHash = ?, fileSize = ?, modificationDate = ? WHERE id = ?",
+        con.execute("UPDATE pix_photos SET fingerprint = ?, file_size = ?, file_time = ? WHERE id = ?",
                     (scanner.unique_hash(path, scanner.hash_version()), st[1], st[0], vid))
         con.commit(); con.close()
         edits.file_backup_path(path).unlink(missing_ok=True)
