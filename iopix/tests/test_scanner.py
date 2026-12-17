@@ -141,12 +141,26 @@ def test_scan_finds_new_changed_and_vanished_files(client, lib, tmp_path):
         con = _db(lib)
         assert con.execute("SELECT file_size FROM pix_photos WHERE id = ?", (nid,)).fetchone()[0] == added.stat().st_size
         con.close()
-        # gone from disk: status 3 and out of its folder
+        # gone from disk: status 3 and out of its folder; the folder, still on disk, keeps its row
         added.unlink()
         s = scanner.scan()
         assert s["removed"] == 1, s
         con = _db(lib)
         assert con.execute("SELECT status, folder_id FROM pix_photos WHERE id = ?", (nid,)).fetchone() == (3, None)
+        assert con.execute("SELECT count(*) FROM pix_folders WHERE path LIKE '/zz-scan-new%'").fetchone()[0] == 2
+        total = con.execute("SELECT count(*) FROM pix_folders").fetchone()[0]
+        con.close()
+        # a folder removed on disk does not stay behind as an empty one: its row goes, and its parent's stays
+        newdir.rmdir()
+        s = scanner.scan()
+        con = _db(lib)
+        assert [r[0] for r in con.execute("SELECT path FROM pix_folders WHERE path LIKE '/zz-scan-new%'")] == ["/zz-scan-new"]
+        con.close()
+        assert s["folders"] == total - 1, s
+        shutil.rmtree(root / "zz-scan-new")
+        scanner.scan()
+        con = _db(lib)
+        assert con.execute("SELECT count(*) FROM pix_folders WHERE path LIKE '/zz-scan-new%'").fetchone()[0] == 0
         con.close()
     finally:
         client.post("/api/settings", json={"scan_interval": 15})

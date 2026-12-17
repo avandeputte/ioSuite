@@ -181,6 +181,10 @@ body.filters-open #main { right: 340px; }
 .gbar { position: sticky; top: 0; z-index: 4; height: 48px; padding-left: 8px; display: flex; align-items: center; gap: 12px; color: var(--fg2); background: var(--bg); }  /* stays at the top while the grid scrolls: Select all is always at hand */
 .gbar .count { color: var(--fg); font-size: var(--fs-base); }
 .gbar .sp { flex: 1; }
+/* the words stay on one line; on a crowded bar (a search, with Download and Save search, on a laptop) the dates go */
+.gbar { container-type: inline-size; }
+.gbar .count, .gbar .count + span, .gbar .selall, .gbar .selnone, .gbar .pillbtn { white-space: nowrap; flex: none; }
+@container (max-width: 1100px) { .gbar:has(.dlbtn) .count + span { display: none; } }
 .gbar select, .modal select, .dateedit select, #selbar select { background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-s); height: 32px; padding: 0 6px; }
 #selbar select { height: 30px; }
 .modal select { margin-left: 6px; }
@@ -318,7 +322,8 @@ a.stat:hover { transform: translateY(-2px); box-shadow: 0 6px 18px color-mix(in 
 .lb-frame video { background: #000; }
 .lb-top { position: absolute; top: 0; left: 0; right: 0; height: 64px; display: flex; align-items: center; gap: 4px; padding: 0 12px; background: linear-gradient(rgba(0,0,0,.55), transparent); z-index: 3; transition: opacity .25s; }
 .lb-top .sp { flex: 1; }
-.lb-top .ttl { position: absolute; left: 50%; transform: translateX(-50%); max-width: 38%; text-align: center; font-size: var(--fs-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 6px #000; pointer-events: none; }
+/* centred over the picture, and never under the buttons: no wider than the room the eleven of them leave on either side (none on a narrow stage, where the info panel says the same) */
+.lb-top .ttl { position: absolute; left: 50%; transform: translateX(-50%); max-width: clamp(0px, calc(100% - 1000px), 38%); text-align: center; font-size: var(--fs-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 6px #000; pointer-events: none; }
 .sharemenu { min-width: 260px; }
 .sharemenu .fmi { display: block; color: inherit; }
 .sharemenu .fmi .muted { color: var(--fg2); }

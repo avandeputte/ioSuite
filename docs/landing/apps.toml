@@ -91,7 +91,7 @@ lede = "Browse, search, map and edit a library of photos from any browser, with 
 chips = ["Content and face search", "A map of every photo", "Edits in standard XMP", "iPhone, iPad, Mac and Apple TV", "MCP"]
 hero = "iopix-explore.jpg"
 hero_alt = "ioPix Explore: library totals, photos from this day in past years and a shuffle of older ones"
-alone = "ioPix needs the photos (a folder, read-only unless you turn on editing), a MariaDB or MySQL database for what it builds, and the Shared ioSuite database for its accounts."
+alone = "ioPix needs the photos (a folder it can write to, for the sidecars, imports and the trash; read-only is enough to browse), a MariaDB or MySQL database for what it builds, and the Shared ioSuite database for its accounts."
 appstore = "https://apple.co/3XBqfTQ"
 
 [[iopix.highlights]]
@@ -112,18 +112,21 @@ text = "Every geotagged photo on one map, and places worked out offline from the
 img = "iopix-map.jpg"
 alt = "ioPix map of geotagged photos"
 
+[[iopix.highlights]]
+title = "The family's library, and one of your own"
+text = "Editors and admins look after the family's library. Beside it, every account has a library only that person sees and changes, with a Family / Mine switch between the two; photos of one's own are given to the family, or offered for a parent to accept."
+img = "iopix-mine.jpg"
+alt = "ioPix showing a person's own library, with the Family / Mine switch on Mine"
+
 [[iopix.features]]
 title = "Search by what is in them"
 text = "Content search, text in the photos, objects and faces, with models that run on your own server. Each feature is optional and downloads its model when you turn it on."
 [[iopix.features]]
 title = "People"
-text = "Name the faces in your photos; with ioContact, a person can be a contact's photo."
-[[iopix.features]]
-title = "The family's library, and one of your own"
-text = "Editors and admins look after the family's library. Beside it, every account has a library only that person sees and changes, with a Family / Mine switch between the two; photos of one's own are given to the family, or offered for a parent to accept."
+text = "Faces in new photos are found as they arrive, and a name is suggested where a face clearly matches someone already named, for you to confirm; with ioContact, a person can be a contact's photo."
 [[iopix.features]]
 title = "Edit, with undo"
-text = "Ratings, titles, captions, tags, dates, locations and faces, with an edit log and undo for every change."
+text = "Ratings, titles, captions, tags, dates, locations and faces, with an edit log and undo for every change, and a trash for what you delete."
 [[iopix.features]]
 title = "Your files stay yours"
 text = "Point it at a folder of photos: the files stay where they are, and every edit is also written beside them as a standard XMP sidecar that other photo programs read."

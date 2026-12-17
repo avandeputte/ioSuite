@@ -20,10 +20,13 @@ photos and it keeps the library itself.
 
 - **Browse** by date, folder, album, person, place and tag; a viewer with an info panel (rating, caption, faces,
   tags, location); a map of every geotagged photo; places worked out offline from GPS positions.
+- **Add** photos from the browser, the iPhone's share sheet or a Mac's menu bar, or drop them into the folder with
+  any sync tool: ioPix finds what was added, changed or removed there by itself.
 - **Search** by what is in the photos (content search), by text in them, by objects and faces, with models that run on
   your own server. Each feature is optional and downloads its model when you turn it on.
 - **Edit** ratings, titles, captions, tags, dates, locations and faces: each change is kept in the library and written
   to an XMP sidecar, or into the file, where other programs read it, with an edit log and undo for every change.
+  Deleted photos go to a trash, to restore from or to empty.
 - **People**: faces in new photos are found as they arrive, and where a face clearly matches someone already named,
   the name is suggested for you to confirm; with ioContact, a person can be a contact's photo.
 - **A library of one's own**: beside the family's library, which editors and admins look after, every account has
@@ -32,9 +35,11 @@ photos and it keeps the library itself.
 
 ![The ioPix viewer with its info panel](../img/iopix-viewer.jpg)
 
+![A library of one's own in ioPix: the Family / Mine switch on Mine](../img/iopix-mine.jpg)
+
 ## On its own
 
-ioPix is a complete photo app. It needs the photos (a folder, read-only unless you turn on editing), a MariaDB or MySQL
+ioPix is a complete photo app. It needs the photos (a folder it can write to, for the sidecars, imports and the trash; read-only is enough to browse), a MariaDB or MySQL
 database for what it builds, and the Shared ioSuite database for its accounts.
 
 ## With the other apps
