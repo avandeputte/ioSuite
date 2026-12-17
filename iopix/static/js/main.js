@@ -1,10 +1,9 @@
 /** Startup: metadata, state, the first route. */
 import * as frame from '../../api/auth/frame.js';  // what every app's page has (iosuite_shared/static/frame.js)
-import { $, DOCK_MIN, NET, NO_CONNECTION, PREF, SETTINGS, api, fmtWhen, h, healSoon, icon, main, nf, norm, plural, sleep, store } from './core.js';
+import { $, DOCK_MIN, NET, NO_CONNECTION, PREF, SETTINGS, api, h, healSoon, icon, main, nf, norm, sleep, store } from './core.js';
 import { FILTER_VIEWS, NAV, NAV_LIBRARY, NAV_MANAGE, S, ST, applyAppName, applyBadgePref, loadState, onRoute, parseHash, pollSoon, themeFromAccount } from './state.js';
 import { initSearch } from './search.js';
 import { G } from './grid.js';
-import { dbDialog } from './editing.js';
 import { moreSheet, showAlbums } from './pages.js';
 import { loadUser, loginDialog, renderUserMenu } from './users.js';
 import { viewerDbPanel } from './settings.js';
@@ -29,7 +28,7 @@ export function indexMeta(meta) {
   S.placeRows = [...rows.values()];
 }
 /**
- * After a change to digiKam's database, wait for the server to rebuild its index and load the new metadata.
+ * After a change to the library, wait for the server to bring its index up to date and load the new metadata.
  * `until` can demand more than a version bump (e.g. that a new tag is present). Returns whether it happened.
  */
 export function awaitReindex(until = () => true, tries = 20, ms = 400) {
@@ -53,37 +52,13 @@ async function _awaitReindex(until, tries, ms) {
   }
   return false;
 }
-/** For admins: digiKam's database is unreachable (the viewer works from its copy of the library) or Sync with digiKam is off.
- *  Dismissed for this browser session, per episode. */
-/** The corner the cards stack in (the update card above digiKam's), made when the first card needs it. */
-function banners() { return $('#banners') || document.body.appendChild(h('div', { id: 'banners' })); }
-export function dkBanner(d) {  // exported for test_ui.py, which calls it through import()
-  let b = $('#dkbanner');
-  const show = d && S.IS_ADMIN && !d.none && (!d.sync || !d.reachable || d.conflict);  // no digiKam at all: nothing to warn about
-  const key = !show ? null : d.conflict ? 'conflict:' + d.localChanges : d.sync ? 'offline:' + d.since : 'off';
-  let dismissed = null; try { dismissed = sessionStorage.getItem('iopix.digikamBannerDismissed'); } catch { /* private mode */ }
-  if (!show || dismissed === key) { b?.remove(); return; }
-  if (b && b.dataset.key === key) return;
-  b?.remove();
-  const asOf = d.mirror?.taken ? fmtWhen(d.mirror.taken) : 'the last read';
-  const text = d.conflict
-    ? ['Changes made while sync was off', `${plural(d.localChanges, 'change')} made with Sync with digiKam off ${d.localChanges === 1 ? 'is' : 'are'} not in digiKam yet, so ${S.APP_NAME} keeps using its own library. Settings › Sync with digiKam merges them into digiKam, or replaces them with digiKam’s library.`]
-    : !d.sync
-    ? ['Sync with digiKam is off', `The library lives in ${S.APP_NAME}’s own tables and everything works there; digiKam’s database is not opened.`]
-    : ['digiKam’s database is unreachable', `Since ${fmtWhen(d.since)}. Showing the library as of ${asOf}; edits are saved to the sidecars and will be applied to digiKam when it is back.`];
-  b = h('div', { id: 'dkbanner', class: 'sysbanner', 'data-key': key },
-    h('span', { class: 'ic-wrap', style: 'background:var(--c-orange)' }, icon('wrench')),
-    h('div', null, h('b', null, text[0]), h('div', { class: 'muted' }, text[1], ' ', h('a', { href: '#/settings', class: 'lnk' }, 'Settings'))),
-    h('button', { class: 'iconbtn', title: 'Hide for now', onclick: () => { try { sessionStorage.setItem('iopix.digikamBannerDismissed', key); } catch { /* private mode */ } b.remove(); } }, icon('close')));
-  banners().append(b);
-}
 const LIVE_VIEWS = ['photos', 'people', 'places', 'folders', 'albums', 'tags', 'duplicates', 'detected', 'events', 'favorites'];
 /** A list page the library changed under is drawn again in place, keeping what was typed in its filter box. Not while
  *  the user is typing in the page or arranging People: then it waits for the next poll. */
 function redrawLive() {
   const r = S.liveRedraw;
   if (S.viewKey !== r.key) { S.liveRedraw = null; return; }  // drawn again since (a change of page): nothing stale left
-  // a change from elsewhere (digiKam, a scan, a job, another person) never redraws the page being looked at: a note offers it
+  // a change from elsewhere (a scan, a job, another person) never redraws the page being looked at: a note offers it
   if (!r.quiet && !S.keepView) { S.liveRedraw = null; libraryNote(r.key); return; }
   const a = document.activeElement;
   if (S.arrangePeople || (a && main.contains(a) && a.matches('input, textarea'))) return;
@@ -138,15 +113,11 @@ export async function pollStatus() {
       if (!S.RELOAD_PENDING) { S.RELOAD_PENDING = true; updateReadyNote(); }
     }
     if (s.stamp && !S.RELOAD_PENDING) S.APP_STAMP = s.stamp;
-    S.SEM = s.semantic; S.EDITING = s.editing; S.FACE_DETECT = !!s.faceDetect; S.LOSSLESS = s.lossless || null; S.SYNC_OFF = !!(s.digikam && !s.digikam.sync); S.NO_DK = !!(s.digikam && s.digikam.none); S.PENDING = s.pendingEdits; S.WRITE_FILES = s.writeFiles; S.CAN_MANAGE = s.editing && s.dbWrite;
-    S.AUTO_DB = !!(s.dbWrite && s.digikam && (s.digikam.none || s.digikam.sync && s.digikam.reachable));  // edits go into the database by themselves, a minute later
-    S.IS_ADMIN = s.isAdmin; S.USERS_EXIST = s.usersExist; S.DIGIKAM_CHECK = s.digikamCheck || 'pgrep';
-    if (s.version) { S.APP_VERSION = s.version; S.APP_COMMIT = s.commit || ''; const b = $('.brand'); if (b) b.title = `${S.APP_NAME} v${S.APP_VERSION}`; } if ((s.user && s.user.id) !== (S.USER && S.USER.id)) { S.USER = s.user; details.clear(); renderUserMenu(); if (LB.open) showItem(); }  // before the banner, which names the installed version; a photo's details depend on who asks (its folder, ages, the editor), so they are asked again and an open photo is drawn again
-    dkBanner(s.digikam);
+    S.SEM = s.semantic; S.EDITING = s.editing; S.FACE_DETECT = !!s.faceDetect; S.LOSSLESS = s.lossless || null; S.WRITE_FILES = s.writeFiles;
+    S.IS_ADMIN = s.isAdmin; S.USERS_EXIST = s.usersExist;
+    if (s.version) { S.APP_VERSION = s.version; S.APP_COMMIT = s.commit || ''; const b = $('.brand'); if (b) b.title = `${S.APP_NAME} v${S.APP_VERSION}`; } if ((s.user && s.user.id) !== (S.USER && S.USER.id)) { S.USER = s.user; details.clear(); renderUserMenu(); if (LB.open) showItem(); }  // a photo's details depend on who asks (its folder, ages, the editor), so they are asked again and an open photo is drawn again
     if (s.appName && s.appName !== S.APP_NAME) { S.APP_NAME = s.appName; applyAppName(); }
     document.body.classList.toggle('noadmin', !S.IS_ADMIN);
-    if (S.PENDING && s.dbWrite && !S.NO_DK && !el.childNodes.length) el.replaceChildren(h('button', { type: 'button', class: 'lnk', style: 'cursor:pointer', title: 'Edits saved in sidecars that digiKam’s database does not have yet', onclick: dbDialog },
-      `${nf.format(S.PENDING)} ${S.PENDING === 1 ? 'edit' : 'edits'} not in digiKam yet`));
     if (s.rev !== ST.rev && ST.rev >= 0) { const mine = ST.rev; await loadState(); if (mine !== ST.rev && S.route.view === 'albums') showAlbums(); }
     if (S.META && s.index && s.index !== S.META.version) {
       indexMeta(await api('api/meta'));

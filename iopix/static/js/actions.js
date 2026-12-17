@@ -70,18 +70,18 @@ export function updateSelBar() {
       await loadState(); toast(`Removed ${nf.format(G.sel.size)} from the album.`); G.sel.clear(); S.viewKey = null; onRoute();
     }) : null,
     btn('download', 'Download', () => downloadDialog(photosWith({ ids: ids().join(',') }), G.sel.size)),
-    S.CAN_MANAGE ? btn('text', 'Rename by date', () => renameByDate(ids())) : null,
+    S.EDITING ? btn('text', 'Rename by date', () => renameByDate(ids())) : null,
     S.EDITING && G.sel.size > 1 ? btn('dup', 'Copy metadata', () => copyMetadata(ids())) : null,
-    S.CAN_MANAGE ? btn('folder', 'Move to a folder', () => movePhotos(ids())) : null,
-    S.CAN_MANAGE && S.LOSSLESS ? btn('rotate', 'Rotate or flip', (e) => editMenu(ids(), e.currentTarget, false)) : null,
-    S.CAN_MANAGE ? btn('trash', 'Move to trash (Delete key)', () => trashPhotos(ids())) : null);
+    S.EDITING ? btn('folder', 'Move to a folder', () => movePhotos(ids())) : null,
+    S.EDITING && S.LOSSLESS ? btn('rotate', 'Rotate or flip', (e) => editMenu(ids(), e.currentTarget, false)) : null,
+    S.EDITING ? btn('trash', 'Move to trash (Delete key)', () => trashPhotos(ids())) : null);
 }
 // ---- the edit log: entries for one photo (info panel) or the whole library (#/history)
-const HIST_ACTION = { edit: 'Edit', face: 'Face', tag: 'Tag', deleted: 'Deleted', trashed: 'Trashed', moved: 'Moved', restore: 'Restore', sync: 'Sync', database: 'digiKam', revert: 'Undo', added: 'Added', guard: 'Protected', lossless: 'File', filerepair: 'Repair' };
+const HIST_ACTION = { edit: 'Edit', face: 'Face', tag: 'Tag', deleted: 'Deleted', trashed: 'Trashed', moved: 'Moved', restore: 'Restore', sync: 'Sync', renamed: 'Renamed', added: 'Added', guard: 'Protected', lossless: 'File', filerepair: 'Repair' };
 const HIST_RESTORE = { undo: ['Undo', 'Put back the values from before this change'], trash: ['Restore from trash', 'Put the photo back where it was'], sidecar: ['Restore sidecar', 'Put the sidecar back as it was just before this change'],
   original: ['Restore original file', 'Put the image file back as it was before the first write into it'], deleted: ['Restore photo', 'Put the files back and add the photo to the library again'] };
 export function histEntry(e, onDone, withPhoto) {
-  const btns = S.CAN_MANAGE ? e.restore.map((k) => h('button', { type: 'button', class: 'lnk', title: HIST_RESTORE[k][1], onclick: async () => {
+  const btns = S.EDITING ? e.restore.map((k) => h('button', { type: 'button', class: 'lnk', title: HIST_RESTORE[k][1], onclick: async () => {
     try { const r = await post(`api/history/${e.id}/restore`, { kind: k }); toast(k === 'deleted' ? 'Photo restored.' : 'Restored.'); details.delete(e.photo); if (r && r.id) details.delete(r.id); } catch (err) { toastError(err); return; }
     S.keepView = true; pollSoon(600); onDone?.();
   } }, HIST_RESTORE[k][0])) : [];
@@ -141,10 +141,10 @@ export async function showHistory(params) {
   load();
 }
 /** Delete photos for good, after a confirmation: files, sidecars, the database rows, everything the viewer knows.
- *  The server copies the files and sidecars to data/deleted-photos and backs digiKam's database up first. */
-/** Move photos to the trash (digiKam's .dtrash, so digiKam's trash shows them too), asked first (an app dialog).
+ *  The server copies the files and sidecars to data/deleted-photos first. */
+/** Move photos to the trash, asked first (an app dialog).
  *  The photos leave the screen at once and the server takes them out of every page before it answers; the files
- *  and digiKam's rows follow in the background. Undo waits for that, then puts them back; a photo that could not
+ *  and the library's rows follow in the background. Undo waits for that, then puts them back; a photo that could not
  *  be moved comes back with a message. The library's catching up later redraws nothing in view. */
 export async function trashPhotos(ids, after) {
   const what = ids.length === 1 ? 'this photo' : `${plural(ids.length, 'photo')}`;
@@ -222,7 +222,7 @@ function renameByDate(ids) {
     toast(`${plural(r.renamed.length, 'file')} renamed${r.unchanged ? `, ${nf.format(r.unchanged)} already named so` : ''}${r.failed.length ? `; ${nf.format(r.failed.length)} not: ${r.failed[0].error}` : ''}.`, r.renamed.length ? 'Undo' : null, undo, 12000);
   } }, 'Rename');
   const back = modal(`Rename ${plural(ids.length, 'file')} by date`, h('div', { class: 'stack',}, pat, eg,
-    h('p', { class: 'muted', style: 'font-size:12.5px;margin:0' }, 'The files are renamed in their folders, with their sidecars. Extensions stay. A name already taken gets -2, -3. digiKam sees the same files under their new names.')),
+    h('p', { class: 'muted', style: 'font-size:12.5px;margin:0' }, 'The files are renamed in their folders, with their sidecars. Extensions stay. A name already taken gets -2, -3.')),
     { buttons: ['Cancel', go_] });
 }
 export async function renamePhoto(d) {
@@ -423,12 +423,12 @@ function nearReport(c) {
   const { q, p, sec, thumb, refreshQuality } = c;
   const near = q.near;
   return sec('Stored twice', near.extra, near.extra ? `${plural(near.extra, 'region is a copy', 'regions are copies')} of another one of the same person a few pixels away, on ${plural(near.photos, 'photo')}.` : 'No face is stored twice.',
-      near.extra && S.CAN_MANAGE && !p.running ? [h('button', { class: 'pillbtn on', onclick: async () => {
+      near.extra && S.EDITING && !p.running ? [h('button', { class: 'pillbtn on', onclick: async () => {
         if (!await confirmDialog(`Remove ${nf.format(near.extra)} duplicate face regions on ${plural(near.photos, 'photo')}? One of each pair is kept; the sidecars are rewritten.`)) return;
         try { const r = await post('api/quality/fix', {}); toast(`Cleaning up ${plural(r.photos, 'photo')} in the background.`); } catch (e) { toastError(e); }
         refreshQuality(1500);
       } }, `Remove ${nf.format(near.extra)} duplicates`)]
-        : p.finished && !p.files && !p.running && S.CAN_MANAGE ? [h('button', { class: 'pillbtn', onclick: async () => {
+        : p.finished && !p.files && !p.running && S.EDITING ? [h('button', { class: 'pillbtn', onclick: async () => {
           if (!await confirmDialog('Rewrite the face regions inside the image files of the cleaned photos that still carry the duplicates? Each file is backed up first and its pixels are checked unchanged.')) return;
           try { const r = await post('api/quality/fix', { files: true }); toast(`Looking at ${plural(r.photos, 'image file')} in the background.`); } catch (e) { toastError(e); }
           refreshQuality(1500);
@@ -458,12 +458,12 @@ function unnamedReport(c) {
       return sec('Faces without a name', u.count,
         `Photos with faces where none is named.${u.accepted ? ` ${plural(u.accepted, 'photo')} you accepted as they are ${u.accepted === 1 ? 'is' : 'are'} not listed.` : ''} Name the faces, mark them as not faces to name, or accept the photo as it is: it leaves this list until its faces change.`,
         items.length ? [h('button', { class: 'pillbtn', onclick: () => accept(items.map((x) => x.photo)) }, 'Accept all shown'),
-          S.CAN_MANAGE ? h('button', { class: 'pillbtn', onclick: () => ignore(items.map((x) => x.photo)) }, 'Ignore their faces') : null,
+          S.EDITING ? h('button', { class: 'pillbtn', onclick: () => ignore(items.map((x) => x.photo)) }, 'Ignore their faces') : null,
           showAccepted('unnamed', accept, u.accepted)]
           : u.accepted ? [showAccepted('unnamed', accept, u.accepted)] : null,
         { list: items, key: 'unnamed', row: (x, all) => h('div', { class: 'hrow' }, thumb(x, all), h('div', { class: 'hmain' }, h('b', null, plural(x.faces, 'unnamed face')), ' · ',
           h('button', { type: 'button', class: 'lnk', onclick: () => nameThem(x) }, 'Name them'), ' · ',
-          S.CAN_MANAGE ? [h('button', { type: 'button', class: 'lnk', onclick: (ev) => ignore([x.photo], ev) }, 'Ignore'), ' · '] : null,
+          S.EDITING ? [h('button', { type: 'button', class: 'lnk', onclick: (ev) => ignore([x.photo], ev) }, 'Ignore'), ' · '] : null,
           h('button', { type: 'button', class: 'lnk', onclick: (ev) => accept([x.photo], true, ev) }, 'Accept as it is'))) });
 }
 
@@ -482,9 +482,9 @@ function untaggedReport(c) {
       return sec('People, but nobody tagged', u.count,
         `Photos where object detection sees people but no face is marked and no person is tagged (crowds, people from behind, strangers…).${u.accepted ? ` ${plural(u.accepted, 'photo')} you accepted ${u.accepted === 1 ? 'is' : 'are'} not listed.` : ''} Find their faces to name them, or accept the photo as it is: it leaves this list unless it changes.`,
         [items.length ? h('button', { class: 'pillbtn', onclick: () => accept(items.map((x) => x.photo)) }, 'Accept all shown') : null,
-          items.length && S.FACE_DETECT && S.CAN_MANAGE ? h('button', { class: 'pillbtn', onclick: () => find(items.map((x) => x.photo)) }, 'Find faces in all shown') : null, again].filter(Boolean),
+          items.length && S.FACE_DETECT && S.EDITING ? h('button', { class: 'pillbtn', onclick: () => find(items.map((x) => x.photo)) }, 'Find faces in all shown') : null, again].filter(Boolean),
         { list: items, key: 'untagged', row: (x, all) => h('div', { class: 'hrow' }, thumb(x, all), h('div', { class: 'hmain' }, h('b', null, plural(x.people, 'person', 'people')), ' detected · ',
-          S.FACE_DETECT && S.CAN_MANAGE ? [h('button', { type: 'button', class: 'lnk', onclick: (ev) => find([x.photo], ev) }, 'Find faces'), ' · '] : null,
+          S.FACE_DETECT && S.EDITING ? [h('button', { type: 'button', class: 'lnk', onclick: (ev) => find([x.photo], ev) }, 'Find faces'), ' · '] : null,
           h('button', { type: 'button', class: 'lnk', onclick: (ev) => accept([x.photo], true, ev) }, 'Accept as it is'))) });
 }
 
@@ -587,7 +587,7 @@ function wrongfolderReport(c) {
         { list: items, key: 'wrongfolder', row: (x, all) => h('div', { class: 'hrow' }, thumb(x, all), h('div', { class: 'hmain' }, h('b', null, x.name), ' · taken ', x.ts ? dfDay.format(date(x.ts)) : x.taken.slice(0, 10), ' · in ',
           h('a', { class: 'lnk', href: `#/photos?album=${x.folder_id}&sort=old` }, x.folder.replace(/^\//, '')), h('div', { style: 'font-size:12.5px;margin-top:2px' },
           S.EDITING ? [h('button', { type: 'button', class: 'lnk', onclick: (ev) => fixDate(x, ev) }, 'Fix the date'), ' · '] : null,
-          S.CAN_MANAGE ? [x.suggest ? h('button', { type: 'button', class: 'lnk', title: 'Move the file (with its sidecar) to the folder for its date', onclick: (ev) => moveTo([x], ev) }, `Move to ${x.suggest.path.replace(/^\//, '')}`) : h('button', { type: 'button', class: 'lnk', onclick: (ev) => pick(x, ev) }, 'Move to a folder…'), ' · '] : null,
+          S.EDITING ? [x.suggest ? h('button', { type: 'button', class: 'lnk', title: 'Move the file (with its sidecar) to the folder for its date', onclick: (ev) => moveTo([x], ev) }, `Move to ${x.suggest.path.replace(/^\//, '')}`) : h('button', { type: 'button', class: 'lnk', onclick: (ev) => pick(x, ev) }, 'Move to a folder…'), ' · '] : null,
           h('button', { type: 'button', class: 'lnk', onclick: (ev) => accept([x.photo], true, ev) }, 'Accept as it is')))) });
 }
 
@@ -595,7 +595,7 @@ function wrongfolderReport(c) {
 function invalidReport(c) {
   const { q, sec, thumb, gone, refreshQuality } = c;
   const fitOne = async (x, ev) => { try { const r = await post('api/quality/fit', { photos: [x.photo] }); toast(r.fitted ? 'Box trimmed to the photo.' : r.removed ? 'Empty box removed.' : 'Nothing to fix there.'); } catch (e) { toastError(e); return; } if (!gone(ev)) refreshQuality(1200); };
-  const fitAll = q.invalid.count && S.CAN_MANAGE ? h('button', { class: 'pillbtn on', onclick: async () => {
+  const fitAll = q.invalid.count && S.EDITING ? h('button', { class: 'pillbtn on', onclick: async () => {
     if (!await confirmDialog(`Trim ${plural(q.invalid.count, 'face box', 'face boxes')} to the edges of their photos (empty ones are removed)? Each change is in the edit log with undo.`)) return;
     try { const r = await post('api/quality/fit', {}); toast(`${nf.format(r.fitted)} trimmed, ${nf.format(r.removed)} removed${r.failed ? `, ${nf.format(r.failed)} failed` : ''}.`, null, null, 7000); } catch (e) { toastError(e); return; }
     refreshQuality(1500);
@@ -603,7 +603,7 @@ function invalidReport(c) {
   return sec('Outside the photo or empty', q.invalid.count, `A box that sticks out of the photo can be trimmed to its edges here, or moved and resized in ${S.APP_NAME} (click the face, “Adjust the box”). Empty boxes are removed.`, fitAll ? [fitAll] : null,
       { list: q.invalid.items, key: 'invalid', row: (x, all) => h('div', { class: 'hrow' }, thumb(x, all), h('div', { class: 'hmain' }, h('b', null, x.name), ' ',
         x.rect ? `${x.rect[2]} × ${x.rect[3]} at ${x.rect[0]}, ${x.rect[1]} on a ${x.size[0]} × ${x.size[1]} photo` : 'unreadable rectangle',
-        S.CAN_MANAGE && x.fix ? [' · ', h('button', { type: 'button', class: 'lnk', onclick: (ev) => fitOne(x, ev) }, x.fix === 'fit' ? 'Fit inside' : 'Remove')] : null)) });
+        S.EDITING && x.fix ? [' · ', h('button', { type: 'button', class: 'lnk', onclick: (ev) => fitOne(x, ev) }, x.fix === 'fit' ? 'Fit inside' : 'Remove')] : null)) });
 }
 // every check, in the order of the tab bar
 const REPORTS = [['near', nearReport], ['separate', separateReport], ['unnamed', unnamedReport], ['untagged', untaggedReport],
@@ -616,7 +616,7 @@ export async function showQuality() {
   const refreshQuality = (ms) => { clearTimeout(qualityTimer); qualityTimer = setTimeout(() => { if (S.route.view === 'quality' && body.isConnected) showQuality(); }, ms); };
   main.replaceChildren(h('div', { class: 'page spage cpage' }, crumbs([['Tools', '#/tools'], ['Metadata quality', null]]),
     pageTitle('face', 'amber', 'Metadata quality'),
-    h('p', { class: 'muted intro mt0' }, 'Each check is its own report. Every face region in digiKam’s database is checked: the same person stored twice a few pixels apart (shown twice in the people list), the same person in two separate places, and boxes that stick out of the photo or are empty. Fixes go through the normal face changes, so each one is in the edit log with undo.'),
+    h('p', { class: 'muted intro mt0' }, 'Each check is its own report. Every face region in the library is checked: the same person stored twice a few pixels apart (shown twice in the people list), the same person in two separate places, and boxes that stick out of the photo or are empty. Fixes go through the normal face changes, so each one is in the edit log with undo.'),
     body));
   let q;
   try { q = await api('api/quality'); } catch (e) { fill(body, errorBox(e)); return; }
@@ -654,9 +654,9 @@ export async function showQuality() {
 export async function showImport(params) {
   const body = h('div');
   main.replaceChildren(h('div', { class: 'page' }, crumbs([['Folders', '#/folders'], ['Import', null]]), pageTitle('add', 'teal', 'Import'),
-    h('p', { class: 'muted intro mt0' }, 'Photos and videos from this device go into folders by the date they were taken, under the library root. Files already in the library (same size and contents) are left out. Each new file gets a sidecar with its own metadata, and digiKam reads the full metadata on its next run. On Android, the installed app also appears in the Share sheet; on an iPhone, choose from the photo library below.'),
+    h('p', { class: 'muted intro mt0' }, 'Photos and videos from this device go into folders by the date they were taken, under the library root. Files already in the library (same size and contents) are left out. Each new file gets a sidecar with its own metadata. On Android, the installed app also appears in the Share sheet; on an iPhone, choose from the photo library below.'),
     body));
-  if (!S.CAN_MANAGE) { fill(body, h('div', { class: 'empty' }, 'Importing needs an editor or admin account.')); return; }
+  if (!S.EDITING) { fill(body, h('div', { class: 'empty' }, 'Importing needs an editor or admin account.')); return; }
   let lay; try { lay = await api('api/import/layouts'); } catch (e) { fill(body, errorBox(e)); return; }
   let token = params.get('staged') || null, plan = null;
   const layoutSel = h('select', { class: 'sharepick' }, lay.layouts.map((l) => h('option', { value: l.key, selected: l.key === lay.layout }, `${l.pattern}  ·  ${l.example}`)));
@@ -723,11 +723,11 @@ export async function showImport(params) {
   if (params.get('error') === 'signin') fill(status, h('span', { class: 'warn' }, 'Sign in as an editor, then share the photos again.'));
   draw();
 }
-/** The trash: what was moved there here or in digiKam (the same .dtrash folders), with restore and delete for good. */
+/** The trash: what was moved there, with restore and delete for good. */
 export async function showTrash() {
   const body = h('div');
   main.replaceChildren(h('div', { class: 'page' }, crumbs([['Folders', '#/folders'], ['Trash', null]]), pageTitle('trash', 'slate', 'Trash'),
-    h('p', { class: 'muted intro mt0' }, 'Photos moved to the trash, here or in digiKam, kept with their sidecars in each album root’s .dtrash folder until they are restored or deleted for good. Click a photo to select it.'), body));
+    h('p', { class: 'muted intro mt0' }, 'Photos moved to the trash, kept with their sidecars until they are restored or deleted for good. Click a photo to select it.'), body));
   let d; try { d = await api('api/trash'); } catch (e) { fill(body, errorBox(e)); return; }
   if (S.route.view !== 'trash') return;
   const sel = new Set();

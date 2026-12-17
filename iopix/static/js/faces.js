@@ -42,8 +42,8 @@ export function renderFaces() {
   const pct = (f) => `left:${(f.x / d.w) * 100}%;top:${(f.y / d.h) * 100}%;width:${(f.w / d.w) * 100}%;height:${(f.h / d.h) * 100}%`;
   for (const f of LB.faces ? faceRegions(d) : []) {
     const label = f.kind === 'confirmed' ? f.name : f.kind === 'unknown' ? 'Unknown' : f.kind === 'suggested' ? `${f.name}?` : 'Ignored';
-    frame.append(h('div', { class: 'facebox face-' + f.kind, style: pct(f), title: label + (S.CAN_MANAGE ? ' · click for options' : ''),
-      onclick: (e) => { e.stopPropagation(); S.CAN_MANAGE ? faceMenu(e.currentTarget, f, d) : (f.kind === 'confirmed' && filterFromLightbox({ tag: f.tag })); } }, h('span', null, label)));
+    frame.append(h('div', { class: 'facebox face-' + f.kind, style: pct(f), title: label + (S.EDITING ? ' · click for options' : ''),
+      onclick: (e) => { e.stopPropagation(); S.EDITING ? faceMenu(e.currentTarget, f, d) : (f.kind === 'confirmed' && filterFromLightbox({ tag: f.tag })); } }, h('span', null, label)));
   }
 }
 export function faceMenu(box, f, d) {
@@ -176,8 +176,8 @@ export function faceOp(op, undo, said) {  // exported for test_ui.py, which call
   });
 }
 export function personPicker(onPick, photoId) {
-  // the "People" root carries digiKam's person property too, but it is not someone a face can be named after
-  // people: person tags, and single tags filed under People that digiKam has not marked as persons yet (naming a face
+  // the "People" root carries the person property too, but it is not someone a face can be named after
+  // people: person tags, and single tags filed under People that are not marked as persons yet (naming a face
   // with one marks it), so an existing "People/Belcufine/Nathan Belcufine" is offered instead of a new person being made
   const people = S.META.tags.filter((t) => t.full !== 'People' && t.full.split('/')[0] === 'People' && (t.person || (!t.hasKids && t.full.split('/').length > 2)));
   const families = S.META.tags.filter((t) => !t.person && t.full.startsWith('People/') && t.full.split('/').length === 2);
@@ -196,7 +196,7 @@ export function personPicker(onPick, photoId) {
   const createPerson = (name) => {
     const fam = h('select', null, h('option', { value: 0 }, 'directly under People'), families.map((t) => h('option', { value: t.id }, t.name)));
     const sub = modal(`New person “${name}”`, h('div', { class: 'erow' }, h('span', { class: 'el' }, 'Family'), fam),
-      h('p', { class: 'muted small' }, S.NO_DK ? 'Created as a person in the library.' : 'Created in digiKam’s database as a person tag.'),
+      h('p', { class: 'muted small' }, 'Created as a person in the library.'),
       { buttons: ['Cancel', ['Create', async () => {
         let r;
         try { r = await post('api/faces/person', { name, parent: +fam.value || (S.META.tags.find((t) => t.full === 'People')?.id || 0) }); } catch (e) { toastError(e); return; }
@@ -207,7 +207,7 @@ export function personPicker(onPick, photoId) {
   };
   picker = listPicker('Who is this?', rows, onPick, { placeholder: 'Type a name…', maxHeight: '40vh', onEnter: (f, pick) => { const t = people.find((x) => x._n === f); if (t) pick(t); } });
 }
-/** P in the lightbox: name the first face digiKam has not named yet (its picker opens), or draw one when there is none. */
+/** P in the lightbox: name the first face not named yet (its picker opens), or draw one when there is none. */
 export function nameNextFace() {
   const d = LB.detail;
   if (!d || d.video) return;
@@ -239,7 +239,7 @@ export function startDrawFace() {
   stage.addEventListener('pointerdown', down, true); stage.addEventListener('pointermove', move, true); stage.addEventListener('pointerup', up, true);
 }
 /** Move or resize a face box: drag inside it to move, drag a corner to resize; it stays inside the photo.
- *  Saved as a move of the region (digiKam's database and the sidecar), with undo in the edit log. */
+ *  Saved as a move of the region (the library and the sidecar), with undo in the edit log. */
 function adjustFace(f, d) {
   const { frame } = LB.el;
   if (!d || d.video) return;

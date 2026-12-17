@@ -12,7 +12,7 @@ import { faceMenu, faceOp, faceRegions, personPicker, removeUnnamedFaces, setTag
 
 /** The info panel's Actions menu: everything that can be done with this photo, in one place. */
 export function photoActions(anchor, d) {
-  const editing = S.EDITING, manage = S.CAN_MANAGE;
+  const editing = S.EDITING, manage = editing;
   const dateBox = () => { const box = LB.el.info.querySelector('.dateedit')?.parentElement; if (box) { box.hidden = false; box.scrollIntoView({ block: 'nearest' }); box.querySelector('input')?.focus(); } };
   popMenu(anchor, [
     manage ? (d.video ? 'People' : 'Faces') : null,
@@ -90,7 +90,7 @@ function infoContext(d, show) {
   const peopleTags = d.tags.filter((t) => t.person), tags = d.tags.filter((t) => !t.person);
   const chip = (t) => h('span', { class: 'ichip', title: t.full.replaceAll('/', ' › '), onclick: () => filterFromLightbox({ tag: t.id }) },
     t.person ? h('img', { src: faceUrl(t.id), alt: '' }) : null, t.name,
-    S.CAN_MANAGE && d.id !== S.tagById.get(t.id)?.icon ? h('button', { class: 'tx', title: t.person ? `Use this photo as ${t.name}’s badge picture (digiKam must be closed)` : `Use this photo as the thumbnail for “${t.name}” (digiKam must be closed)`,
+    S.EDITING && d.id !== S.tagById.get(t.id)?.icon ? h('button', { class: 'tx', title: t.person ? `Use this photo as ${t.name}’s badge picture` : `Use this photo as the thumbnail for “${t.name}”`,
       onclick: (e) => { e.stopPropagation(); setTagIcon(t, d.id); } }, icon('photo')) : null);
   const ex = d.extra || {}, cr = ex.copyright || {}, vid = ex.video || {};
   return { d, show, lnk, saveOne, irow, sub, chip, ex, cr, vid, tags, peopleTags };
@@ -131,9 +131,16 @@ function infoEditor(c) {
       h('input', { class: 'einput', placeholder: 'Title', value: d.title || '', onkeydown: (e) => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); },
         onchange: (e) => saveOne({ title: e.target.value }) }),
       h('textarea', { class: 'einput', placeholder: 'Caption', rows: 2, onkeydown: (e) => e.stopPropagation(), onchange: (e) => saveOne({ caption: e.target.value }) }, d.caption || ''),
-      d.edited ? h('div', { class: 'enote' }, S.WRITE_FILES ? 'Changed here and saved to the sidecar and the image file. ' : 'Changed here and saved to the sidecar. ',
-        S.NO_DK ? '' : S.AUTO_DB ? 'It goes into digiKam’s database by itself within a minute (once digiKam is closed). ' : 'digiKam shows it after “Reread Metadata From File”, or apply it to digiKam’s database from Explore. ',
-        h('button', { type: 'button', class: 'lnk', onclick: async () => { try { await post('api/edit/revert', { ids: [d.id] }); } catch (e) { toastError(e); return; } details.delete(d.id); toast('Edits undone; sidecar restored.'); S.keepView = true; clearTimeout(S.pollTimer); S.pollTimer = setTimeout(async () => { await pollStatus(); if (LB.open && LB.src.id[LB.i] === d.id) showItem(); }, 1500); } }, 'Undo')) : null];
+      d.edited ? h('div', { class: 'enote' }, S.WRITE_FILES ? 'Saved in the library, the sidecar and the image file. ' : 'Saved in the library and the sidecar. ',
+        h('button', { type: 'button', class: 'lnk', onclick: async () => {
+          try {
+            const e = (await api(`api/history?photo=${d.id}&limit=1`)).entries[0];
+            if (!e || e.action !== 'edit') throw new Error('The last change of this photo is not an edit made here; the edit log has every change, each with its own Undo.');
+            await post(`api/history/${e.id}/restore`, { kind: 'undo' });
+          } catch (e) { toastError(e); return; }
+          details.delete(d.id); toast('Last change undone.'); S.keepView = true; clearTimeout(S.pollTimer);
+          S.pollTimer = setTimeout(async () => { await pollStatus(); if (LB.open && LB.src.id[LB.i] === d.id) showItem(); }, 600);
+        } }, 'Undo the last change')) : null];
 }
 
 /** One row per face (named, suggested, unknown); a person tag without a face region gets a row with the badge picture. */
@@ -143,19 +150,19 @@ function infoPeople(c) {
       const faced = new Set(d.faces.map((f) => f.tag));
       const rows = [...faceRegions(d),
         ...peopleTags.filter((t) => !faced.has(t.id)).map((t) => ({ kind: 'tagonly', tag: t.id, name: t.name }))];
-      const canDetect = S.CAN_MANAGE && S.FACE_DETECT && !d.video;
+      const canDetect = S.EDITING && S.FACE_DETECT && !d.video;
       if (!rows.length && !canDetect) return null;
       return [h('h4', null, 'People'),
-        h('div', { class: 'facerows' }, rows.map((f) => h('div', { class: 'facerow', title: f.kind === 'confirmed' || f.kind === 'tagonly' ? (S.CAN_MANAGE ? 'Options for this face' : `Show all photos of ${f.name}`) : 'Show the face on the photo',
+        h('div', { class: 'facerows' }, rows.map((f) => h('div', { class: 'facerow', title: f.kind === 'confirmed' || f.kind === 'tagonly' ? (S.EDITING ? 'Options for this face' : `Show all photos of ${f.name}`) : 'Show the face on the photo',
         onclick: (e) => {
           if (f.kind !== 'tagonly' && !LB.faces) toggleFaces();
-          if (S.CAN_MANAGE && f.kind !== 'tagonly') faceMenu(e.currentTarget, f, d);
-          else if (S.CAN_MANAGE && f.kind === 'tagonly') tagOnlyMenu(e.currentTarget, f, d);
+          if (S.EDITING && f.kind !== 'tagonly') faceMenu(e.currentTarget, f, d);
+          else if (S.EDITING && f.kind === 'tagonly') tagOnlyMenu(e.currentTarget, f, d);
           else if (f.kind === 'confirmed' || f.kind === 'tagonly') filterFromLightbox({ tag: f.tag });
         } },
         h('img', { src: f.kind === 'tagonly' ? faceUrl(f.tag) : `facecrop/${d.id}/${f.x}/${f.y}/${f.w}/${f.h}.jpg`, alt: '' }),
         h('span', { class: 'nm' }, f.kind === 'confirmed' || f.kind === 'tagonly' ? [f.name, d.ages?.[f.tag] ? h('span', { class: 'muted', title: 'Age in this photo, from the birthday in ioContact' }, ` · ${d.ages[f.tag]}`) : null] : f.kind === 'suggested' ? [h('i', null, 'Suggestion: '), f.name] : h('i', null, 'Unknown face')),
-        S.CAN_MANAGE ? h('span', { class: 'muted smaller' }, f.kind === 'tagonly' ? 'no face box ▾' : 'options ▾') : null)))];
+        S.EDITING ? h('span', { class: 'muted smaller' }, f.kind === 'tagonly' ? 'no face box ▾' : 'options ▾') : null)))];
 }
 
 /** The keyword tags as chips, with the picker to add one. */
@@ -213,7 +220,7 @@ function infoDetails(c) {
 }
 
 /** Everything a model produced, together at the end: description, detected content, objects, text, sharpness, bursts, look-alikes. */
-/** Tags each suggested person on its photo without a face box (digiKam's own person tag, sidecar included); false when any failed. */
+/** Tags each suggested person on its photo without a face box (the person's tag, sidecar included); false when any failed. */
 export async function tagOnly(list) {
   let r;
   try { r = await post('api/faces/batch', { ops: list.map((x) => ({ op: 'tagonly', image: x.id, tag: x.tag })) }); } catch (e) { toastError(e); return false; }
@@ -256,8 +263,8 @@ function infoAi(c) {
       (d.jerseySuggestions || []).map((x) => suggestionRow({ class: 'b', style: 'margin-top:4px' }, `Number ${x.number} is probably ${x.name} (${x.n} named ${x.basis === 'folder' ? 'in this folder' : 'this year'}). `,
         S.EDITING ? tagHere(d, x) : null, S.EDITING ? notThem('jersey', d, x) : null, { href: '#/jerseys', label: 'All suggestions' })))) : null,
     d.rotationSuggestion ? h('div', { class: 'irow' }, icon('rotate'), h('div', null, h('div', { class: 'a' }, d.rotationSuggestion.text, h('span', { class: 'muted' }, ` (${Math.round(d.rotationSuggestion.score * 100)}% sure)`)),
-      suggestionRow({ class: 'b' }, null, S.CAN_MANAGE && S.LOSSLESS ? { title: 'Lossless rotate (undo from the edit log)', onclick: () => transformPhotos([d.id], d.rotationSuggestion.op), label: TRANSFORMS.find((t) => t[0] === d.rotationSuggestion.op)?.[1] || 'Rotate' } : null,
-        S.CAN_MANAGE ? { kind: 'rotation', id: d.id, label: 'It’s fine', said: 'Marked as the right way up.' } : null, { href: '#/rotation', label: 'All findings' }))) : null,
+      suggestionRow({ class: 'b' }, null, S.EDITING && S.LOSSLESS ? { title: 'Lossless rotate (undo from the edit log)', onclick: () => transformPhotos([d.id], d.rotationSuggestion.op), label: TRANSFORMS.find((t) => t[0] === d.rotationSuggestion.op)?.[1] || 'Rotate' } : null,
+        S.EDITING ? { kind: 'rotation', id: d.id, label: 'It’s fine', said: 'Marked as the right way up.' } : null, { href: '#/rotation', label: 'All findings' }))) : null,
     d.clothingSuggestions?.length ? h('div', { class: 'irow' }, icon('people'), h('div', null, h('div', { class: 'b' }, 'Probably here, by the clothes'),
       d.clothingSuggestions.map((x) => suggestionRow({ class: 'a small' }, `${x.name} (${Math.round(x.score * 100)}% like ${x.n} named ${x.n === 1 ? 'photo' : 'photos'} of this event). `,
         S.EDITING ? tagHere(d, x) : null, S.EDITING ? notThem('clothing', d, x) : null, { href: '#/clothing', label: 'All matches' })))) : null,

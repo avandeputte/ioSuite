@@ -100,7 +100,6 @@ export async function showExplore() {
       S.EDITING ? h('a', { class: 'pill', href: '#/placesuggest' }, 'Place suggestions') : null,
       S.EDITING ? h('a', { class: 'pill', href: '#/jerseys' }, 'Jersey numbers') : null,
       S.EDITING ? h('a', { class: 'pill', href: '#/clothing' }, 'Clothing matches') : null,
-      S.EDITING && !S.NO_DK ? pill('Edited here, not yet in digiKam', S.PENDING, { edited: 1 }) : null,
       h('a', { class: 'pill', href: '#/map' }, 'Map', h('b', null, nf.format(S.META.geotagged)))),
     sec('blue', 'calendar', 'Years'),
     group('blue', S.META.years.map(([y, n]) => pill(y, n, { year: y }))),
@@ -134,13 +133,13 @@ export async function showExplore() {
 }
 
 /** People: everyone named in the library, in the groups chosen here (Family, Friends, Classmates... in the viewer's
- *  database, not digiKam's), then everyone else by number of photos. Editors arrange the groups: drag people into a
+ *  database), then everyone else by number of photos. Editors arrange the groups: drag people into a
  *  group and within it, or use a card's menu (touch screens). */
 export async function showPeople() {
   const all = people(), byId = new Map(all.map((t) => [t.id, t]));
   let groups = [], canEdit = false, editing = false, filter = '';  // editing survives a redraw (S.arrangePeople)
   if (!main.querySelector('.cards')) main.replaceChildren(h('div', { class: 'page' }, loadingBox('Loading the people…')));
-  try { const r = await api('api/people/groups'); groups = r.groups; canEdit = r.canEdit && S.CAN_MANAGE; } catch { /* the groups are optional */ }
+  try { const r = await api('api/people/groups'); groups = r.groups; canEdit = r.canEdit && S.EDITING; } catch { /* the groups are optional */ }
   if (S.route.view !== 'people') return;
   editing = canEdit && !!S.arrangePeople;
   const body = h('div');
@@ -234,7 +233,7 @@ export async function showPeople() {
   const byName = (a, b) => a.name.localeCompare(b.name), byCount = (a, b) => b.nAll - a.nAll;
   // the order inside a section: as arranged (groups only), by name, or the most photos first
   const order = (list, arranged) => within === 'name' ? [...list].sort(byName) : within === 'count' || !arranged ? [...list].sort(within === 'count' ? byCount : byName) : list;
-  // a person's family: the tag above them under People (People/Yu/Carissa Yu), as digiKam's people are often filed
+  // a person's family: the tag above them under People (People/Yu/Carissa Yu), as people are often filed
   const familyOf = (t) => { const parts = t.full.split('/'); return parts[0] === 'People' && parts.length > 2 ? parts[parts.length - 2] : null; };
   const draw = () => {
     const ok = (t) => !filter || t._n.includes(filter);
@@ -284,10 +283,10 @@ export async function showPeople() {
 }
 
 const UPLOAD_ACCEPT = '.jpg,.jpeg,.png,.gif,.tif,.tiff,.webp,.heic,.heif,.avif,.bmp,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2,.mov,.mp4,.m4v,.avi,.mkv,.webm,.3gp,.mts';
-/** Folders: digiKam's own (filesystem) folders, empty ones included, with new-folder and upload
+/** Folders: the library's folders on disk, empty ones included, with new-folder and upload
  *  actions for editors when the database can be written. Albums (the viewer's own groupings) are
  *  a separate page. */
-/** digiKam's Album Properties: caption, date, category and the cover photo, stored in its Albums row. */
+/** A folder's properties: caption, date, category and the cover photo, stored in its row. */
 async function folderProperties(f, all, after) {
   const caption = h('textarea', { class: 'einput', rows: 3, placeholder: 'What this folder holds', value: f.caption || '' });
   const date = h('input', { class: 'einput', type: 'date', value: f.date || '', style: 'max-width:180px' });
@@ -326,11 +325,11 @@ export async function showFolders() {
   if (S.route.view !== 'folders') return;
   const all = d.folders.map((f) => ({ ...f, _n: norm(f.path) }));
   const tops = all.filter((f) => f.pid == null).sort((a, b) => b.path.localeCompare(a.path, undefined, { numeric: true }));
-  const can = d.canManage && S.CAN_MANAGE;
+  const can = d.canManage && S.EDITING;
   const refresh = () => { S.viewKey = null; pollSoon(600); setTimeout(() => { if (S.route.view === 'folders') showFolders(); }, 900); };
   const newFolder = async (parent) => {
     const n = await promptDialog(`Name for the new folder in ${parent.path}`); if (!n || !n.trim()) return;
-    try { const r = await post('api/folders', { parent: parent.id, name: n.trim() }); toast(`Created ${r.path}.${S.NO_DK ? '' : ' digiKam sees it on its next start.'}`); } catch (e) { toastError(e); return; }
+    try { const r = await post('api/folders', { parent: parent.id, name: n.trim() }); toast(`Created ${r.path}.`); } catch (e) { toastError(e); return; }
     refresh();
   };
   const uploadTo = (folder) => {
@@ -345,7 +344,7 @@ export async function showFolders() {
       };
       try {
         const r = await upload();
-        toast(`${plural(r.added.length, 'file')} added to ${folder.path}` + (r.skipped.length ? `; ${plural(r.skipped.length, 'file')} skipped (${r.skipped[0].reason})` : '') + (S.NO_DK ? '.' : '. digiKam reads the full metadata on its next run.'), null, null, 9000);
+        toast(`${plural(r.added.length, 'file')} added to ${folder.path}` + (r.skipped.length ? `; ${plural(r.skipped.length, 'file')} skipped (${r.skipped[0].reason})` : '') + '.', null, null, 9000);
       } catch (e) { toastError(e); }
       refresh();
     };
@@ -370,7 +369,7 @@ export async function showFolders() {
         f.pid != null ? actBtn('open', 'Move this folder under another one', () => folderPicker(`Move “${f.name}” under…`, async (p) => { try { const r = await post(`api/folders/${f.id}/move`, { parent: p.id }); toast(`Moved to ${r.path}.`); } catch (e) { toastError(e); return; } refresh(); }, (x) => x.id === f.id || x.path.startsWith(f.path + '/'))) : null,
         actBtn('info', 'Folder properties: caption, date, category, cover', () => folderProperties(f, all, refresh)),
         f.nAll ? actBtn('download', 'Download this folder as a zip', () => downloadDialog(photosWith({ album: f.id }))) : null,
-        f.nAll && S.CAN_MANAGE && S.FACE_DETECT ? actBtn('face', 'Detect faces in this folder and its subfolders', () => detectFaces(null, f)) : null) : null,
+        f.nAll && S.EDITING && S.FACE_DETECT ? actBtn('face', 'Detect faces in this folder and its subfolders', () => detectFaces(null, f)) : null) : null,
       h('span', { class: 'ct' }, f.nAll ? nf.format(f.nAll) : h('i', null, 'empty')));
     if (!flat && kids.length && openFolders.has(f.id)) expand(true);
     node.append(trow, box);
@@ -385,7 +384,7 @@ export async function showFolders() {
   };
   if (!openFolders.size) tops.forEach((t) => openFolders.add(t.id));  // first visit: the top level open, deeper levels folded
   main.replaceChildren(h('div', { class: 'page' }, pageTitle('folder', 'teal', 'Folders ', h('span', { class: 'muted' }, nf.format(all.length)), can ? [h('a', { class: 'lnk', href: '#/import', style: 'margin-left:14px;font-size:14px;font-weight:400' }, 'Import…'), h('a', { class: 'lnk', href: '#/trash', style: 'margin-left:12px;font-size:14px;font-weight:400' }, 'Trash')] : null),
-    h('div', { class: 'muted intro' }, `${S.NO_DK ? 'The library’s' : 'digiKam’s'} folders, as they are on disk. Click a folder to see its photos (sub-folders included); the arrow opens its sub-folders.`, can ? (S.NO_DK ? ' New folders and uploads go straight into the library.' : ' New folders and uploads go straight into the library; digiKam picks them up and reads their full metadata on its next start.') : ''),
+    h('div', { class: 'muted intro' }, 'The library’s folders, as they are on disk. Click a folder to see its photos (sub-folders included); the arrow opens its sub-folders.', can ? ' New folders and uploads go straight into the library.' : ''),
     h('input', { class: 'pagefilter', placeholder: 'Find a folder…', oninput: (e) => draw(norm(e.target.value)) }), tree));
   draw('');
 }
@@ -449,7 +448,7 @@ export function showAlbums() {
     if (!my.length && !sm.length && f) body.append(h('div', { class: 'empty' }, 'No albums match.'));
   };
   main.replaceChildren(h('div', { class: 'page' }, pageTitle('album', 'indigo', 'Albums ', h('span', { class: 'muted' }, nf.format(ST.albums.length))),
-    h('div', { class: 'muted intro' }, `Albums are groupings that exist only in ${S.APP_NAME}: any photos, from any folder, under a name of your own. digiKam and the files on disk are not touched. A shared album is seen by everyone and changed by editors and admins; a private album is seen and changed only by the person who made it. The folders digiKam manages are under `, h('a', { href: '#/folders', class: 'lnk' }, 'Folders'), '.'),
+    h('div', { class: 'muted intro' }, `Albums are groupings that exist only in ${S.APP_NAME}: any photos, from any folder, under a name of your own. The files on disk are not touched. A shared album is seen by everyone and changed by editors and admins; a private album is seen and changed only by the person who made it. The folders on disk are under `, h('a', { href: '#/folders', class: 'lnk' }, 'Folders'), '.'),
     h('input', { class: 'pagefilter', placeholder: 'Find an album…', oninput: (e) => draw(norm(e.target.value)) }), body));
   draw('');
 }
@@ -520,7 +519,7 @@ export async function showDetected() {
     if (!body.children.length) body.append(h('div', { class: 'empty' }, 'Nothing matches. Try the search box: type any description and pick “Photos that look like…”.'));
   };
   main.replaceChildren(h('div', { class: 'page' }, crumbs([['Explore', '#/explore'], ['Detected content', null]]), pageTitle('spark', 'purple', 'Detected content ', h('span', { class: 'muted' }, nf.format(d.concepts.length))),
-    h('div', { class: 'muted intro' }, 'What the content-search model sees in your photos. It does not store labels: each photo is compared with a fixed list of several hundred everyday subjects and filed under the few it matches best. These are guesses and can be wrong; they are not written to digiKam. For anything not listed here, type a description in the search box.',
+    h('div', { class: 'muted intro' }, 'What the content-search model sees in your photos. It does not store labels: each photo is compared with a fixed list of several hundred everyday subjects and filed under the few it matches best. These are guesses and can be wrong; they are not written into the photos’ metadata. For anything not listed here, type a description in the search box.',
       d.indexing ? ' Indexing is still running, so counts will grow.' : ''),
     h('input', { class: 'pagefilter', placeholder: 'Find a subject…', oninput: (e) => draw(norm(e.target.value)) }), body));
   draw('');
@@ -552,7 +551,7 @@ export async function showEvents() {
     kind = k; seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target)); draw(norm(filter.value)); } }, l)));
   main.replaceChildren(h('div', { class: 'page' }, crumbs([['Explore', '#/explore'], ['Events & trips', null]]),
     pageTitle('map', 'cyan', 'Events & trips ', h('span', { class: 'muted' }, nf.format(d.events.length))),
-    h('div', { class: 'muted intro' }, 'Trips are runs of days photographed far from where most of your photos are taken. Events are other days with 20 or more photos, named after the title most of them share, or the town. Worked out from dates, GPS and titles; nothing is stored in digiKam.'),
+    h('div', { class: 'muted intro' }, 'Trips are runs of days photographed far from where most of your photos are taken. Events are other days with 20 or more photos, named after the title most of them share, or the town. Worked out from dates, GPS and titles; nothing is written into the photos’ metadata.'),
     h('div', { class: 'toolbar wide',}, filter, seg), body));
   draw('');
 }
@@ -698,7 +697,7 @@ export function currentNav() {
 /** Phones: the bottom bar shows four destinations; the rest, with Settings, open from "More". */
 export function moreSheet() {
   const rest = NAV.filter(([v]) => ['favorites', 'folders', 'albums', 'tags', 'map', 'events'].includes(v)).map(([v, label, ic, href]) => [href || `#/${v}`, label, ic, v]);  // the ones the phone bar hides
-  if (S.CAN_MANAGE) rest.push(['#/import', 'Import', 'add', 'import']);
+  if (S.EDITING) rest.push(['#/import', 'Import', 'add', 'import']);
   if (S.IS_ADMIN) rest.push(['#/tools', 'Tools', 'wrench', 'tools']);
   rest.push(['#/settings', 'Settings', 'gear', 'settings']);
   const back = modal('More', h('div', { class: 'sheetgrid' }, rest.map(([href, label, ic, v]) => h('a', { href, class: currentNav() === v ? 'on' : '', style: `--hue:var(--c-${{ favorites: 'rose', folders: 'teal', albums: 'indigo', tags: 'orange', map: 'cyan', events: 'green' }[v] || 'slate'})`, onclick: () => back.remove() }, h('span', { class: 'sic' }, icon(ic)), label))),
@@ -784,13 +783,13 @@ export function showRotation() {
     tile: (x, open) => h('div', { class: 'tile sugg-tile', 'data-id': x.id, style: 'height:200px;display:flex;align-items:center;justify-content:center;overflow:hidden', onclick: open },
       h('img', { src: `thumb/${x.id}`, loading: 'lazy', alt: '', style: `max-width:180px;max-height:180px;object-fit:contain;transform:rotate(${angle[x.op] || 0}deg)`, title: 'Shown the way it would look after the turn' })),
     body: (x) => [h('div', null, h('b', null, x.text), h('span', { class: 'muted' }, ` · ${Math.round(x.score * 100)}%`))],
-    act: { can: S.CAN_MANAGE && S.LOSSLESS, label: (x) => TRANSFORMS.find((t) => t[0] === x.op)?.[1] || 'Rotate', title: () => 'Lossless rotate (undo from the edit log)', run: async (list) => {
+    act: { can: S.EDITING && S.LOSSLESS, label: (x) => TRANSFORMS.find((t) => t[0] === x.op)?.[1] || 'Rotate', title: () => 'Lossless rotate (undo from the edit log)', run: async (list) => {
       const byOp = new Map();
       list.forEach((x) => { if (!byOp.has(x.op)) byOp.set(x.op, []); byOp.get(x.op).push(x.id); });
       for (const [op, ids] of byOp) { if (!(await transformPhotos(ids, op))) return false; }
       return true;
     } },
-    dismiss: { can: S.CAN_MANAGE, kind: 'rotation', label: 'It’s fine', title: () => 'It is the right way up: leave it out of this list' },
+    dismiss: { can: S.EDITING, kind: 'rotation', label: 'It’s fine', title: () => 'It is the right way up: leave it out of this list' },
     actAll: { min: 2, label: (n) => `Rotate all ${nf.format(n)}`, ok: 'Rotate them', confirm: (n) => `Rotate all ${nf.format(n)} photos the way shown? Each turn is lossless and in the edit log with undo.` },
     empty: (d) => d.ready ? 'Nothing looks turned.' : 'Nothing checked yet.',
   });

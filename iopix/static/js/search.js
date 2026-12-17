@@ -49,7 +49,6 @@ export function chipList(p) {
     else if (k === 'obj') add(k, v, `Shows: ${v}`, { ic: 'spark' });
     else if (k === 'npeople') add(k, v, v === '0' ? 'No people' : `${v} ${v === '1' ? 'person' : 'people'}`, { ic: 'person' });
     else if (k === 'dupes') add(k, v, 'Duplicates', { ic: 'dup' });
-    else if (k === 'edited') add(k, v, 'Edited here, not yet in digiKam', { ic: 'edit' });
     else if (k === 'ids') add(k, v, `${nf.format(v.split(',').length)} chosen photos`, { ic: 'place' });
     else if (/^(iso|ap|fl|exp)_(min|max)$/.test(k)) {
       const [f, m] = k.split('_');
@@ -202,6 +201,6 @@ export function photoCrumbs(p) {
       ...chain.filter((t, i) => !(i === 0 && t.name === 'People')).map((t) => [t.name, hashFor('photos', photosWith({ tag: t.id }))])];
   }
   if (p.get('concept')) return [['Explore', '#/explore'], ['Detected content', '#/detected'], [p.get('concept'), null]];
-  if (p.get('dupes') || p.get('edited')) return [['Explore', '#/explore'], [p.get('dupes') ? 'Duplicates' : 'Edited here', null]];
+  if (p.get('dupes')) return [['Explore', '#/explore'], ['Duplicates', null]];
   return null;
 }

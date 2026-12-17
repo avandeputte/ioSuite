@@ -7,9 +7,9 @@ import { pageTitle } from './pages.js';
 import { details, openLightbox, syncLightbox } from './lightbox.js';
 import { personPicker } from './faces.js';
 import { badgeTiles, setBadges } from './grid.js';
-import { awaitReindex, indexMeta } from './main.js';
+import { awaitReindex } from './main.js';
 
-const SRC_LABEL = { db: 'Database', sidecar: 'Sidecar', file: 'Image file' };
+const SRC_LABEL = { db: 'Library', sidecar: 'Sidecar', file: 'Image file' };
 const FIELD_LABEL = { rating: 'Rating', title: 'Title', caption: 'Caption', tags: 'Tags', taken: 'Date', gps: 'Location' };
 export async function showConsistency() {
   let field = '', offset = 0, selected = new Set(), d, wasRunning = false, pollT = 0;
@@ -30,9 +30,9 @@ export async function showConsistency() {
       S.EDITING ? h('div', { class: 'cfix' }, h('span', { class: 'muted' }, 'Fix this photo: take the values from the'),
         ...['db', 'sidecar', 'file'].filter((s) => r.mismatch.some((f) => r.fields[f][s] != null)).map((s) => h('button', { class: 'pillbtn', style: 'height:30px', onclick: () => fixOne(r, s) }, SRC_LABEL[s]))) : null);
   };
-  // photos without a sidecar: write one from digiKam's database (rating, title, caption, tags), as digiKam would
+  // photos without a sidecar: write one from the library (rating, title, caption, tags)
   const makeSidecars = async (ids) => {
-    if (ids.length > 1 && !await confirmDialog(`Create an XMP sidecar for ${nf.format(ids.length)} photos, with the rating, title, caption and tags from digiKam’s database? Nothing else changes.`)) return;
+    if (ids.length > 1 && !await confirmDialog(`Create an XMP sidecar for ${nf.format(ids.length)} photos, with the rating, title, caption and tags from the library? Nothing else changes.`)) return;
     toast(`Creating ${plural(ids.length, 'sidecar')}…`, null, null, 60000);
     let done = 0, skipped = [];
     for (let i = 0; i < ids.length; i += 200) {
@@ -45,7 +45,7 @@ export async function showConsistency() {
   // one photo: copy the chosen source's values to the other places that can hold them
   const fixOne = async (r, src) => {
     const targets = ['db', 'sidecar', 'file'].filter((t) => t !== src && (t !== 'file' || r.file_editable));
-    if (!await confirmDialog(`Copy ${r.mismatch.map((f) => (FIELD_LABEL[f] || f).toLowerCase()).join(', ')} from the ${SRC_LABEL[src].toLowerCase()} to the ${targets.map((t) => SRC_LABEL[t].toLowerCase()).join(' and ')} for ${r.name}?` + (targets.includes('db') ? '\n\nThis writes into digiKam’s database.' : ''))) return;
+    if (!await confirmDialog(`Copy ${r.mismatch.map((f) => (FIELD_LABEL[f] || f).toLowerCase()).join(', ')} from the ${SRC_LABEL[src].toLowerCase()} to the ${targets.map((t) => SRC_LABEL[t].toLowerCase()).join(' and ')} for ${r.name}?` + (targets.includes('db') ? '\n\nThis changes what the library holds.' : ''))) return;
     try { const res = await post('api/consistency/sync', { ids: [r.id], source: src, targets, fields: r.mismatch }); toast(res.synced ? `Fixed ${r.name}.` : `Not fixed: ${res.skipped[0]?.reason || 'nothing to copy'}`, null, null, TOAST_LONG); } catch (e) { toastError(e); return; }
     load();
   };
@@ -57,7 +57,7 @@ export async function showConsistency() {
     const n = selected.size;
     if (!targets.length) { toast('Pick at least one place to copy to, other than the source.'); return; }
     if (!await confirmDialog(`Copy ${fields.map((f) => (FIELD_LABEL[f] || f).toLowerCase()).join(', ')} from the ${SRC_LABEL[src].toLowerCase()} to the ${targets.map((t) => SRC_LABEL[t].toLowerCase()).join(' and ')} for ${nf.format(n)} ${n === 1 ? 'photo' : 'photos'}?` +
-      (targets.includes('db') ? '\n\nThis writes into digiKam’s database.' : '') + (targets.includes('file') ? `\n\nImage files are rewritten in place (metadata only; pixels untouched); the original of each is kept in ${S.APP_NAME}’s file-backups folder. Files that cannot hold metadata are skipped.` : '') + '\n\nSidecars are backed up before they change.')) return;
+      (targets.includes('db') ? '\n\nThis changes what the library holds.' : '') + (targets.includes('file') ? `\n\nImage files are rewritten in place (metadata only; pixels untouched); the original of each is kept in ${S.APP_NAME}’s file-backups folder. Files that cannot hold metadata are skipped.` : '') + '\n\nSidecars are backed up before they change.')) return;
     fill(syncBar, h('span', { class: 'n' }, `Syncing ${nf.format(n)} photos…`));
     try {
       const r = await post('api/consistency/sync', { ids: [...selected], source: src, targets, fields });
@@ -71,7 +71,7 @@ export async function showConsistency() {
     if (!selected.size) return;
     if (field === 'nosidecar') {
       fill(syncBar, h('div', { class: 'cbrow' }, h('button', { class: 'iconbtn', title: 'Clear the selection', onclick: () => { selected.clear(); bar(); load(); } }, icon('close')),
-        h('span', { class: 'n' }, `${nf.format(selected.size)} selected`), h('button', { class: 'pillbtn on', onclick: () => makeSidecars([...selected]) }, 'Create sidecars from digiKam’s database')));
+        h('span', { class: 'n' }, `${nf.format(selected.size)} selected`), h('button', { class: 'pillbtn on', onclick: () => makeSidecars([...selected]) }, 'Create sidecars from the library')));
       return;
     }
     const quick = ['db', 'sidecar', 'file'].map((src) => h('button', { class: 'pillbtn' + (src === 'sidecar' ? ' on' : ''), title: `Make the other places match the ${SRC_LABEL[src].toLowerCase()}`, 'data-src': src,
@@ -117,7 +117,7 @@ export async function showConsistency() {
           try { const all = await api(`api/consistency?field=${field}&offset=0&limit=5000`); all.items.forEach((r) => selected.add(r.id)); } catch (e) { toastError(e); return; }
           bar(); load();
         } }, `Select all ${nf.format(d.total)}`) : null) : null,
-      field === 'nosidecar' && d.total ? h('p', { class: 'muted mt0' }, `These photos keep their metadata only in digiKam’s database (and the file, when it can hold it). A sidecar is not required, but digiKam and other programs read it, and ${S.APP_NAME} writes edits there. Creating one copies the rating, title, caption and tags from digiKam’s database.`) : null,
+      field === 'nosidecar' && d.total ? h('p', { class: 'muted mt0' }, `These photos keep their metadata only in the library (and the file, when it can hold it). A sidecar is not required, but other programs read it, and ${S.APP_NAME} writes every edit there as a copy. Creating one copies the rating, title, caption and tags from the library.`) : null,
       p.error && !p.failed ? h('p', { class: 'warn' }, 'Last error: ' + p.error) : null);
     // a scan that just finished: say so once
     if (wasRunning && !p.running) toast(p.failed ? `Check finished with errors: ${nf.format(p.failed)} photos could not be compared.` : `Check finished: ${nf.format(s.scanned)} photos compared, ${nf.format(s.mismatched)} disagree.`, null, null, TOAST_LONG);
@@ -142,7 +142,7 @@ export async function showConsistency() {
   };
   main.replaceChildren(h('div', { class: 'page spage cpage' }, crumbs([['Tools', '#/tools'], ['Metadata consistency', null]]),
     pageTitle('check', 'teal', 'Metadata consistency'),
-    h('p', { class: 'muted' }, 'The rating, title, caption and tags of each photo are read from digiKam’s database, its XMP sidecar and the image file, and compared. Fix a photo with its buttons, or tick several and choose the right copy in the bar at the bottom; the other places are made to match. Files that cannot hold metadata (most videos, RAW) show n/a, which is not a disagreement.'),
+    h('p', { class: 'muted' }, 'The rating, title, caption and tags of each photo are read from the library, its XMP sidecar and the image file, and compared. Fix a photo with its buttons, or tick several and choose the right copy in the bar at the bottom; the other places are made to match. Files that cannot hold metadata (most videos, RAW) show n/a, which is not a disagreement.'),
     h('div', { class: 'ctools' },
       h('button', { class: 'pillbtn on', onclick: () => scan(false, false) }, icon('spark'), 'Check new and changed photos'),
       h('button', { class: 'pillbtn', onclick: async () => { if (await confirmDialog('Re-check every photo in the library? This reads every sidecar and image file and takes a while.')) scan(false, true); } }, 'Check every photo again'),
@@ -151,27 +151,6 @@ export async function showConsistency() {
   load();
 }
 
-export async function placeTagsDialog(ids) {
-  let p;
-  try { p = await api('api/placetags' + (ids ? '?ids=' + ids.join(',') : '')); } catch (e) { toastError(e); return; }
-  const body = h('div');
-  const draw = () => fill(body,
-    h('p', null, `${nf.format(p.to_tag)} of ${nf.format(p.photos)} geotagged photos would get a place tag they do not have yet.`),
-    p.to_untag ? h('p', null, `${nf.format(p.to_untag)} photos have a place tag from an earlier position, which would be removed.`) : null,
-    p.missing_tags.length ? h('p', null, `${nf.format(p.missing_tags.length)} new tags would be created under “${p.root}” (${nf.format(p.existing_tags)} already exist), for example: `, h('i', null, p.missing_tags.slice(0, 5).join(', '), p.missing_tags.length > 5 ? ', …' : '')) : h('p', null, 'All the needed tags already exist.'),
-    p.missing_tags.length && p.digikamRunning ? h('p', { class: 'warn' }, 'digiKam is running. Quit it first; the new tags go into its database.') : null,
-    p.progress.running ? h('p', { class: 'enote' }, `Running: ${nf.format(p.progress.done)} / ${nf.format(p.progress.total)} photos tagged, ${p.progress.created} tags created.`) : null,
-    p.progress.error ? h('p', { class: 'warn' }, p.progress.error) : null);
-  draw();
-  const back = modal(ids ? `Place tags for ${nf.format(ids.length)} photos` : 'Place tags for the whole library', body,
-    h('p', { class: 'muted small' }, 'Town names come from the offline place lookup and can be a neighboring town. Tags are assigned through the normal edit path, so they reach digiKam’s database with “Apply edits to digiKam database”.'),
-    { buttons: ['Close',
-      h('button', { class: 'pillbtn on', disabled: !p.to_tag || p.progress.running || !!(p.missing_tags.length && p.digikamRunning), onclick: async () => {
-        try { const r = await post('api/placetags', { ids: ids || [] }); toast(`Tagging ${nf.format(r.to_tag)} photos${r.creating ? `, creating ${r.creating} tags` : ''} in the background.`); } catch (e) { toastError(e); return; }
-        const poll = async () => { try { p = await api('api/placetags' + (ids ? '?ids=' + ids.join(',') : '')); } catch { return; } draw(); if (p.progress.running && back.isConnected) setTimeout(poll, 3000); else if (back.isConnected) { indexMeta(await api('api/meta')); } };
-        setTimeout(poll, 1500);
-      } }, icon('place'), 'Create and assign')] });
-}
 
 /** Faces page: the decided faces leave the page at once; the batch is written in the background, and a
  *  failure puts them back. DECIDED hides them from the queue until the index has caught up. */
@@ -221,9 +200,9 @@ export async function showFaces(vp) {
   const crop = (f) => h('img', { class: 'fcrop', src: `facecrop/${f.photo}/${f.x}/${f.y}/${f.w}/${f.h}.jpg`, alt: '', loading: 'lazy', title: `${f.file} · ${dfDay.format(date(f.ts))} · click to open the photo`, onclick: () => openLightbox({ id: [f.photo] }, 0, true) });
   const op = (f, o, extra) => ({ op: o, image: f.photo, rect: [f.x, f.y, f.w, f.h], ...extra });
   const refresh = () => showFaces(vp);
-  if (!d.faces.length) { body.append(h('div', { class: 'empty' }, tab === 'suggested' ? 'No suggestions waiting. digiKam makes suggestions when you run face recognition there.' : tab === 'unknown' ? 'No unnamed faces.' : 'No ignored faces.')); return; }
+  if (!d.faces.length) { body.append(h('div', { class: 'empty' }, tab === 'suggested' ? 'No suggestions waiting.' : tab === 'unknown' ? 'No unnamed faces.' : 'No ignored faces.')); return; }
   if (tab === 'suggested') {
-    body.append(h('div', { class: 'muted intro' }, `${nf.format(d.total)} faces digiKam thinks it recognized, grouped by person, like digiKam’s People view. Confirm a whole group at once, or decide face by face. Everything is written to digiKam’s database (digiKam closed; backup first).`));
+    body.append(h('div', { class: 'muted intro' }, `${nf.format(d.total)} faces that look like someone already named, grouped by person. Confirm a whole group at once, or decide face by face.`));
     for (const [tag, name, count] of d.groups) {
       const faces = d.faces.filter((f) => f.tag === tag);
       const sel = new Set(faces.map((f, i) => i));
@@ -256,25 +235,25 @@ export async function showFaces(vp) {
     }
     if (S.route.view !== 'faces') return;
     if (g && (g.groups.length || g.missing.length || g.progress.running)) {
-      const head = h('div', { class: 'muted intro' }, `${nf.format(d.total)} faces digiKam found but could not name. Look-alikes are shown together so one decision covers the group, with ${S.APP_NAME}’s own “looks like” guess when a named person matches; untick a face to leave it out. `,
+      const head = h('div', { class: 'muted intro' }, `${nf.format(d.total)} faces found but not named. Look-alikes are shown together so one decision covers the group, with ${S.APP_NAME}’s own “looks like” guess when a named person matches; untick a face to leave it out. `,
         h('button', { type: 'button', class: 'lnk', onclick: () => { store.set(PREF.faceGroups, '0'); refresh(); } }, 'Show as a plain grid'));
       const status = g.progress.running ? h('div', { class: 'enote' }, `Grouping… ${nf.format(g.progress.done)} / ${nf.format(g.progress.total)} faces compared.`)
         : g.missing.length ? h('div', { class: 'enote' }, `${nf.format(g.missing.length)} faces have not been compared yet (the Face grouping job in Settings › AI runs in the background).`) : null;
       body.append(head, status);
       const nameAs = async (faces, s) => { if (!faces.length) return; if (await facesBatch(faces.map((f) => op(f, 'name', { tag: s.tag })), `Named ${s.name}`)) refresh(); };
       const looksLike = (s, faces) => s ? h('span', { class: 'lookslike' }, h('img', { src: faceUrl(s.tag), alt: '' }), `looks like ${s.name} · ${Math.round(s.score * 100)}%`,
-        S.CAN_MANAGE ? h('button', { class: 'pillbtn on', style: 'height:26px;padding:0 10px', onclick: (e) => { e.stopPropagation(); nameAs(faces(), s); } }, `Name as ${s.name}`) : null) : null;
+        S.EDITING ? h('button', { class: 'pillbtn on', style: 'height:26px;padding:0 10px', onclick: (e) => { e.stopPropagation(); nameAs(faces(), s); } }, `Name as ${s.name}`) : null) : null;
       const groupBlock = (faces, title, grouped, suggest) => {
         const sel = new Set(faces.map((f, i) => i));
         const grid = h('div', { class: 'fgrid' });
         const chosen = () => faces.filter((f, i) => sel.has(i));
         const draw = () => fill(grid, faces.map((f, i) => h('div', { class: 'fcell' + (sel.has(i) ? ' sel' : '') },
-          S.CAN_MANAGE ? h('label', { class: 'fchk' }, h('input', { type: 'checkbox', checked: sel.has(i), onchange: (e) => { e.target.checked ? sel.add(i) : sel.delete(i); draw(); } })) : null, crop(f),
+          S.EDITING ? h('label', { class: 'fchk' }, h('input', { type: 'checkbox', checked: sel.has(i), onchange: (e) => { e.target.checked ? sel.add(i) : sel.delete(i); draw(); } })) : null, crop(f),
           h('div', { class: 'muted', style: 'font-size:11px;text-align:center' }, dfMonth.format(date(f.ts))),
           !grouped && f.suggest ? h('div', { class: 'fsug', title: `looks like ${f.suggest.name} (${Math.round(f.suggest.score * 100)}%)`, onclick: () => nameAs([f], f.suggest) }, h('img', { src: faceUrl(f.suggest.tag), alt: '' }), f.suggest.name) : null)));
         draw();
         return h('div', { class: 'fgroup' }, h('div', { class: 'fghead' }, h('b', null, title), grouped ? looksLike(suggest, chosen) : null, h('span', { class: 'sp' }),
-          S.CAN_MANAGE ? [h('button', { class: 'pillbtn' + (suggest ? '' : ' on'), onclick: () => personPicker(async (t) => { const c = chosen(); if (!c.length) return; if (await facesBatch(c.map((f) => op(f, 'name', { tag: t.id })), `Named ${t.name}`)) refresh(); }) }, icon('person'), grouped ? 'Name these…' : 'Name selected…'),
+          S.EDITING ? [h('button', { class: 'pillbtn' + (suggest ? '' : ' on'), onclick: () => personPicker(async (t) => { const c = chosen(); if (!c.length) return; if (await facesBatch(c.map((f) => op(f, 'name', { tag: t.id })), `Named ${t.name}`)) refresh(); }) }, icon('person'), grouped ? 'Name these…' : 'Name selected…'),
             h('button', { class: 'pillbtn', onclick: async () => { const c = chosen(); if (!c.length) return; if (await facesBatch(c.map((f) => op(f, 'ignore')), 'Ignored')) refresh(); } }, 'Ignore'),
             h('button', { class: 'pillbtn', onclick: () => { sel.size === faces.length ? sel.clear() : faces.forEach((f, i) => sel.add(i)); draw(); } }, 'Toggle all')] : null), grid);
       };
@@ -295,17 +274,17 @@ export async function showFaces(vp) {
   if (tab === 'unknown' && store.get(PREF.faceGroups, '1') === '0') body.append(h('div', { class: 'muted note' }, h('button', { type: 'button', class: 'lnk', onclick: () => { store.set(PREF.faceGroups, '1'); refresh(); } }, 'Group look-alikes'), ' (needs the SFace model from Settings › AI).'));
   const bar = h('div', { class: 'toolbar my10',});
   const chosen = () => d.faces.filter((f, i) => sel.has(i));
-  const drawBar = () => S.CAN_MANAGE && fill(bar,
+  const drawBar = () => S.EDITING && fill(bar,
     h('span', null, `${nf.format(sel.size)} selected of ${nf.format(d.faces.length)}`),
     h('button', { class: 'pillbtn', onclick: () => { sel.size === d.faces.length ? sel.clear() : d.faces.forEach((f, i) => sel.add(i)); draw(); } }, sel.size === d.faces.length ? 'Select none' : 'Select all'),
     h('button', { class: 'pillbtn on', disabled: !sel.size, onclick: () => personPicker(async (t) => { const c = chosen(); if (await facesBatch(c.map((f) => op(f, 'name', { tag: t.id })), `Named ${t.name}`)) refresh(); }) }, icon('person'), 'Name selected…'),
     tab === 'unknown' ? h('button', { class: 'pillbtn', disabled: !sel.size, onclick: async () => { const c = chosen(); if (await facesBatch(c.map((f) => op(f, 'ignore')), 'Ignored')) refresh(); } }, 'Ignore selected') : null,
     tab === 'ignored' ? h('button', { class: 'pillbtn', disabled: !sel.size, onclick: async () => { const c = chosen(); if (await facesBatch(c.map((f) => op(f, 'unknown')), 'Back to unknown')) refresh(); } }, 'Back to unnamed') : null,
-    h('button', { class: 'pillbtn', disabled: !sel.size, onclick: async () => { const c = chosen(); if (!await confirmDialog(`Remove ${plural(c.length, 'face region')}? They are deleted from digiKam’s database and the sidecars; there is no undo.`, { ok: 'Remove', danger: true })) return; if (await facesBatch(c.map((f) => op(f, 'remove')), 'Removed')) refresh(); } }, 'Remove selected'));
-  const draw = () => { fill(grid, d.faces.map((f, i) => h('div', { class: 'fcell' + (sel.has(i) ? ' sel' : ''), tabindex: 0, role: 'button', onclick: (e) => { if (e.target.tagName === 'IMG' && !e.shiftKey && !sel.size) return; if (!S.CAN_MANAGE) return; e.preventDefault(); sel.has(i) ? sel.delete(i) : sel.add(i); draw(); } },
-    S.CAN_MANAGE ? h('label', { class: 'fchk' }, h('input', { type: 'checkbox', checked: sel.has(i), onclick: (e) => e.stopPropagation(), onchange: (e) => { e.target.checked ? sel.add(i) : sel.delete(i); draw(); } })) : null, crop(f),
+    h('button', { class: 'pillbtn', disabled: !sel.size, onclick: async () => { const c = chosen(); if (!await confirmDialog(`Remove ${plural(c.length, 'face region')}? They are deleted from the library and the sidecars; there is no undo.`, { ok: 'Remove', danger: true })) return; if (await facesBatch(c.map((f) => op(f, 'remove')), 'Removed')) refresh(); } }, 'Remove selected'));
+  const draw = () => { fill(grid, d.faces.map((f, i) => h('div', { class: 'fcell' + (sel.has(i) ? ' sel' : ''), tabindex: 0, role: 'button', onclick: (e) => { if (e.target.tagName === 'IMG' && !e.shiftKey && !sel.size) return; if (!S.EDITING) return; e.preventDefault(); sel.has(i) ? sel.delete(i) : sel.add(i); draw(); } },
+    S.EDITING ? h('label', { class: 'fchk' }, h('input', { type: 'checkbox', checked: sel.has(i), onclick: (e) => e.stopPropagation(), onchange: (e) => { e.target.checked ? sel.add(i) : sel.delete(i); draw(); } })) : null, crop(f),
     h('div', { class: 'muted', style: 'font-size:11px;text-align:center' }, dfMonth.format(date(f.ts)))))); drawBar(); };
-  body.append(h('div', { class: 'muted intro' }, tab === 'unknown' ? `${nf.format(d.total)} faces digiKam found but could not name. Tick the ones that are the same person and name them together; tick ones that are not faces to name and ignore them. Click a face to open its photo.` : `${nf.format(d.total)} faces marked as not to be named.`), bar, grid);
+  body.append(h('div', { class: 'muted intro' }, tab === 'unknown' ? `${nf.format(d.total)} faces found but not named. Tick the ones that are the same person and name them together; tick ones that are not faces to name and ignore them. Click a face to open its photo.` : `${nf.format(d.total)} faces marked as not to be named.`), bar, grid);
   draw();
   if (d.total > d.faces.length) body.append(h('p', { class: 'muted' }, `Showing the first ${nf.format(d.faces.length)}; decide these and the next ones appear.`));
 }
@@ -319,8 +298,8 @@ export async function showDuplicates() {
   const src = { id: d.groups.flatMap((g) => g.items.map((x) => x.id)) };
   let k = 0;
   main.replaceChildren(h('div', { class: 'page' }, crumbs([['Explore', '#/explore'], ['Duplicate files', null]]), pageTitle('dup', 'purple', 'Duplicate files'),
-    h('div', { class: 'muted' }, d.groups.length ? `${nf.format(d.groups.length)} sets of byte-identical files, ${fmtBytes(d.wasted)} that could be freed. ${S.APP_NAME} never deletes anything; remove the extras in digiKam.`
-      : 'No byte-identical files found. digiKam’s file hashes say every item is unique.'),
+    h('div', { class: 'muted' }, d.groups.length ? `${nf.format(d.groups.length)} sets of byte-identical files, ${fmtBytes(d.wasted)} that could be freed. ${S.APP_NAME} removes nothing by itself: open a copy to move it to the trash.`
+      : 'No byte-identical files found: every file’s fingerprint is its own.'),
     d.groups.map((g) => h('div', { class: 'dupgroup' }, h('div', { class: 'muted' }, `${g.items.length} copies · ${fmtBytes(g.size)} each`),
       h('div', { class: 'duprow' }, g.items.map((x) => { const i = k++; return h('div', { class: 'dupitem' },
         h('div', { class: 'tile', 'data-id': x.id, style: `width:${Math.round(150 * Math.min(2, x.w / (x.h || 1)))}px;height:150px`, onclick: () => openLightbox(src, i, true) }, h('img', { src: `thumb/${x.id}`, loading: 'lazy', alt: '' })),
@@ -373,7 +352,7 @@ export async function tagOp(op, t) {
   pollSoon(500);
 }
 const openTags = new Set();  // which tag nodes are expanded, kept across redraws
-/** digiKam's own face buckets under People; not real people and not to be renamed, moved or deleted. */
+/** The face buckets under People (unnamed, ignored, suggested); not real people and not to be renamed, moved or deleted. */
 const isFaceBucket = (t) => ['Unknown', 'Ignored', 'Unconfirmed'].includes(t.name) && t.full.startsWith('People/');
 /** parent id (0 = top level) -> child tags, optionally leaving some tags out. */
 function tagKids(skip = () => false) {
@@ -438,7 +417,7 @@ export function showTags() {
         actBtn('edit', 'Rename', async () => { const n = await promptDialog('Rename tag', t.name); if (n && n !== t.name) tagOp({ op: 'rename', id: t.id, name: n }, t); }),
         h('button', { class: 'pillbtn tmove', title: 'Move this tag (with its sub-tags) under another tag, or to the top level', onclick: (e) => { e.stopPropagation(); moveTagDialog(t); } }, icon('folder'), 'Move'),
         t.person && !kids.length ? h('button', { class: 'pillbtn tmove', title: 'The same person entered twice: move everything on this one to another person, then remove this one', onclick: (e) => { e.stopPropagation();
-          personPicker(async (into) => { if (into.id !== t.id && await confirmDialog(`Merge “${t.full.replaceAll('/', ' › ')}” into “${into.full.replaceAll('/', ' › ')}”?\n\nIts ${nf.format(t.nAll)} photos and face boxes move to ${into.name}, then “${t.name}” is removed. digiKam's database is backed up first.`)) tagOp({ op: 'merge', id: t.id, into: into.id }, t); });
+          personPicker(async (into) => { if (into.id !== t.id && await confirmDialog(`Merge “${t.full.replaceAll('/', ' › ')}” into “${into.full.replaceAll('/', ' › ')}”?\n\nIts ${nf.format(t.nAll)} photos and face boxes move to ${into.name}, then “${t.name}” is removed.`)) tagOp({ op: 'merge', id: t.id, into: into.id }, t); });
         } }, 'Merge into…') : null,
         t.person ? h('button', { class: 'pillbtn tmove', title: 'Make this a keyword tag again, off the People page (refused while face boxes carry the name)', onclick: async (e) => { e.stopPropagation(); if (await confirmDialog(`Make “${t.name}” a keyword tag again? It leaves the People page; the photos keep the tag.`, { ok: 'Not a person' })) tagOp({ op: 'notperson', id: t.id }, t); } }, 'Not a person')
           : !kids.length ? h('button', { class: 'pillbtn tmove', title: 'Mark this tag as a person: it shows under People and faces can be named with it', onclick: (e) => { e.stopPropagation(); tagOp({ op: 'person', id: t.id }, t); } }, icon('person'), 'Is a person') : null,
@@ -470,9 +449,9 @@ export function showTags() {
     h('div', { class: 'muted' }, 'Selecting a tag also includes everything filed under it.'),
     h('div', { class: 'toolbar wide',},
       h('input', { class: 'pagefilter', placeholder: 'Find a tag…', oninput: (e) => draw(norm(e.target.value)) }),
-      S.CAN_MANAGE ? h('button', { class: 'pillbtn mt6' + (S.manageTags ? ' on' : ''), onclick: () => { S.manageTags = !S.manageTags; document.body.classList.toggle('managing', S.manageTags); showTags(); } }, icon('edit'), S.manageTags ? 'Done managing' : 'Manage tags') : null,
+      S.EDITING ? h('button', { class: 'pillbtn mt6' + (S.manageTags ? ' on' : ''), onclick: () => { S.manageTags = !S.manageTags; document.body.classList.toggle('managing', S.manageTags); showTags(); } }, icon('edit'), S.manageTags ? 'Done managing' : 'Manage tags') : null,
       S.manageTags ? h('button', { class: 'pillbtn mt6', onclick: async () => { const n = await promptDialog('New top-level tag'); if (n) tagOp({ op: 'add', parent: 0, name: n }); } }, icon('add'), 'New top-level tag') : null),
-    S.manageTags ? h('div', { class: 'enote', style: 'max-width:760px' }, 'To change the hierarchy, drag a tag onto the tag that should contain it, or use its Move button to pick a parent from the tree. Sub-tags and photos move with it. Changes go to digiKam’s database, so digiKam must be closed; a backup is saved first, and the sidecars of affected photos are updated in the background. People tags are managed in digiKam.') : null,
+    S.manageTags ? h('div', { class: 'enote', style: 'max-width:760px' }, 'To change the hierarchy, drag a tag onto the tag that should contain it, or use its Move button to pick a parent from the tree. Sub-tags and photos move with it. The sidecars of affected photos are updated in the background. People are arranged on the People page.') : null,
     h('div', { style: 'height:8px' }), topZone, tree));
   draw('');
 }

@@ -1,7 +1,7 @@
 {
   "name": "ioPix",
   "short_name": "ioPix",
-  "description": "Browse and search a digiKam photo library",
+  "description": "A photo library for the family",
   "start_url": "./#/explore",
   "scope": "./",
   "share_target": { "action": "share", "method": "POST", "enctype": "multipart/form-data", "params": { "files": [{ "name": "files", "accept": ["image/*", "video/*"] }] } },
