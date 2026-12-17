@@ -467,12 +467,11 @@ def test_face_quality_page_and_adjusting_a_box(page, server):
 def test_accept_as_it_is_removes_only_that_entry(page, server, lib):
     """Accepting one photo folds its entry away in place: the page is not redrawn, so the spot is kept."""
     dk = library(lib)
-    unknown = dk.execute("SELECT tag_id FROM pix_tag_properties WHERE property = 'unknownPerson'").fetchone()[0]
     pids = [i for i in lib["ids"][30:] if i not in lib["with_faces"]][:2]
-    saved = {p: dk.execute("SELECT photo_id, tag_id, property, value FROM pix_face_regions WHERE photo_id = ?", (p,)).fetchall() for p in pids}
+    saved = {p: [tuple(r) for r in dk.execute("SELECT photo_id, person_id, x, y, w, h, state FROM pix_faces WHERE photo_id = ?", (p,)).fetchall()] for p in pids}
     for p in pids:  # two photos whose only faces are unknown
-        dk.execute("DELETE FROM pix_face_regions WHERE photo_id = ?", (p,))
-        dk.execute("INSERT INTO pix_face_regions (photo_id, tag_id, property, value) VALUES (?,?,?,?)", (p, unknown, "autodetectedFace", '<rect x="20" y="20" width="60" height="60"/>'))
+        dk.execute("DELETE FROM pix_faces WHERE photo_id = ?", (p,))
+        dk.execute("INSERT INTO pix_faces (photo_id, person_id, x, y, w, h, state) VALUES (?, NULL, 20, 20, 60, 60, 'unknown')", (p,))
     dk.commit(); dk.close()
     try:
         page.goto(server + "/#/quality?check=unnamed")
@@ -489,8 +488,9 @@ def test_accept_as_it_is_removes_only_that_entry(page, server, lib):
     finally:
         dk = library(lib)
         for p in pids:
-            dk.execute("DELETE FROM pix_face_regions WHERE photo_id = ?", (p,))
-            dk.executemany("INSERT INTO pix_face_regions VALUES (?,?,?,?)", saved[p])
+            dk.execute("DELETE FROM pix_faces WHERE photo_id = ?", (p,))
+            if saved[p]:
+                dk.executemany("INSERT INTO pix_faces (photo_id, person_id, x, y, w, h, state) VALUES (?,?,?,?,?,?,?)", saved[p])
         dk.commit(); dk.close()
         for p in pids:
             _post(server, "/api/quality/accept", {"photos": [p], "on": False})

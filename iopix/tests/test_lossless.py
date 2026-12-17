@@ -183,3 +183,65 @@ def test_undoing_a_rotation_keeps_face_changes_made_since(client, lib):
     assert con.execute("SELECT 1 FROM pix_photo_tags WHERE photo_id = ? AND tag_id = ?", (pid, person)).fetchone()
     con.close()
     client.post("/api/faces/op", json={"op": "remove", "image": pid, "rect": list(regs[person])})
+
+
+def _unnamed(lib, pid, rect, other):
+    """A face nobody named in this photo, with a name someone said no to: the face's id."""
+    con = library(lib)
+    try:
+        con.execute("INSERT INTO pix_faces (photo_id, person_id, x, y, w, h, state) VALUES (?, NULL, ?, ?, ?, ?, 'unknown')", (pid, *rect))
+        fid = con.execute("SELECT id FROM pix_faces WHERE photo_id = ? AND state = 'unknown' AND x = ? AND y = ?", (pid, rect[0], rect[1])).fetchone()[0]
+        con.execute("REPLACE INTO pix_face_rejections (photo_id, x, y, w, h, tag_id) VALUES (?,?,?,?,?,?)", (pid, *rect, other))
+        return fid
+    finally:
+        con.close()
+
+
+def _unnamed_now(lib, pid):
+    """([(box, state)] of the photo's faces nobody named yet, [box] of the names said no to there)."""
+    con = library(lib)
+    try:
+        faces = [(tuple(r[:4]), r[4]) for r in con.execute("SELECT x, y, w, h, state FROM pix_faces WHERE photo_id = ? AND state = 'unknown' ORDER BY id", (pid,))]
+        no = [tuple(r) for r in con.execute("SELECT x, y, w, h FROM pix_face_rejections WHERE photo_id = ?", (pid,))]
+        return faces, no
+    finally:
+        con.close()
+
+
+def test_a_face_nobody_named_and_the_name_refused_for_it_follow_a_rotation_and_a_crop(client, lib):
+    """Every face row moves with the picture, whatever its state, and so does the record of a name someone said no to
+    for it; a crop that cuts the face away takes both, and Undo brings the face back as it was."""
+    need_tool("jpegtran", lossless.jpegtran())
+    pid, path, (tag, rect), (w, h, o) = _face_jpeg(lib)
+    W, H = lossless.upright_size(w, h, o)
+    con = library(lib)
+    other = con.execute("SELECT id FROM pix_tags WHERE person = 1 AND id != ? ORDER BY id LIMIT 1", (tag,)).fetchone()[0]
+    con.close()
+    box = (W - 48, H - 40, 32, 32)  # the bottom right corner, away from the named face
+    fid = _unnamed(lib, pid, box, other)
+    try:
+        r = client.post("/api/photos/transform", json={"ids": [pid], "op": "right"})
+        assert r.status_code == 200 and not r.json()["failed"], r.text
+        turned = tuple(lossless.turn_rect(box, "right", W, H))
+        assert _unnamed_now(lib, pid) == ([(turned, "unknown")], [turned]), "the face and the refused name turned with the picture"
+        e = client.get(f"/api/history?photo={pid}&limit=1").json()["entries"][0]
+        assert client.post(f"/api/history/{e['id']}/restore", json={"kind": "undo"}).status_code == 200
+        assert _unnamed_now(lib, pid) == ([(box, "unknown")], [box]), "and both turned back"
+
+        r = client.post("/api/photos/crop", json={"id": pid, "rect": [0, 0, W - 96, H - 80]})
+        assert r.status_code == 200, r.text
+        assert r.json()["faces_dropped"] >= 1
+        assert _unnamed_now(lib, pid) == ([], []), "the crop cut the face away, and the refused name went with it"
+        e = client.get(f"/api/history?photo={pid}&limit=1").json()["entries"][0]
+        assert client.post(f"/api/history/{e['id']}/restore", json={"kind": "undo"}).status_code == 200
+        faces, _no = _unnamed_now(lib, pid)
+        assert faces == [(box, "unknown")], "Undo brings the face back where it was, still nobody's"
+        _ii, _im, regs = _info(lib, pid)
+        assert lossless.crop_rect(rect, (0, 0, W - 96, H - 80)) != rect, "the crop trimmed the named face"
+        assert regs[tag] == rect, "and Undo gave it back whole"
+    finally:
+        con = library(lib)
+        con.execute("DELETE FROM pix_faces WHERE photo_id = ? AND state = 'unknown'", (pid,))
+        con.execute("DELETE FROM pix_face_rejections WHERE photo_id = ?", (pid,))
+        con.close()
+        assert fid

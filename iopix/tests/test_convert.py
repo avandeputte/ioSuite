@@ -71,7 +71,7 @@ def _old_library(con, version: int = 2, roots=((1, "Photos", RECORDED),), hash_v
         (13, 5, "Kept", None), (14, 4, "Ann", None),  # tags someone put under the special ones: they move up, the second beside its namesake
         (20, 0, "_Internal_", None), (21, 20, "Color Label Red", None), (22, 20, "Pick Label Accepted", None)])
     many("INSERT INTO pix_tag_properties VALUES (?,?,?)", [
-        (2, "person", "Ann"), (2, "faceEngineId", "x"), (4, "person", None), (4, "unknownPerson", None), (4, "internalTag", None),
+        (1, "person", None), (2, "person", "Ann"), (2, "faceEngineId", "x"), (4, "person", None), (4, "unknownPerson", None), (4, "internalTag", None),
         (5, "unconfirmedPerson", None), (5, "internalTag", None), (6, "ignoredPerson", None), (6, "internalTag", None),
         (20, "internalTag", None), (21, "internalTag", None), (22, "internalTag", None)])
     many("INSERT INTO pix_photos (id, album, name, status, category, modificationDate, fileSize, uniqueHash) VALUES (?,?,?,?,?,?,?,?)", [

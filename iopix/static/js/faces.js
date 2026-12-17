@@ -176,10 +176,9 @@ export function faceOp(op, undo, said) {  // exported for test_ui.py, which call
   });
 }
 export function personPicker(onPick, photoId) {
-  // the "People" root carries the person property too, but it is not someone a face can be named after
   // people: person tags, and single tags filed under People that are not marked as persons yet (naming a face
   // with one marks it), so an existing "People/Belcufine/Nathan Belcufine" is offered instead of a new person being made
-  const people = S.META.tags.filter((t) => t.full !== 'People' && t.full.split('/')[0] === 'People' && (t.person || (!t.hasKids && t.full.split('/').length > 2)));
+  const people = S.META.tags.filter((t) => t.full.split('/')[0] === 'People' && (t.person || (!t.hasKids && t.full.split('/').length > 2)));
   const families = S.META.tags.filter((t) => !t.person && t.full.startsWith('People/') && t.full.split('/').length === 2);
   // the people of the nearby photos in the same folder, nearest in time first: most likely the same people
   let near = [], picker;

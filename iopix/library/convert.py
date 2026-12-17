@@ -205,7 +205,7 @@ def to_own_tables(con):
         if (up, name) in taken:  # a tag that moves up beside one of its name
             name = f"{name} ({tid})"
         taken.add((up, name))
-        rows.append((tid, up, name, cover, 1 if "person" in props.get(tid, ()) else 0))
+        rows.append((tid, up, name, cover, 1 if "person" in props.get(tid, ()) and (up or name != "People") else 0))  # the People tag itself is nobody
     con.executemany("INSERT INTO pix_tags (id, parent_id, name, cover_id, person) VALUES (?,?,?,?,?)", rows)
 
     # photos: one row each, with what the information and comment tables held

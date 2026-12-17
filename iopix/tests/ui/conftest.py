@@ -32,17 +32,19 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _copy_library():
-    """The library's tables as they are in the API tests' database, into the browser tests' own database."""
+def _copy_library(root):
+    """The library's tables as they are in the API tests' database, into the browser tests' own database, with the
+    copy of the photos at `root` as its library folder."""
     import pymysql
     import mariadb
     from iopix.library import tables
     con = pymysql.connect(host=UI_DB["host"], port=int(UI_DB["port"]), user=UI_DB["user"], password=UI_DB["password"], autocommit=True, connect_timeout=5)
     try:
         cur = con.cursor()
-        for table in [*tables.TABLE.values(), "pix_library_info"]:
+        for table in [*tables.TABLES, "pix_library_info"]:
             cur.execute(f"CREATE TABLE `{mariadb.UI_DB}`.`{table}` LIKE `{mariadb.API_DB}`.`{table}`")
             cur.execute(f"INSERT INTO `{mariadb.UI_DB}`.`{table}` SELECT * FROM `{mariadb.API_DB}`.`{table}`")
+        cur.execute(f"UPDATE `{mariadb.UI_DB}`.pix_roots SET path = %s", (str(root),))
     finally:
         con.close()
 
@@ -61,7 +63,7 @@ def lib(lib):
     if not dst.exists():
         shutil.copytree(src, dst)
     UI_DB.update(mariadb.fresh_database(mariadb.UI_DB))
-    _copy_library()
+    _copy_library(dst)
     return dict(lib, db=dict(UI_DB), root=dst, index=config.DATA_DIR.parent / "data-ui" / "index.db")  # the server's index (below)
 
 

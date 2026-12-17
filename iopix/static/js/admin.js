@@ -382,16 +382,14 @@ export async function tagOp(op, t) {
   pollSoon(500);
 }
 const openTags = new Set();  // which tag nodes are expanded, kept across redraws
-/** The face buckets under People (unnamed, ignored, suggested); not real people and not to be renamed, moved or deleted. */
-const isFaceBucket = (t) => ['Unknown', 'Ignored', 'Unconfirmed'].includes(t.name) && t.full.startsWith('People/');
-/** parent id (0 = top level) -> child tags, optionally leaving some tags out. */
-function tagKids(skip = () => false) {
+/** parent id (0 = top level) -> child tags. */
+function tagKids() {
   const kidsOf = new Map();
-  for (const t of S.META.tags) { if (skip(t)) continue; const k = t.pid ?? 0; if (!kidsOf.has(k)) kidsOf.set(k, []); kidsOf.get(k).push(t); }
+  for (const t of S.META.tags) { const k = t.pid ?? 0; if (!kidsOf.has(k)) kidsOf.set(k, []); kidsOf.get(k).push(t); }
   return kidsOf;
 }
 function tagTreePicker(onPick, { exclude = () => false, allowTop = true } = {}) {
-  const kidsOf = tagKids(isFaceBucket);
+  const kidsOf = tagKids();
   const filter = h('input', { class: 'pagefilter', style: 'margin:0 0 8px;width:100%', placeholder: 'Find a tag…' });
   const list = h('div', { class: 'alist', style: 'max-height:45vh' });
   const row = (t, depth, flat) => {
@@ -437,7 +435,7 @@ export function showTags() {
     if (!flat && kids.length && openTags.has(t.id)) expand(true);
     const cover = t.face ? h('img', { class: 'rnd', src: faceUrl(t.face), loading: 'lazy', alt: '' })
       : t.cover ? h('img', { src: `thumb/${t.cover}`, loading: 'lazy', alt: '' }) : h('span', { class: 'ph' }, icon('tag'));
-    const special = t.full === 'People' || isFaceBucket(t);
+    const special = t.full === 'People';
     const can = S.manageTags && !special;
     const isPerson = t.person || t.full.startsWith('People/');
     const trow = h('div', { class: 'trow', title: t.full, tabindex: 0, role: 'button', onclick: () => go('photos', photosWith({ tag: t.id })) }, tw, cover,

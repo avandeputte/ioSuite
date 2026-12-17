@@ -163,7 +163,7 @@ def test_batched_face_changes_log_their_own_rectangles(lib, pid_tag):
 
 def test_an_approximate_position_keeps_its_accuracy_everywhere(client, lib):
     """Only the town is known: the position carries how far off it may be, in the sidecar (GPSHPositioningError), in
-    the library (ImagePositions.accuracy) and in what ioPix shows; an exact position afterwards drops it."""
+    the library (the position's accuracy) and in what ioPix shows; an exact position afterwards drops it."""
     p = _photo(lib)
     try:
         r = client.post("/api/edit", json={"ids": [p["id"]], "changes": {"gps": {"lat": 40.3834, "lon": -80.0459, "alt": None, "accuracy": 2000}}})

@@ -462,11 +462,13 @@ def undo(entry: dict) -> dict:
     if op in INVERSE:
         kept, dropped = _moved(p["regions"], lambda r: turn_rect(r, INVERSE[op], W, H))
     elif op == "crop" and d.get("box"):
-        cx, cy = d["box"][0], d["box"][1]
-        kept, dropped = _moved(p["regions"], lambda r: (r[0] + cx, r[1] + cy, r[2], r[3]))
+        cx, cy, bw, bh = d["box"][:4]
+        before = {tuple(r[1:5]): crop_rect(tuple(r[1:5]), (cx, cy, bw, bh)) for r in u.get("regions") or []}
+        # a face the crop trimmed comes back whole, when its box is still the one the crop left it
+        whole = {now: was for was, now in before.items() if now is not None}
+        kept, dropped = _moved(p["regions"], lambda r: whole.get(tuple(r)) or (r[0] + cx, r[1] + cy, r[2], r[3]))
         # and the faces the crop cut away, as they were (they cannot have changed since)
-        bw, bh = d["box"][2], d["box"][3]
-        restore = [tuple(r) for r in u.get("regions") or [] if crop_rect(tuple(r[1:5]), (cx, cy, bw, bh)) is None]
+        restore = [tuple(r) for r in u.get("regions") or [] if before[tuple(r[1:5])] is None]
     else:
         raise Invalid("This change has nothing to undo")
     shutil.copy2(copy, p["path"])
