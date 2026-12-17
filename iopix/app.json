@@ -167,9 +167,9 @@
   "settings": [
     {
       "name": "PHOTOS_ROOT",
-      "label": "Photos folder",
+      "label": "Photos folder of a new library",
       "type": "text",
-      "hint": "Where the photos are, for a library in one folder. Empty: a folder named photos in the data folder."
+      "hint": "Where the library starts, at the first start only. Afterwards its folders are under Settings › Library › Library folders. Empty: a folder named photos in the data folder."
     },
     {
       "name": "EDITING",

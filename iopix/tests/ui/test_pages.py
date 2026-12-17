@@ -68,9 +68,10 @@ def test_the_library_folders_row_says_where_the_photos_are(page, server, lib):
     page.goto(server + "/#/settings/library"); page.wait_for_selector("h1:has-text('Settings')", timeout=10000)
     row = page.locator(".srow", has=page.locator("b", has_text="Library folders"))
     assert row.count() == 1
-    page.wait_for_selector(".srow .muted:has-text('found:')", timeout=10000)
-    assert str(lib["root"]) in row.inner_text(), "the folder in use, and that it is there"
-    assert row.locator("input.einput").count() == 1 and row.locator("button", has_text="Save").count() == 1
+    page.wait_for_selector(".srow .muted:has-text('found (')", timeout=10000)
+    assert row.locator("input.einput").first.input_value() == str(lib["root"]), "the folder in use, and that it is there"
+    assert row.locator("button", has_text="Save").count() == 1 and row.locator("button", has_text="Remove").count() == 0, "the only folder cannot be taken off the list"
+    assert row.locator("button", has_text="Add a library folder").count() == 1
 
 def test_a_new_tag_is_created_without_further_questions(page, server):
     """A new tag is written into the library at once: the name is asked for, and nothing else."""
