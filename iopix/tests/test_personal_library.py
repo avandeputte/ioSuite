@@ -329,3 +329,22 @@ def test_admins_see_where_each_library_is_and_nothing_of_what_is_in_it(client, p
         assert con.execute("SELECT count(*) FROM pix_photos WHERE id = ?", (one["id"],)).fetchone()[0] == 0
     finally:
         con.close()
+
+
+def test_anyone_with_an_account_shares_photos_in(client, people, lib, tmp_path):
+    """The share sheet's files are of no library yet: a viewer's are staged too, and imported into their own."""
+    photo = _dated(lib, tmp_path, "2002:03:04 10:00:00")
+    files = [("files", ("shared.jpg", photo.read_bytes(), "image/jpeg"))]
+    client.cookies.clear()
+    r = client.post("/share", files=files, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "./#/import?error=signin", "a visitor is asked to sign in"
+    _as(client, "vi")
+    r = client.post("/share", files=files, follow_redirects=False)
+    assert r.status_code == 303 and "staged=" in r.headers["location"], r.headers.get("location")
+    token = r.headers["location"].split("staged=")[1]
+    assert client.get(f"/api/import/{token}").status_code == 403, "the family's library is not a viewer's to import into"
+    plan = client.get(f"/api/import/{token}", headers=MINE)
+    assert plan.status_code == 200 and plan.json()["new"] == 1, plan.text
+    r = client.post(f"/api/import/{token}/run", json={"layout": "year"}, headers=MINE)
+    assert r.status_code == 200 and len(r.json()["added"]) == 1, r.text
+    assert str(r.json()["added"][0]["path"]).startswith(str(Path(personal.home()) / "vi"))

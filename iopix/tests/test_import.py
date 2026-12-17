@@ -65,6 +65,28 @@ def test_duplicates_can_be_imported_on_purpose_and_staging_can_be_discarded(clie
     assert client.get("/api/import/not-a-token!").status_code == 404
 
 
+def test_a_new_sidecar_holds_what_the_library_read_from_the_file(client, lib, tmp_path):
+    """A caption the file carries only in IPTC is in the library once imported, and so in the sidecar made beside the
+    file: the sidecar is written from the library (which has the photo before the search index does), not only copied
+    from the file's own XMP."""
+    import subprocess
+    from iopix.photos import edits
+    new = _dated(lib, tmp_path, "1998:05:06 10:00:00")
+    subprocess.run([*edits.exiftool_cmd(), "-q", "-overwrite_original", "-xmp-dc:Description=", "-IPTC:Caption-Abstract=kept in iptc alone", str(new)], check=True)
+    try:
+        r = client.post("/api/import", data={"pattern": "{yyyy}"}, files=[("files", ("iptc.jpg", new.read_bytes(), "image/jpeg"))])
+        assert r.status_code == 200 and len(r.json()["added"]) == 1, r.text
+        one = r.json()["added"][0]
+        con = library(lib)
+        try:
+            assert con.execute("SELECT caption FROM pix_photos WHERE id = ?", (one["id"],)).fetchone()[0] == "kept in iptc alone"
+        finally:
+            con.close()
+        assert "kept in iptc alone" in Path(str(one["path"]) + ".xmp").read_text(errors="replace")
+    finally:
+        _cleanup(client, lib, ["/1998"])
+
+
 def test_share_target_stages_the_files_and_opens_the_import_page(client, lib):
     src = _src(lib)[0]
     r = client.post("/share", files=[("files", ("shared.jpg", src.read_bytes(), "image/jpeg"))], follow_redirects=False)
