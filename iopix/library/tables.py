@@ -128,16 +128,26 @@ def _counter(library: int) -> str:
     return "version" if library == libraries.FAMILY else f"version.{library}"
 
 
+def _by(library: int) -> str:
+    """The row of pix_library_info that says who last asked for a change to a library, and at which count."""
+    return "by" if library == libraries.FAMILY else f"by.{library}"
+
+
 def _bump(con, tags: bool = False):
     """Inside the writer's transaction, as its last statements: the library the work is for changed. One statement per
     row, so two writers committing at the same moment wait for each other here rather than both read the version and
     both write the next one (a read followed by a delete and an insert ended, now and then, in a duplicate key for the
-    second). `tags`: the family's tags changed, which every person's own library shows too."""
+    second). `tags`: the family's tags changed, which every person's own library shows too. A change a page, an app or
+    a tool asked for also says which one (libraries.client), with the count it brought the library to."""
     lib = libraries.current.get()
     names = [_counter(lib)] + (["tags"] if tags and lib == libraries.FAMILY else [])
     for name in names:
         con.execute("INSERT INTO pix_library_info (name, value) VALUES (?, '1') ON DUPLICATE KEY UPDATE value = value + 1", (name,))
     con.execute("INSERT INTO pix_library_info (name, value) VALUES ('changed', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", (str(int(time.time())),))
+    who = libraries.client.get()
+    if who:
+        n = con.execute("SELECT value FROM pix_library_info WHERE name = ?", (_counter(lib),)).fetchone()[0]
+        con.execute("INSERT INTO pix_library_info (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", (_by(lib), f"{n} {who}"))
 
 
 def info() -> dict:
@@ -153,10 +163,31 @@ def info() -> dict:
 def version() -> str:
     """Changes whenever the current library changes: its own rows, and for a person's own library the family's tags
     as well. No two libraries ever share a version (what is kept by version is kept for one library)."""
-    d, lib = info(), libraries.current.get()
+    return _version(info(), libraries.current.get())
+
+
+def _version(d: dict, lib: int) -> str:
     if lib == libraries.FAMILY:
         return f"library:{d.get('version', '0')}"
     return f"library:u{lib}.{d.get(_counter(lib), '0')}.{d.get('tags', '0')}"
+
+
+_COUNT = re.compile(r"library:(?:u\d+\.)?(\d+)")
+
+
+def news(indexed: str) -> dict:
+    """For a page that shows the current library, given the version its search index was made from:
+    behind: the library has changes the index has not taken in yet.
+    changed: {n, mine}, the last change a page, an app or a tool asked for, once the index holds it: the count it
+    brought the library to, and whether the asker's own page made it. Not there when nobody asked for a change yet
+    (what jobs and the file scanner change names nobody)."""
+    d, lib = info(), libraries.current.get()
+    out = {"behind": bool(d) and _version(d, lib) != indexed}
+    m = _COUNT.match(indexed or "")
+    n, _, who = (d.get(_by(lib)) or "").partition(" ")
+    if m and who and n.isdigit() and int(n) <= int(m.group(1)):
+        out["changed"] = {"n": int(n), "mine": who == libraries.client.get()}
+    return out
 
 
 def started() -> bool:

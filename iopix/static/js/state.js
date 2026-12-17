@@ -22,7 +22,8 @@ import { showOffers } from './library.js';
  *    page has for this person). Which library the tab shows is core.js LIB, sent with every request; EDITING is about it;
  *  - the server's status (main.js pollStatus, from /api/status and /api/meta): META, tagById, albumById, SEM, APP_STAMP,
  *    APP_VERSION, APP_COMMIT, APP_NAME, LOSSLESS, EDITING, WRITE_FILES, FACE_DETECT, BOOTED, RELOAD_PENDING,
- *    STALE_VIEW, liveRedraw, quietUntil, pollTimer;
+ *    STALE_VIEW, liveRedraw, staleKey, quietUntil, pollTimer, behindPolls, changeSeen (the count of the last change by a
+ *    page, an app or a tool that this page took note of);
  *  - the route and what is drawn (state.js onRoute and go): route, viewKey, drawnKey, lastHash, keepView, facetToken, placeRows;
  *  - editing helpers loaded on first use (editing.js): TEMPLATES, RECENT_TAGS, CONCEPTS (loadConcepts below), dragTag, manageTags;
  *  - the maps (map.js): MAPS, mapsLoaded, leafletP, clusterP; the search box (search.js): sgItems, sgSel, scrollRaf.
@@ -75,6 +76,8 @@ export const S = {
   placeRows: [],
   lastHash: null,  // the hash onRoute last drew (a link click fires popstate and hashchange for the same hash)
   liveRedraw: null,  // a list page the library changed under, waiting to be redrawn (main.js)
+  staleKey: null,  // the list page (its viewKey) a job or the file scanner changed the library under: drawn again at the next occasion
+  behindPolls: 0,  // how often in a row the page looked again shortly because the index was still taking a change in
   quietUntil: 0,  // until then (a minute after a move to the trash) the library's catching up redraws no page: the page already shows it
 };
 
@@ -256,10 +259,11 @@ export function onRoute() {
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.v === cur));
   $('#nav .navmore')?.classList.toggle('on', MORE_VIEWS.includes(cur));
   renderChips();
-  if (key !== S.viewKey) {
+  if (key !== S.viewKey || key === S.staleKey) {
     // the page on screen drawn again (after an edit, a library update, closing the viewer on a list that changed
     // meanwhile): it keeps its place, the selection and the focus, and the photos grid keeps the same photo at the same height
     const again = key === S.drawnKey;
+    S.staleKey = null;
     const quiet = S.keepView || again;
     S.viewKey = key; S.drawnKey = key;
     const kept = again && S.route.view !== 'photos' ? { nodes: [...main.childNodes], top: main.scrollTop } : null;

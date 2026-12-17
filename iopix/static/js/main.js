@@ -48,21 +48,21 @@ async function _awaitReindex(until, tries, ms) {
       if (s.index === seen) continue;
       seen = s.index;
       const m = await api('api/meta');
-      if (until(m)) { indexMeta(m); return true; }
+      if (until(m)) { indexMeta(m); if (s.changed) S.changeSeen = s.changed.n; return true; }  // the change waited for: taken note of (pollStatus)
     } catch { /* retry */ }
   }
   return false;
 }
 const LIVE_VIEWS = ['photos', 'people', 'places', 'folders', 'albums', 'tags', 'duplicates', 'detected', 'events', 'favorites'];
 /** A list page the library changed under is drawn again in place, keeping what was typed in its filter box. Not while
- *  the user is typing in the page or arranging People: then it waits for the next poll. */
+ *  the user is typing in the page, arranging People or answering a dialog: then it waits for the next poll. */
 function redrawLive() {
   const r = S.liveRedraw;
   if (S.viewKey !== r.key) { S.liveRedraw = null; return; }  // drawn again since (a change of page): nothing stale left
-  // a change from elsewhere (a scan, a job, another person) never redraws the page being looked at: a note offers it
+  // what someone else changed (another browser, an app, a tool) never redraws the page being looked at: a note offers it
   if (!r.quiet && !S.keepView) { S.liveRedraw = null; libraryNote(r.key); return; }
   const a = document.activeElement;
-  if (S.arrangePeople || (a && main.contains(a) && a.matches('input, textarea'))) return;
+  if (S.arrangePeople || $('.modal-back') || (a && main.contains(a) && a.matches('input, textarea'))) return;
   S.liveRedraw = null;
   const pf = main.querySelector('.pagefilter'), kept = pf && pf.value ? { value: pf.value, start: pf.selectionStart, end: pf.selectionEnd } : null;
   S.keepView = true; S.viewKey = null;
@@ -73,11 +73,13 @@ function redrawLive() {
     try { el.setSelectionRange(kept.start, kept.end); } catch { /* not a text field */ }
   });
 }
-/** The library changed while a list page was on screen: the page stays as it is, and this note draws it again on request
- *  (in place: the same scroll position). A change of page draws the new one fresh and takes the note away (state.js). */
+/** The library was changed elsewhere (another browser or tab, an app, a tool) while a list page was on screen: the
+ *  page stays as it is, and this note draws it again on request (in place: the same scroll position). A change of
+ *  page draws the new one fresh and takes the note away (state.js). The page's own changes are drawn in place without
+ *  it, and what jobs and the file scanner bring shows without it the next time the page is drawn (pollStatus). */
 function libraryNote(key) {
   if ($('#libnote')) return;
-  document.body.append(h('div', { id: 'libnote' }, h('span', null, 'The library has changed.'),
+  document.body.append(h('div', { id: 'libnote' }, h('span', null, 'The library was changed elsewhere.'),
     h('button', { class: 'pillbtn on', onclick: () => { $('#libnote')?.remove(); if (S.viewKey === key) { S.liveRedraw = { key, quiet: true }; redrawLive(); } } }, 'Show changes'),
     h('button', { class: 'iconbtn', title: 'Not now: the changes show when the page is next opened', onclick: (e) => e.currentTarget.parentElement.remove() }, icon('close'))));
 }
@@ -122,16 +124,33 @@ export async function pollStatus() {
     if (s.appName && s.appName !== S.APP_NAME) { S.APP_NAME = s.appName; applyAppName(); }
     document.body.classList.toggle('noadmin', !S.IS_ADMIN);
     if (s.rev !== ST.rev && ST.rev >= 0) { const mine = ST.rev; await loadState(); if (mine !== ST.rev && S.route.view === 'albums') showAlbums(); }
-    if (S.META && s.index && s.index !== S.META.version) {
+    // whose the library's last change was, as far as the index holds it (/api/status changed: {n, mine}). The server
+    // says it no later than it gives the new index version, so it is read with the version it came with, here and
+    // where an edit waits for the index itself (_awaitReindex): what the page took note of once is not news again
+    const c = s.changed;
+    if (S.changeSeen === undefined) S.changeSeen = c ? c.n : 0;
+    // one edit changes the library more than once (the values, then the stamp of the files written): while the index
+    // has not taken in all of it, the page looks again shortly and draws once (for a while: a long import does not hold it)
+    if (!s.behind) S.behindPolls = 0;
+    if (s.behind && ++S.behindPolls <= 8) delay = Math.min(delay, 1200);
+    else if (S.META && s.index && s.index !== S.META.version) {
       indexMeta(await api('api/meta'));
       details.clear();
+      const news = !!c && c.n !== S.changeSeen;
+      if (c) S.changeSeen = c.n;
+      const own = S.keepView || !!S.liveRedraw?.quiet || (news && c.mine);  // this page changed the library, or asked to see the changes
       // pages that are only lists of the library are redrawn in place; pages holding work in progress (the map
       // while placing, forms, dialogs, the edit log's search) keep what is on screen and refresh their data quietly
       if (LB.open) { if (LIVE_VIEWS.includes(S.route.view)) S.viewKey = null; else S.STALE_VIEW = true; }  // a list is drawn again when the viewer closes; a work page (quality, consistency, the edit log) keeps its place
       else if (S.route.view === 'map' && M.update) M.update();
       else if (Date.now() < (S.quietUntil || 0)) { /* photos just moved to the trash: the page already shows it, nothing to redraw */ }
-      else if (LIVE_VIEWS.includes(S.route.view)) S.liveRedraw = { key: S.viewKey, quiet: S.keepView || !!S.liveRedraw?.quiet };
-      else S.STALE_VIEW = true;
+      else if (!LIVE_VIEWS.includes(S.route.view)) S.STALE_VIEW = true;
+      // the page's own change is drawn in place; another browser's, an app's or a tool's is offered in a note
+      else if (own || (news && !c.mine)) S.liveRedraw = { key: S.viewKey, quiet: own };
+      // what a job or the file scanner changed: no note, and nothing moves under the reader. Drawn in place at once when
+      // nobody is looking, else at the next occasion (the tab comes back, the viewer opens or closes: state.js onRoute)
+      else if (document.hidden) S.liveRedraw = { key: S.viewKey, quiet: true };
+      else S.staleKey = S.viewKey;
     }
     if (S.liveRedraw) redrawLive();
   } catch { if (NET.lost) delay = 4000; }  // server restarting, or no network: look again soon
@@ -147,7 +166,11 @@ function reconnected() {
 }
 const lookAgain = () => { if (NET.lost) pollSoon(300); };
 window.addEventListener('online', lookAgain);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pollSoon(300); });  // back in view: catch up now
+document.addEventListener('visibilitychange', () => {  // back in view: a page a job or the scanner changed things under is drawn again, and the server is asked now
+  if (document.visibilityState !== 'visible') return;
+  if (S.staleKey && S.staleKey === S.viewKey && !LB.open) onRoute();
+  pollSoon(300);
+});
 // something of ioPix changed elsewhere (another tab, an assistant, new photos on the disk): look now, not at the next
 // poll (the suite's one live stream, iosuite_shared/static/live.js)
 import(new URL('api/live.js', document.baseURI).href)

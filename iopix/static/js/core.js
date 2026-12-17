@@ -219,11 +219,14 @@ export function setLibrary(mine) {
 export const linkTo = (url) => (LIB.mine ? url + (url.includes('?', url.indexOf('#')) ? '&' : '?') + 'lib=mine' : url);
 /** An address the browser loads by itself (an image, a form): the library on screen goes in the query. */
 export const libUrl = (url) => (LIB.mine ? url + (url.includes('?') ? '&' : '?') + 'lib=mine' : url);
+/** This page's own id, new at each load and sent with every call: the server keeps it with a change to the library
+ *  the page asks for, so the page can tell its own changes from someone else's (main.js pollStatus). */
+const CLIENT = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
 /** Every call to the server goes through here. opts: {method, body (a plain object is sent as JSON; a FormData or a
  *  URLSearchParams as it is), retry (reads: try again when the connection drops)}. A failed request becomes an Error
  *  carrying the server's message (its JSON `detail`) or the status. */
 async function request(path, { method = 'GET', body, retry = method === 'GET' } = {}) {
-  const init = { method, headers: LIB.mine ? { 'x-library': 'mine' } : {} };
+  const init = { method, headers: LIB.mine ? { 'x-client': CLIENT, 'x-library': 'mine' } : { 'x-client': CLIENT } };
   if (body instanceof FormData || body instanceof URLSearchParams) init.body = body;
   else if (body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
   for (const wait of retry ? [1000, 3000, 6000, 0] : [0]) {

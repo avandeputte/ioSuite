@@ -25,6 +25,10 @@ from iopix import config
 FAMILY = 0
 current: contextvars.ContextVar = contextvars.ContextVar("iopix_library", default=FAMILY)
 asker: contextvars.ContextVar = contextvars.ContextVar("iopix_asker", default=None)  # the account a request is from (its id); None: a visitor, or background work
+# the page, app or tool a request is from: the id an open page gives itself and sends with every call, else what kind
+# of caller it is. "": background work (a job, the file scanner). A change to a library records it (library/tables.py),
+# so a page can tell its own changes from someone else's.
+client: contextvars.ContextVar = contextvars.ContextVar("iopix_client", default="")
 INDEX_DIR = config.DATA_DIR / "index-personal"  # the search indexes of the personal libraries: <account id>.db
 
 
