@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from iopix import config
+from iopix import config, runtime
 from iopix.data import index
 from iopix.faces import facemgr
 from helpers import need_tool, wait_for, library, undo_edits
@@ -105,6 +105,17 @@ def clean(client, lib):
     main.refresh(initial=True)  # the server's own view of the index, for the tests that follow
 
 
+@pytest.fixture
+def no_look(monkeypatch):
+    """The server's own look at the index held off (the one an edit asks for, and the one every few seconds): a test
+    that moves the clock by hand makes the full build due, and a look landing just then would do that build before
+    the test asks for it."""
+    job = runtime.kick.job
+    if job is not None:
+        monkeypatch.setattr(job, "fn", lambda: None)
+        assert wait_for(lambda: not job.running, 30), "a look that had already begun"
+
+
 def _edit(client, pid, **changes):
     r = client.post("/api/edit", json={"ids": [pid], "changes": changes})
     assert r.status_code == 200 and r.json()["edited"] == 1, r.text
@@ -142,7 +153,7 @@ def test_an_edit_rewrites_only_that_photo(client, lib, clean, tmp_path):
     _assert_like_a_full_build(tmp_path)
 
 
-def test_a_date_edit_moves_the_folder_dates_and_asks_for_the_full_build_soon(client, lib, clean, tmp_path):
+def test_a_date_edit_moves_the_folder_dates_and_asks_for_the_full_build_soon(client, lib, clean, no_look, tmp_path):
     pid, file = lib["ids"][1], _file()
     album = _row(pid)["album_id"]
     _edit(client, pid, taken="1971-02-03T04:05:06")
@@ -295,7 +306,7 @@ def test_what_is_ranked_across_the_library_is_kept_until_the_full_build(client, 
     assert _one("SELECT ocr FROM fts WHERE rowid = ?", pid) == "kept words"
 
 
-def test_the_full_build_follows_once_things_are_quiet(client, lib, clean):
+def test_the_full_build_follows_once_things_are_quiet(client, lib, clean, no_look):
     pid, file = lib["ids"][6], _file()
     _edit(client, pid, title="Zz quiet")
     assert file.kept() and not index._full_build_due()
