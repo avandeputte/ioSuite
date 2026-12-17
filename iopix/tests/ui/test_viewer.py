@@ -622,8 +622,10 @@ def test_closing_the_viewer_after_an_edit_keeps_the_grid_where_it_was(browser, s
                                    arg=int(room * 0.6), timeout=5000)  # scrolled, and the grid has drawn tiles for that place
             page.wait_for_timeout(400)  # a fixed wait on purpose: the grid settles its rows after a scroll with nothing in the DOM that says when
             top = page.locator("#main").evaluate("m => m.scrollTop")
-            tile = page.locator(".tile").nth(page.locator(".tile").count() // 2)  # one in the middle of the screen
-            idx = int(tile.get_attribute("data-i"))
+            shown = page.evaluate("() => { const m = document.querySelector('#main').getBoundingClientRect(); return [...document.querySelectorAll('.tile')]"
+                                  ".filter((e) => { const r = e.getBoundingClientRect(); return r.top >= m.top && r.bottom <= innerHeight; }).map((e) => +e.dataset.i); }")
+            idx = shown[len(shown) // 2]  # one that is on screen in full: closing the viewer brings a photo cut off by the window's edge into view, which moves the grid
+            tile = page.locator(f'.tile[data-i="{idx}"]')
             pid = ids[idx]
             y0 = tile.evaluate("t => t.getBoundingClientRect().top")
             tile.click()
