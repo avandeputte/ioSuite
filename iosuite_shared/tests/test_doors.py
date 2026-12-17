@@ -154,7 +154,7 @@ def test_the_apps_native_apps_have_their_calls_at_the_sync_door():
     assert doors.allowed("sync", "ionote", "/api/sync") and doors.allowed("sync", "ionote", "/api/notes/u1/attachments/3", "DELETE")
     assert not doors.allowed("sync", "ionote", "/api/notes/u1") and not doors.allowed("sync", "ionote", "/api/notes")
     assert doors.allowed("sync", "iohealth", "/v1/sessions", "POST") and doors.allowed("sync", "iohealth", "/api/status")
-    assert doors.allowed("sync", "iohealth", "/api/series") and not doors.allowed("sync", "iohealth", "/api/settings", "PUT")
+    assert doors.allowed("sync", "iohealth", "/api/series") and doors.allowed("sync", "iohealth", "/api/settings", "PUT") and not doors.allowed("sync", "iohealth", "/api/server")
     assert doors.allowed("sync", "iostart", "/dav/ext/tree") and not doors.allowed("sync", "iostart", "/dav/nextcloud/index.php/login/v2", "POST")
     for path in ("/api/status", "/api/trmnl/today", "/api/display", "/api/wall", "/api/search", "/api/auth/me"):
         assert not doors.allowed("sync", "iostart", path), path
