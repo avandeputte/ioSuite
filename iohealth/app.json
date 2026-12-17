@@ -21,7 +21,22 @@
     "GET /api/usual",
     "GET /api/profile",
     "GET /api/workouts",
-    "GET /api/workouts/*"
+    "GET /api/workouts/*",
+    "GET /api/routes",
+    "GET /api/records",
+    "GET /api/records/efforts",
+    "PUT /api/settings",
+    "GET,POST /api/medicines",
+    "GET /api/medicines/history",
+    "POST /api/medicines/taken",
+    "PATCH,DELETE /api/medicines/*",
+    "POST /api/medicines/*/doses",
+    "GET,POST /api/allergies",
+    "PATCH,DELETE /api/allergies/*",
+    "GET,PUT /api/emergency",
+    "PUT /api/emergency/me",
+    "GET /api/emergency/contacts",
+    "GET /api/emergency/documents"
   ],
   "order": 100,
   "appstore": {

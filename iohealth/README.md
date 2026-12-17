@@ -94,7 +94,7 @@ and [one app or all of them](../docs/docs/start/one-or-all.md).
 | | |
 | --- | --- |
 | Address | `/health/` at the suite's address (`https://home.example.com/health/`), and a name of its own if you give it one |
-| Devices | the ioHealthSync app's sign-in, its uploads at `/health/v1/…` and the calls its screens read (`app.json`'s `devices`), at the [address for devices](../docs/docs/reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
+| Devices | the ioHealthSync app's sign-in, its uploads at `/health/v1/…` and the calls its pages make (`app.json`'s `devices`), at the [address for devices](../docs/docs/reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
 | Database | `iohealth`, beside the Shared ioSuite database (the accounts and every setting), both under the suite's one login; the tables are made on the first start and brought up to date by later versions by themselves |
 
 Accounts are the suite's: `iosuite admin NAME --app iohealth` makes someone an admin of ioHealth only (`iosuite admin NAME`: of

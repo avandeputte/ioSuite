@@ -36,8 +36,9 @@ your server.
 ## On its own
 
 ioHealth is a complete fitness web app. It needs its database, the Shared ioSuite database, and the ioHealthSync app
-on an iPhone. The app (ioHealth on the Home Screen) also shows your dashboard, days, metrics and workouts, on the iPhone
-and the iPad; only an iPhone sends Health data, and each iPhone has a switch for it, so one of several syncs. The app
+on an iPhone. The app (ioHealth on the Home Screen) also has the pages of the web app, on the iPhone and the iPad, and reminds you of
+your medicines with a Taken button; exports and the settings of the server and the suite stay on the web. Only an
+iPhone sends Health data, and each iPhone has a switch for it, so one of several syncs. The app
 allows plain `http://` only to addresses on your own network; anything else must be HTTPS.
 
 ## With the other apps
@@ -59,7 +60,7 @@ iosuite install --add iohealth
 | | |
 | --- | --- |
 | Address | `/health/` at the suite's address (`https://home.example.com/health/`), and a name of its own if you give it one |
-| Devices | the ioHealthSync app's sign-in, its uploads at `/health/v1/…` and the calls its screens read (`app.json`'s `devices`), at the [address for devices](../reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
+| Devices | the ioHealthSync app's sign-in, its uploads at `/health/v1/…` and the calls its pages make (`app.json`'s `devices`), at the [address for devices](../reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
 | Source | [iohealth](https://github.com/avandeputte/iosuite/tree/main/iohealth) (server), [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) (the ioHealthSync app for iPhone and iPad) |
 
 The app is on the [App Store](https://apps.apple.com/app/iohealthsync/id6832069715); to build it yourself, it is in [iosuite-apps/iohealth](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth). See
