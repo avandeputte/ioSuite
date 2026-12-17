@@ -9,8 +9,7 @@ import { hasPeople } from './faces.js';
 import { renderInfo } from './info.js';
 import { awaitReindex, pollStatus } from './main.js';
 
-/** How well the date is known, as the server saves it (dateprecision.py): the placeholder date and the tag. */
-const PREC_TAGS = { month: 'Date approximate/Month and year', year: 'Date approximate/Year only', unknown: 'Date approximate/Unknown' };
+/** How well the date is known, as the server saves it (dateprecision.py): the placeholder date and its precision. */
 function precisionLocal(d, ch) {
   const k = ch.date_precision, known = ch.taken || '', own = d.taken || '';
   const given = known ? known + own.slice(known.length) : own;
@@ -19,9 +18,6 @@ function precisionLocal(d, ch) {
   delete out.date_precision;
   if (t && /^\d{4}-\d{2}-\d{2}T/.test(t)) out.taken = t; else delete out.taken;
   d.datePrecision = k === 'exact' ? null : k;
-  d.tags = (d.tags || []).filter((x) => !Object.values(PREC_TAGS).includes(x.full));
-  const tag = PREC_TAGS[k] && S.META?.tags.find((x) => x.full === PREC_TAGS[k]);
-  d.tags.push(...(PREC_TAGS[k] ? [tag ? { id: tag.id, name: tag.name, full: tag.full, person: 0 } : { id: 0, name: PREC_TAGS[k].split('/')[1], full: PREC_TAGS[k], person: 0 }] : []));
   return out;
 }
 function applyLocal(d, ch) {
@@ -218,7 +214,7 @@ async function loadTemplates() { if (!S.TEMPLATES) try { S.TEMPLATES = (await ap
 export function dateEditor(ids, current, after, precision) {
   // current: "YYYY-MM-DDTHH:MM:SS" for one photo, or null for a batch; precision: how well that date is known
   // (exact, month, year, unknown). An approximate date is saved as a placeholder (1 January of the year, or the 1st of
-  // the month) plus a tag under "Date approximate", as dateprecision.py describes
+  // the month) with how much of it is known stored beside it, as dateprecision.py describes
   const many = ids.length > 1;
   const inp = h('input', { class: 'einput', type: 'datetime-local', step: 1, value: (current || '').slice(0, 16), style: 'width:auto' });
   const monthIn = h('input', { class: 'einput', type: 'month', value: (current || '').slice(0, 7), style: 'width:auto', placeholder: 'YYYY-MM' });
@@ -256,7 +252,7 @@ export function dateEditor(ids, current, after, precision) {
     shiftRow.hidden = shiftNote.hidden = k !== 'exact';
     fill(note, k === 'exact' ? '' : k === 'unknown'
       ? `The ${many ? 'photos keep the dates they have' : 'photo keeps the date it has'}, so ${many ? 'they stay' : 'it stays'} where ${many ? 'they sort' : 'it sorts'} now, and ${many ? 'are' : 'is'} shown as “Date unknown”.`
-      : `Saved as ${k === 'year' ? '1 January of that year' : 'the 1st of that month'} where a full date is required (EXIF), with the tag “Date approximate/${k === 'year' ? 'Year only' : 'Month and year'}”; shown as ${k === 'year' ? 'just the year' : 'the month and year'}.${many && k === 'year' ? ' Leave the year empty to keep each photo’s own year.' : many ? ' Leave it empty to keep each photo’s own month.' : ''}`);
+      : `Saved as ${k === 'year' ? '1 January of that year' : 'the 1st of that month'} where a full date is required (EXIF); shown as ${k === 'year' ? 'just the year' : 'the month and year'}.${many && k === 'year' ? ' Leave the year empty to keep each photo’s own year.' : many ? ' Leave it empty to keep each photo’s own month.' : ''}`);
   }
   setKind();
   return h('div', { class: 'dateedit' },

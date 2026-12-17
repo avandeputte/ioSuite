@@ -421,7 +421,7 @@ def add_missing_columns(con: VConn) -> list:
 
 # ---- the suite's naming convention: every table pix_<name>, *_at timestamps, name/value settings, idx_/uq_ index names
 PREFIX = "pix"
-SCHEMA_VERSION = 2  # 1: the suite naming convention; 2: the library is ioPix's alone (_library_alone)
+SCHEMA_VERSION = 3  # 1: the suite naming convention; 2: the library is ioPix's alone; 3: the library in ioPix's own tables (library/convert.py)
 
 
 def table_names(con: VConn) -> set:
@@ -447,18 +447,20 @@ def _dump_options(tool: str) -> list:
     return ["--column-statistics=0"] if "mariadb" not in v.lower() and major >= 8 else []
 
 
-def dump(dst: Path, cfg: dict = None):
+def dump(dst: Path, cfg: dict = None, only: list = None):
     """A mysqldump of the viewer database into `dst` (the backup form of the viewer's data: restore with
-    `mariadb <database> < file.sql`). Raises when no dump tool is installed or the dump fails."""
+    `mariadb <database> < file.sql`), or of the tables in `only`. Raises when no dump tool is installed or the dump fails."""
     tool = dump_tool()
     if not tool:
         raise RuntimeError("no mysqldump/mariadb-dump on this machine (install mariadb-client)")
     c = cfg or settings()
-    con = connect(cfg=c)
-    try:  # the viewer's own tables only: the database may hold the other ioSuite apps' tables too
-        tables = sorted(t for t in table_names(con) if t.startswith(PREFIX + "_"))
-    finally:
-        con.close()
+    tables = sorted(only or ())
+    if not tables:
+        con = connect(cfg=c)
+        try:  # the viewer's own tables only: the database may hold the other ioSuite apps' tables too
+            tables = sorted(t for t in table_names(con) if t.startswith(PREFIX + "_"))
+        finally:
+            con.close()
     cmd = [tool, *_dump_options(tool), "-h", str(c["host"]), "-P", str(c["port"]), "-u", c["user"], "--single-transaction", "--skip-extended-insert", c["database"], *tables]
     with open(dst, "wb") as f:
         res = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, timeout=1800,
@@ -468,63 +470,23 @@ def dump(dst: Path, cfg: dict = None):
             raise RuntimeError(res.stderr.decode(errors="replace")[-300:])
 
 
-def _exact_names(con: VConn):
-    """Once, for a library made before file and folder names were compared byte for byte (library/tables.py): the
-    two columns take that comparison. Nothing changes in a database made with it."""
-    t = _library.TABLE
-    for table, column, kind in ((t["photos"], "name", "VARCHAR(500)"), (t["folders"], "relativePath", "VARCHAR(700)")):
-        now = con.execute("SELECT collation_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?",
-                          (table, column)).fetchone()
-        if now and now[0] != "utf8mb4_bin":
-            con.execute(f"ALTER TABLE {table} MODIFY `{column}` {kind} COLLATE utf8mb4_bin")
-
-
-def _library_alone(con: VConn):
-    """Once, for a library that used to be shared with digiKam (ioPix kept a copy of digiKam's library and wrote
-    its changes back): what was only there for that goes. digiKam's bookkeeping tags (pick and colour labels,
-    version marks) leave the tag tree with their assignments, the tables of the sync are dropped, and the stored
-    connection settings are removed. A database that never saw digiKam has none of it, and nothing happens.
-    This function can be deleted once every install has started with it."""
-    t = _library.TABLE
-    kept = "'person', 'unknownPerson', 'unconfirmedPerson', 'ignoredPerson'"
-    own = [r[0] for r in con.execute(
-        f"SELECT DISTINCT tagid FROM {t['tag_properties']} WHERE property = 'internalTag' "
-        f"AND tagid NOT IN (SELECT tagid FROM {t['tag_properties']} WHERE property IN ({kept}))")]
-    if own:
-        ids = ",".join(str(int(i)) for i in own)
-        parents = [r[0] for r in con.execute(f"SELECT DISTINCT pid FROM {t['tags']} WHERE id IN ({ids}) AND pid NOT IN ({ids}) AND pid != 0")]
-        for name in ("photo_tags", "face_regions", "tag_properties"):
-            con.execute(f"DELETE FROM {t[name]} WHERE tagid IN ({ids})")
-        con.execute(f"DELETE FROM {t['tags']} WHERE id IN ({ids})")
-        for pid in parents:  # the folder those tags sat in, once it is empty and holds no photos
-            if not con.execute(f"SELECT 1 FROM {t['tags']} WHERE pid = ?", (pid,)).fetchone() \
-                    and not con.execute(f"SELECT 1 FROM {t['photo_tags']} WHERE tagid = ?", (pid,)).fetchone():
-                con.execute(f"DELETE FROM {t['tag_properties']} WHERE tagid = ?", (pid,))
-                con.execute(f"DELETE FROM {t['tags']} WHERE id = ?", (pid,))
-        log.info("library: %d bookkeeping tags of digiKam's removed", len(own))
-    con.execute("DROP TABLE IF EXISTS pix_pending_edits")
-    con.execute("DROP TABLE IF EXISTS pix_photo_identity")
-    con.execute("DELETE FROM pix_library_info WHERE name NOT IN ('version', 'changed')")
-    con.execute("DELETE FROM pix_state WHERE name = 'digikam_closed_until'")
-    for name in ("DIGIKAM_DB_TYPE", "DIGIKAM_DB_DIR", "DIGIKAM_DB_HOST", "DIGIKAM_DB_PORT", "DIGIKAM_DB_NAME", "DIGIKAM_DB_USER",
-                 "DIGIKAM_DB_BACKUP", "DIGIKAM_DB_DUMP", "DIGIKAM_CHECK", "DIGIKAM_MYSQL_DATES", "DIGIKAM_SYNC", "DB_WRITE",
-                 "REINDEX_POLL", "SIDECAR_COMPAT", "FILE_SCANNER"):
-        shared_db.set_setting(name, None, config.APP)
-    shared_db.ex("DELETE FROM ios_credentials WHERE app = %s AND name = 'digikam_db_password'", (config.APP,))
-
-
 def ensure_schema(con: VConn = None):
-    """Every table, idempotently, plus the columns older databases lack."""
+    """Every table, idempotently, plus the columns older databases lack. A library made by an earlier ioPix is
+    brought into today's tables first (library/convert.py)."""
+    from iopix.library import convert  # lazy: library.convert -> library.tables -> data.appdb would be an import cycle
     own = con is None
     con = con or connect()
     try:
+        schema.ensure_version_table(con.raw.cursor(), PREFIX)
+        was = schema.current_version(con.raw.cursor(), PREFIX)
+        if convert.pending(con):
+            convert.run(con, was)
         for name, (cols, ddl) in TABLES.items():
             con.execute(ddl)
         add_missing_columns(con)  # a column added to TABLES later reaches databases made before it
-        schema.ensure_version_table(con.raw.cursor(), PREFIX)
-        if schema.current_version(con.raw.cursor(), PREFIX) < 2:
-            _library_alone(con)
-            _exact_names(con)
+        if 0 < was < 3:  # also after a conversion that was cut short at its very end
+            convert.sweep(con)
+            convert.old_trash(con)
         schema.record_version(con.raw.cursor(), PREFIX, SCHEMA_VERSION)
         con.commit()
     finally:

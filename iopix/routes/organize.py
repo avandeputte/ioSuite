@@ -103,7 +103,23 @@ async def api_photos_trash(request: Request):
     return r
 
 
-TRASH_JOBS: dict = {}  # job -> {"done": Event, "result": {trashed, infos, failed}}; the last few only
+@router.post("/api/duplicates/keep", dependencies=[access.editor_write])
+async def api_duplicates_keep(request: Request):
+    """Body {sets: [{keep: id, drop: [ids]}]}: of the copies of one file, keep one and move the others to the trash.
+    Each copy is compared with the one kept byte for byte first; one that differs stays, listed in different."""
+    sets = (await json_body(request)).get("sets")
+    if not isinstance(sets, list) or not sets or not all(isinstance(s, dict) and s.get("keep") and isinstance(s.get("drop"), list) for s in sets):
+        raise HTTPException(400, "Choose the copy to keep and the copies to move to the trash")
+    try:
+        clean = [{"keep": int(s["keep"]), "drop": [int(i) for i in s["drop"]][:1000]} for s in sets[:2000]]
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Photos are named by their numbers")
+    r = await run_in_threadpool(run_organize, organize.keep_one, clean)
+    _rebuild_soon()
+    return r
+
+
+TRASH_JOBS: dict = {}  # job -> {"done": Event, "result": {trashed, gone, failed}}; the last few only
 
 
 def _trash_in_background(ids: list) -> dict:
@@ -122,10 +138,10 @@ def _trash_in_background(ids: list) -> dict:
         try:
             r = run_organize(organize.trash, ids)
         except HTTPException as e:
-            r = {"trashed": [], "infos": [], "failed": [{"id": i, "error": e.detail} for i in ids]}
+            r = {"trashed": [], "gone": [], "failed": [{"id": i, "error": e.detail} for i in ids]}
         except Exception as e:  # the cause goes to the log; the photos come back
             logging.getLogger("iopix.photos.organize").exception("moving photos to the trash failed")
-            r = {"trashed": [], "infos": [], "failed": [{"id": i, "error": str(e)} for i in ids]}
+            r = {"trashed": [], "gone": [], "failed": [{"id": i, "error": str(e)} for i in ids]}
         index.HIDDEN.difference_update(f["id"] for f in r["failed"])  # not moved: back at once
         index.HIDDEN.release(ids)  # moved: hidden until a build that starts after this moment is in (its rows know the move)
         TRASH_JOBS[job]["result"] = r
@@ -137,7 +153,7 @@ def _trash_in_background(ids: list) -> dict:
 
 @router.get("/api/photos/trash/{job}", dependencies=[access.public])
 async def api_photos_trash_job(request: Request, job: str, wait: float = 0):
-    """How a background move to the trash went: {done, trashed, infos, failed}; wait (seconds, at most 30) holds the
+    """How a background move to the trash went: {done, trashed, gone, failed}; wait (seconds, at most 30) holds the
     answer until it is done."""
     if not users.can_write(request.state.user):
         raise HTTPException(403 if request.state.user else 401, "Editors only")
@@ -151,7 +167,7 @@ async def api_photos_trash_job(request: Request, job: str, wait: float = 0):
 
 @router.get("/api/trash", dependencies=[access.public])
 def api_trash(request: Request):
-    """What is in the trash (every album root), newest first."""
+    """What is in the trash (of every library folder), newest first."""
     if not users.can_write(request.state.user):
         raise HTTPException(403 if request.state.user else 401, "Editors only")
     items = organize.listing()
@@ -159,11 +175,11 @@ def api_trash(request: Request):
 
 
 @router.get("/api/trash/thumb", dependencies=[access.public])
-def api_trash_thumb(request: Request, info: str):
-    """A thumbnail of a trashed file, named by its .dtrashinfo record (which must sit in an album root's trash)."""
+def api_trash_thumb(request: Request, id: int):
+    """A thumbnail of a photo in the trash."""
     if not users.can_write(request.state.user):
         raise HTTPException(403 if request.state.user else 401, "Editors only")
-    item = organize.item_for(info)  # that one record, after checking it sits in an album root's trash (not a scan of the whole trash per thumbnail)
+    item = next(iter(organize.listing([id])), None)
     if not item or not item["exists"]:
         raise HTTPException(404)
     import hashlib
@@ -188,21 +204,21 @@ def api_trash_thumb(request: Request, info: str):
 
 @router.post("/api/trash/restore", dependencies=[access.editor_write])
 async def api_trash_restore(request: Request):
-    """Body {infos: [.dtrashinfo paths]}: put those photos back where they were."""
-    infos = [str(i) for i in (await json_body(request)).get("infos") or []][:20000]
-    r = await run_in_threadpool(run_organize, organize.restore, infos)
+    """Body {ids: [photo ids]}: put those photos back where they were."""
+    ids = [int(i) for i in (await json_body(request)).get("ids") or []][:20000]
+    r = await run_in_threadpool(run_organize, organize.restore, ids)
     await run_in_threadpool(events.after_write)
     return r
 
 
 @router.post("/api/trash/empty", dependencies=[access.editor_write])
 async def api_trash_empty(request: Request):
-    """Body {infos: [...]} or {all: true}: delete those trash entries for good."""
+    """Body {ids: [photo ids]} or {all: true}: delete those trash entries for good."""
     body = await json_body(request)
-    infos = None if body.get("all") is True else [str(i) for i in body.get("infos") or []][:20000]
-    if infos is not None and not infos:
+    ids = None if body.get("all") is True else [int(i) for i in body.get("ids") or []][:20000]
+    if ids is not None and not ids:
         raise HTTPException(400, "Choose what to delete")
-    r = await run_in_threadpool(run_organize, organize.empty, infos)
+    r = await run_in_threadpool(run_organize, organize.empty, ids)
     await run_in_threadpool(events.after_write)
     return r
 
@@ -230,7 +246,7 @@ async def api_photos_rename(request: Request):
 
 @router.post("/api/folders/{album_id}/properties", dependencies=[access.editor_write])
 async def api_folder_properties(album_id: int, request: Request):
-    """Body {caption?, date?, category?, icon?}: the folder's properties (Albums caption, date, collection, icon)."""
+    """Body {caption?, date?, category?, icon?}: the folder's properties (its caption, date, category and cover photo)."""
     body = await json_body(request)
     try:
         r = await run_in_threadpool(folders.set_properties, album_id, {k: body[k] for k in ("caption", "date", "category", "icon") if k in body})
@@ -263,7 +279,7 @@ async def api_folder_rename(album_id: int, request: Request):
 
 @router.post("/api/folders/{album_id}/move", dependencies=[access.editor_write])
 async def api_folder_move(album_id: int, request: Request):
-    """Body {parent}: move the folder (with everything in it) under another folder of the same album root."""
+    """Body {parent}: move the folder (with everything in it) under another folder of the same library folder."""
     body = await json_body(request)
     r = await run_in_threadpool(run_organize, organize.move_folder, album_id, int(body.get("parent") or 0))
     await run_in_threadpool(events.after_write)
@@ -323,7 +339,7 @@ def api_folders():
 
 @router.post("/api/folders", dependencies=[access.editor_write])
 async def api_folder_create(request: Request):
-    """Body: {parent: folder id, name}. A new folder: the directory and its Albums row."""
+    """Body: {parent: folder id, name}. A new folder: the directory and its row in the library."""
     if not (edits.available()):
         raise HTTPException(403, "Creating folders is turned off (EDITING=0)")
     body = await json_body(request)

@@ -29,12 +29,12 @@ def _cleanup(disk):
     con = libdb.connect(write=True)
     try:
         con.begin_write()
-        ids = [r[0] for r in con.execute("SELECT id FROM Albums WHERE relativePath LIKE '%/zz-upload-test%'")]
+        ids = [r[0] for r in con.execute("SELECT id FROM pix_folders WHERE path LIKE '%/zz-upload-test%'")]
         for aid in ids:
-            for iid, in con.execute("SELECT id FROM Images WHERE album = ?", (aid,)).fetchall():
-                con.execute("DELETE FROM ImageInformation WHERE imageid = ?", (iid,))
-                con.execute("DELETE FROM Images WHERE id = ?", (iid,))
-            con.execute("DELETE FROM Albums WHERE id = ?", (aid,))
+            for iid, in con.execute("SELECT id FROM pix_photos WHERE folder_id = ?", (aid,)).fetchall():
+                con.execute("DELETE FROM pix_photos WHERE id = ?", (iid,))
+                con.execute("DELETE FROM pix_photos WHERE id = ?", (iid,))
+            con.execute("DELETE FROM pix_folders WHERE id = ?", (aid,))
         con.commit()
     finally:
         con.close()
@@ -71,9 +71,9 @@ def _create_and_upload(client, lib, root, base, disk):
     fid = r.json()["id"]
     assert (disk / "zz-upload-test").is_dir()
     con = library()
-    row = con.execute("SELECT albumRoot, relativePath, date, modificationDate FROM Albums WHERE id = ?", (fid,)).fetchone()
+    row = con.execute("SELECT root_id, path, date FROM pix_folders WHERE id = ?", (fid,)).fetchone()
     con.close()
-    assert row[1] == base + "/zz-upload-test" and row[2] == time.strftime("%Y-%m-%d") and row[3] is None, "a new folder has its date and no modification date"
+    assert row[1] == base + "/zz-upload-test" and str(row[2])[:10] == time.strftime("%Y-%m-%d"), "a new folder has today's date"
     assert client.post("/api/folders", json={"parent": root, "name": "zz-upload-test"}).status_code == 400, "exists"
     assert any(f["id"] == fid and f["nAll"] == 0 for f in client.get("/api/folders").json()["folders"]), "listed while still empty"
     # a sub-folder
@@ -84,8 +84,8 @@ def _create_and_upload(client, lib, root, base, disk):
     data = src.read_bytes()
     con = library()
     rel = "/" + str(src.parent.relative_to(lib["root"])).strip(".").strip("/")
-    src_rating = con.execute("SELECT ii.rating FROM Images i JOIN Albums a ON a.id = i.album JOIN ImageInformation ii ON ii.imageid = i.id "
-                             "WHERE a.relativePath = ? AND i.name = ?", (rel, src.name)).fetchone()[0]
+    src_rating = con.execute("SELECT i.rating FROM pix_photos i JOIN pix_folders a ON a.id = i.folder_id "
+                             "WHERE a.path = ? AND i.name = ?", (rel, src.name)).fetchone()[0]
     con.close()
     r = client.post(f"/api/folders/{fid}/upload", files=[("files", ("New Photo.JPG", data, "image/jpeg")), ("files", ("notes.txt", b"hi", "text/plain")),
                                                         ("files", ("New Photo.JPG", data, "image/jpeg"))])
@@ -96,11 +96,11 @@ def _create_and_upload(client, lib, root, base, disk):
     assert (disk / "zz-upload-test" / "New Photo.JPG").read_bytes() == data
     con = library()
     iid = res["added"][0]["id"]
-    img = con.execute("SELECT album, name, status, category, modificationDate, fileSize, uniqueHash FROM Images WHERE id = ?", (iid,)).fetchone()
-    info = con.execute("SELECT rating, creationDate, orientation, width, height, format, colorDepth, colorModel FROM ImageInformation WHERE imageid = ?", (iid,)).fetchone()
+    img = con.execute("SELECT folder_id, name, status, category, file_time, file_size, fingerprint FROM pix_photos WHERE id = ?", (iid,)).fetchone()
+    info = con.execute("SELECT rating, taken_at, orientation, width, height, format FROM pix_photos WHERE id = ?", (iid,)).fetchone()
     con.close()
     assert img[:4] == (fid, "New Photo.JPG", 1, 1) and img[4] and img[5] == len(data) and img[6], "read at once: time, size and fingerprint"
-    assert info[0] == src_rating and info[1] and info[1][4] == "-" and info[3] > 0 and info[4] > 0 and info[5] == "JPG" and info[6:] == (8, 5)  # the file it is a copy of lends its rating; YCbCr for a JPEG
+    assert info[0] == src_rating and info[1] and info[1][4] == "-" and info[3] > 0 and info[4] > 0 and info[5] == "JPG"  # the file it is a copy of lends its rating
     # the viewer shows the folder and the photos as soon as the index catches up
     assert _wait_meta_album(client, base + "/zz-upload-test")
     end = time.time() + 8
@@ -115,14 +115,14 @@ def _create_and_upload(client, lib, root, base, disk):
     assert client.get("/api/folders/999999/upload").status_code in (404, 405)
 
 
-def test_folder_properties_are_the_album_rows_fields(client, lib):
+def test_folder_properties_are_the_folder_rows_fields(client, lib):
     folders = client.get("/api/folders").json()["folders"]
     f = next(x for x in folders if x["rel"] != "/" and x["nAll"])
     pid = client.get(f"/api/photos?album={f['id']}").json()["id"][-1]
     r = client.post(f"/api/folders/{f['id']}/properties", json={"caption": "Our trip", "date": "2024-07-04", "category": "Holidays", "icon": pid})
     assert r.status_code == 200, r.text
     con = library(lib)
-    row = con.execute("SELECT caption, date, collection, icon FROM Albums WHERE id = ?", (f["id"],)).fetchone()
+    row = con.execute("SELECT caption, date, category, cover_id FROM pix_folders WHERE id = ?", (f["id"],)).fetchone()
     con.close()
     assert row[0] == "Our trip" and str(row[1])[:10] == "2024-07-04" and row[2] == "Holidays" and row[3] == pid
     g = next(x for x in client.get("/api/folders").json()["folders"] if x["id"] == f["id"])
@@ -133,5 +133,5 @@ def test_folder_properties_are_the_album_rows_fields(client, lib):
     assert client.post(f"/api/folders/{f['id']}/properties", json={"icon": 99999999}).status_code == 400
     client.post(f"/api/folders/{f['id']}/properties", json={"caption": "", "date": "", "category": "", "icon": None})
     con = library(lib)
-    assert con.execute("SELECT caption, date, collection, icon FROM Albums WHERE id = ?", (f["id"],)).fetchone() == (None, None, None, None)
+    assert con.execute("SELECT caption, date, category, cover_id FROM pix_folders WHERE id = ?", (f["id"],)).fetchone() == (None, None, None, None)
     con.close()

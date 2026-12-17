@@ -47,7 +47,7 @@ def test_resized_jpeg_copies_keep_metadata_and_can_lose_the_location(client, lib
     # untouched originals when nothing is asked for: the same bytes as the library file
     z = _zip(client, ids[:1])
     con = library(lib)
-    rel, name = con.execute("SELECT a.relativePath, i.name FROM Images i JOIN Albums a ON a.id = i.album WHERE i.id = ?", (ids[0],)).fetchone()
+    rel, name = con.execute("SELECT a.path, i.name FROM pix_photos i JOIN pix_folders a ON a.id = i.folder_id WHERE i.id = ?", (ids[0],)).fetchone()
     con.close()
     assert z.read(z.namelist()[0]) == (Path(lib["root"]) / rel.strip("/") / name).read_bytes()
 
@@ -65,7 +65,7 @@ def test_names_are_unique_by_pattern():
 def test_rename_by_date_keeps_ids_and_undo_puts_names_back(client, lib):
     ids = [i for i in lib["ids"] if i not in lib["videos"]][60:63]
     con = library(lib)
-    before = {i: con.execute("SELECT name FROM Images WHERE id = ?", (i,)).fetchone()[0] for i in ids}
+    before = {i: con.execute("SELECT name FROM pix_photos WHERE id = ?", (i,)).fetchone()[0] for i in ids}
     con.close()
     r = client.post("/api/photos/rename-pattern", json={"ids": ids, "pattern": "date-name"})
     assert r.status_code == 200, r.text
@@ -73,13 +73,13 @@ def test_rename_by_date_keeps_ids_and_undo_puts_names_back(client, lib):
     assert not res["failed"] and len(res["renamed"]) + res["unchanged"] == len(ids)
     con = library(lib)
     for x in res["renamed"]:
-        name = con.execute("SELECT name FROM Images WHERE id = ?", (x["id"],)).fetchone()[0]
+        name = con.execute("SELECT name FROM pix_photos WHERE id = ?", (x["id"],)).fetchone()[0]
         assert name == x["name"] and name[:4].isdigit() and name.endswith(before[x["id"]]) and x["was"] == before[x["id"]]
     con.close()
     for x in res["renamed"]:
         assert client.post("/api/photos/rename", json={"id": x["id"], "name": x["was"]}).status_code == 200
     con = library(lib)
-    assert {i: con.execute("SELECT name FROM Images WHERE id = ?", (i,)).fetchone()[0] for i in ids} == before
+    assert {i: con.execute("SELECT name FROM pix_photos WHERE id = ?", (i,)).fetchone()[0] for i in ids} == before
     con.close()
     assert client.post("/api/photos/rename-pattern", json={"ids": ids, "pattern": "nonsense"}).status_code == 409
 

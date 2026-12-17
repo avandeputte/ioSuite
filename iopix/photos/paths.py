@@ -12,8 +12,8 @@ FILE_BACKUP_DIR = config.DATA_DIR / "file-backups"  # originals of image files b
 
 
 def rel(path: str) -> Path:
-    """Where a library file sits below PHOTOS_ROOT (or below the filesystem root, for
-    files outside it): the layout both backup folders mirror."""
+    """Where a file's backups sit inside a backup folder: below the configured photos folder for a file in it (the
+    layout both backup folders mirror), below the filesystem root for any other (a second library folder)."""
     try:
         return Path(path).resolve().relative_to(config.PHOTOS_ROOT)
     except ValueError:

@@ -1,15 +1,13 @@
 """The connection to the library, and the small reads several modules need in the same shape.
 
-The library (photos, folders, tags, faces, captions...) lives in ioPix's own database, in the tables
-library/tables.py lists. The statements are written in the SQLite dialect the code grew up in (`?` markers,
-`INSERT OR IGNORE`); data/appdb.py's connection translates them for MariaDB.
+The library (photos, folders, tags, people, faces) lives in ioPix's own database, in the tables library/tables.py
+lists. The statements are written with `?` markers and `INSERT OR IGNORE`; data/appdb.py's connection hands them to
+MariaDB in its own spelling.
 """
-import datetime as _dt
 from contextlib import contextmanager
 import os
 import threading
 
-from iopix import config
 
 write_lock = threading.RLock()  # the library's writes, one at a time
 
@@ -42,7 +40,7 @@ def in_chunks(con, sql: str, values, params_before=(), params_after=(), size: in
 
 @contextmanager
 def reader(**kw):
-    """A read connection, closed when the block ends (writes go through dbsync.write_transaction)."""
+    """A read connection, closed when the block ends (writes go through library.writes.write_transaction)."""
     con = connect(**kw)
     try:
         yield con
@@ -61,9 +59,8 @@ def connect(write: bool = False):
 # --------------------------------------------------------------------------
 
 def tag_tree(con) -> dict:
-    """{tag id: (parent id, name)} for every tag. A pid of 0 means "no parent"; a row with id 0 (a root row some
-    libraries carry) is skipped."""
-    return {tid: (pid, name) for tid, pid, name in con.execute("SELECT id, pid, name FROM Tags") if tid != 0}
+    """{tag id: (parent id, name)} for every tag. A parent of 0 means "no parent"."""
+    return {tid: (pid, name) for tid, pid, name in con.execute("SELECT id, parent_id, name FROM pix_tags")}
 
 
 def tag_path(tags: dict, tid) -> str:
@@ -76,46 +73,22 @@ def tag_path(tags: dict, tid) -> str:
     return "/".join(reversed(parts))
 
 
-def root_overrides() -> dict:
-    """{the path a library folder is recorded under: where it is on this server} from the ALBUM_ROOTS setting
-    (Settings › Library › Library folders)."""
-    import json
-    try:
-        d = json.loads(config.live("ALBUM_ROOTS") or "{}")
-        return {str(k).rstrip("/"): str(v).rstrip("/") for k, v in d.items() if v}
-    except (ValueError, AttributeError):
-        return {}
-
-
 def root_paths(con) -> dict:
-    """{album root id: its folder on this server}. A folder's row records where it was when it joined the
-    library; it may be mounted elsewhere now (Docker, another host). A saved path per root wins, else a library
-    of one folder sits at PHOTOS_ROOT, else the recorded path."""
-    return resolve_root_paths(con.execute("SELECT id, specificPath FROM AlbumRoots").fetchall())
+    """{root id: the folder on this server} for the library's folders."""
+    return {rid: path for rid, path in con.execute("SELECT id, path FROM pix_roots")}
 
 
-def resolve_root_paths(rows) -> dict:
-    """root_paths() for rows of (root id, recorded path), from wherever they were read."""
-    over = root_overrides()
-    out = {}
-    for rid, sp in rows:
-        key = (sp or "").rstrip("/")
-        out[rid] = over.get(key) or (str(config.PHOTOS_ROOT) if len(rows) == 1 else sp)
-    return out
+def root_dirs() -> list:
+    """Where the library's folders are on the server, in their order."""
+    with reader() as con:
+        return [str(p) for _rid, p in sorted(root_paths(con).items())]
 
 
-def album_roots() -> list:
-    """For Settings: each library folder, with the path in use and whether it is there."""
+def roots() -> list:
+    """For Settings: each library folder, where it is and whether it is there."""
     with connect() as con:
-        rows = con.execute("SELECT id, label, specificPath FROM AlbumRoots").fetchall()
-        paths = root_paths(con)
-    over = root_overrides()
-    out = []
-    for rid, label, sp in rows:
-        local = paths[rid]
-        out.append({"id": rid, "label": label, "recordedPath": sp, "localPath": local, "overridden": (sp or "").rstrip("/") in over,
-                    "exists": os.path.isdir(local), "sample": _sample_count(local)})
-    return out
+        rows = con.execute("SELECT id, label, path FROM pix_roots ORDER BY id").fetchall()
+    return [{"id": rid, "label": label, "path": path, "exists": os.path.isdir(path), "sample": _sample_count(path)} for rid, label, path in rows]
 
 
 def _sample_count(folder: str, limit: int = 2000) -> int:
@@ -132,20 +105,19 @@ def _sample_count(folder: str, limit: int = 2000) -> int:
 
 
 def file_stamp(path: str):
-    """(modificationDate, fileSize) as the file scanner records them for a file: the later of the file's and its
-    sidecar's modification times, local ISO text, and the file's size. None when the file is not there."""
+    """(file_time, file_size) as the file scanner records them for a file: the later of the file's and its
+    sidecar's modification times, in milliseconds, and the file's size. None when the file is not there."""
     try:
         st = os.stat(path)
     except OSError:
         return None
-    m = st.st_mtime
+    m = st.st_mtime_ns
     for side in _sidecar_names(path):
         try:
-            m = max(m, os.stat(side).st_mtime)
+            m = max(m, os.stat(side).st_mtime_ns)
         except OSError:
             pass
-    t = _dt.datetime.fromtimestamp(m)
-    return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}", st.st_size
+    return m // 1_000_000, st.st_size  # whole numbers all the way: a float of seconds times 1000 lands a millisecond short now and then
 
 
 def last_change_time():

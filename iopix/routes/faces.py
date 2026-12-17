@@ -153,7 +153,7 @@ def api_faces_nearby(photo: int, limit: int = 12):
             "SELECT t.id, count(*) AS n, min(abs(p.ts - ?)) AS gap FROM photos p "
             "JOIN (SELECT photo_id, tag_id FROM faces WHERE kind = 'confirmed' UNION SELECT pt.photo_id, pt.tag_id FROM photo_tags pt "
             "      JOIN tags tt ON tt.id = pt.tag_id AND tt.person = 1) x ON x.photo_id = p.id "
-            "JOIN tags t ON t.id = x.tag_id AND t.person = 1 AND t.full != 'People' "
+            "JOIN tags t ON t.id = x.tag_id AND t.person = 1 "
             "WHERE p.album_id = ? AND p.id != ? GROUP BY t.id ORDER BY gap / 3600 ASC, n DESC LIMIT ?",
             (row["ts"] or 0, row["album_id"], photo, max(1, min(limit, 40)))).fetchall()
     finally:

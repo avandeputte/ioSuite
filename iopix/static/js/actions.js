@@ -165,7 +165,7 @@ export async function trashPhotos(ids, after) {
     throw new Error('The move to the trash is taking long; see Folders › Trash.');
   })();
   toast(`${ids.length === 1 ? 'Photo' : plural(ids.length, 'photo')} moved to the trash.`, 'Undo', async () => {
-    try { const r = await result; if (!r.infos?.length) { toast('Nothing was moved, so there is nothing to put back.'); return; } await post('api/trash/restore', { infos: r.infos }); toast('Restored.'); } catch (e) { toastError(e); return; }
+    try { const r = await result; if (!r.trashed?.length) { toast('Nothing was moved, so there is nothing to put back.'); return; } await post('api/trash/restore', { ids: r.trashed }); toast('Restored.'); } catch (e) { toastError(e); return; }
     S.quietUntil = 0; S.keepView = true; S.viewKey = null; pollSoon(600);
   }, 9000);
   result.then((r) => {
@@ -732,17 +732,17 @@ export async function showTrash() {
   if (S.route.view !== 'trash') return;
   const sel = new Set();
   const trashOp = (path, payload, msg) => act(() => post(path, payload), { toast: msg, ms: TOAST_LONG, after: () => { pollSoon(600); showTrash(); } });
-  const chosen = () => (sel.size ? d.items.filter((t) => sel.has(t.info)) : d.items);
+  const chosen = () => (sel.size ? d.items.filter((t) => sel.has(t.id)) : d.items);
   const bar = h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 12px' });
   const drawBar = () => fill(bar,
     h('span', { class: 'muted' }, d.items.length ? `${plural(d.items.length, 'photo')} · ${fmtBytes(d.bytes)}${sel.size ? ` · ${nf.format(sel.size)} selected` : ''}` : 'The trash is empty.'),
-    d.items.length ? h('button', { class: 'pillbtn', onclick: () => trashOp('api/trash/restore', { infos: chosen().map((t) => t.info) }, (r) => `${plural(r.restored.length, 'photo')} restored${r.failed.length ? `, ${r.failed.length} not (${r.failed[0].error})` : ''}.`) }, sel.size ? `Restore ${nf.format(sel.size)}` : 'Restore all') : null,
-    d.items.length ? h('button', { class: 'pillbtn danger', onclick: async () => { const c = chosen(); if (!await confirmDialog(`Delete ${plural(c.length, 'photo')} for good? The files and sidecars are removed from the disk; this cannot be undone.`, { ok: 'Delete for good', danger: true })) return; trashOp('api/trash/empty', sel.size ? { infos: c.map((t) => t.info) } : { all: true }, (r) => `${plural(r.deleted, 'photo')} deleted for good.`); } }, sel.size ? `Delete ${nf.format(sel.size)} for good` : 'Empty the trash') : null,
+    d.items.length ? h('button', { class: 'pillbtn', onclick: () => trashOp('api/trash/restore', { ids: chosen().map((t) => t.id) }, (r) => `${plural(r.restored.length, 'photo')} restored${r.failed.length ? `, ${r.failed.length} not (${r.failed[0].error})` : ''}.`) }, sel.size ? `Restore ${nf.format(sel.size)}` : 'Restore all') : null,
+    d.items.length ? h('button', { class: 'pillbtn danger', onclick: async () => { const c = chosen(); if (!await confirmDialog(`Delete ${plural(c.length, 'photo')} for good? The files and sidecars are removed from the disk; this cannot be undone.`, { ok: 'Delete for good', danger: true })) return; trashOp('api/trash/empty', sel.size ? { ids: c.map((t) => t.id) } : { all: true }, (r) => `${plural(r.deleted, 'photo')} deleted for good.`); } }, sel.size ? `Delete ${nf.format(sel.size)} for good` : 'Empty the trash') : null,
     sel.size ? h('button', { type: 'button', class: 'lnk', onclick: () => { sel.clear(); drawBar(); draw(); } }, 'Select none') : null);
   const grid = h('div', { class: 'cards' });
-  const draw = () => fill(grid, d.items.map((t) => h('div', { class: 'card' + (sel.has(t.info) ? ' sel' : ''), tabindex: 0, role: 'button', onclick: () => { sel.has(t.info) ? sel.delete(t.info) : sel.add(t.info); drawBar(); draw(); } },
-    h('span', { class: 'cv' }, t.exists ? h('img', { src: `api/trash/thumb?info=${encodeURIComponent(t.info)}`, alt: '', loading: 'lazy' }) : h('span', { class: 'muted' }, 'file missing'),
-      sel.has(t.info) ? h('span', { class: 'privbadge' }, icon('check')) : null),
+  const draw = () => fill(grid, d.items.map((t) => h('div', { class: 'card' + (sel.has(t.id) ? ' sel' : ''), tabindex: 0, role: 'button', onclick: () => { sel.has(t.id) ? sel.delete(t.id) : sel.add(t.id); drawBar(); draw(); } },
+    h('span', { class: 'cv' }, t.exists ? h('img', { src: `api/trash/thumb?id=${t.id}`, alt: '', loading: 'lazy' }) : h('span', { class: 'muted' }, 'file missing'),
+      sel.has(t.id) ? h('span', { class: 'privbadge' }, icon('check')) : null),
     h('div', { class: 'nm' }, t.name), h('div', { class: 'sb' }, `${t.when ? fmtWhen(Math.floor(new Date(t.when).getTime() / 1000)) : ''} · ${t.path.split('/').slice(-2, -1)[0] || ''}`))));
   drawBar(); draw();
   fill(body, bar, grid);

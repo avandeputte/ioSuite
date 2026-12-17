@@ -167,9 +167,9 @@
   "settings": [
     {
       "name": "PHOTOS_ROOT",
-      "label": "Photos folder",
+      "label": "Photos folder of a new library",
       "type": "text",
-      "hint": "Where the photos are, for a library in one folder. Empty: a folder named photos in the data folder."
+      "hint": "Where the library starts, at the first start only. Afterwards its folders are under Settings › Library › Library folders. Empty: a folder named photos in the data folder."
     },
     {
       "name": "EDITING",
@@ -420,13 +420,6 @@
       ],
       "default": "osm",
       "byApp": true
-    },
-    {
-      "name": "ALBUM_ROOTS",
-      "label": "Where the library's folders are on this machine",
-      "type": "text",
-      "byApp": true,
-      "hint": "Set in Settings › Library when the folders are mounted somewhere else than where the library recorded them."
     },
     {
       "name": "EDIT_TEMPLATES",

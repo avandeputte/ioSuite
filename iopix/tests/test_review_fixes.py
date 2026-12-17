@@ -13,8 +13,8 @@ def test_a_failed_metadata_read_changes_nothing(client, lib, monkeypatch):
     pid = lib["with_tags"][0] if lib.get("with_tags") else lib["ids"][0]
     con = library(lib)
     try:
-        before = con.execute("SELECT count(*) FROM ImageTags WHERE imageid = ?", (pid,)).fetchone()[0]
-        comments = con.execute("SELECT count(*) FROM ImageComments WHERE imageid = ?", (pid,)).fetchone()[0]
+        before = con.execute("SELECT count(*) FROM pix_photo_tags WHERE photo_id = ?", (pid,)).fetchone()[0]
+        words = con.execute("SELECT title, caption FROM pix_photos WHERE id = ?", (pid,)).fetchone()
     finally:
         con.close()
     real_exif = scanner._exif
@@ -24,8 +24,8 @@ def test_a_failed_metadata_read_changes_nothing(client, lib, monkeypatch):
     monkeypatch.setattr(scanner, "_exif", real_exif)
     con = library(lib)
     try:
-        assert con.execute("SELECT count(*) FROM ImageTags WHERE imageid = ?", (pid,)).fetchone()[0] == before
-        assert con.execute("SELECT count(*) FROM ImageComments WHERE imageid = ?", (pid,)).fetchone()[0] == comments
+        assert con.execute("SELECT count(*) FROM pix_photo_tags WHERE photo_id = ?", (pid,)).fetchone()[0] == before
+        assert con.execute("SELECT title, caption FROM pix_photos WHERE id = ?", (pid,)).fetchone() == words
     finally:
         con.close()
 
@@ -53,17 +53,17 @@ def test_only_people_with_a_face_box_are_protected_by_the_sync(client, lib):
     from iopix.photos import consistency
     con = library(lib)
     try:
-        boxed = con.execute("SELECT imageid, tagid FROM ImageTagProperties WHERE property = 'tagRegion' LIMIT 1").fetchone()
+        boxed = con.execute("SELECT photo_id, person_id FROM pix_faces WHERE state = 'confirmed' LIMIT 1").fetchone()
         if not boxed:
             pytest.skip("no named face in the scratch library")
         pid, tid = boxed
-        path = con.execute("SELECT name FROM Tags WHERE id = ?", (tid,)).fetchone()[0]
-        with_box = {r[0] for r in con.execute("SELECT DISTINCT imageid FROM ImageTagProperties")}
+        path = con.execute("SELECT name FROM pix_tags WHERE id = ?", (tid,)).fetchone()[0]
+        with_box = {r[0] for r in con.execute("SELECT DISTINCT photo_id FROM pix_faces")}
         other = next(i for i in lib["ids"] if i != pid and i not in with_box)  # a photo with no face box at all
-        con.execute("INSERT OR IGNORE INTO ImageTags (imageid, tagid) VALUES (?, ?)", (other, tid)); con.commit()  # the same person, no box
+        con.execute("INSERT OR IGNORE INTO pix_photo_tags (photo_id, tag_id) VALUES (?, ?)", (other, tid)); con.commit()  # the same person, no box
     finally:
         con.close()
     b = consistency._boxed_people([pid, other])
     assert any(p.endswith(path) for p in b.get(pid, ())), "the person with the box is protected on that photo"
     assert not b.get(other), "the same person without a box is an ordinary tag on the other photo"
-    con = library(lib); con.execute("DELETE FROM ImageTags WHERE imageid = ? AND tagid = ?", (other, tid)); con.commit(); con.close()
+    con = library(lib); con.execute("DELETE FROM pix_photo_tags WHERE photo_id = ? AND tag_id = ?", (other, tid)); con.commit(); con.close()

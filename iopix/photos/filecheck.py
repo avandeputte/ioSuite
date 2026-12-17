@@ -350,7 +350,7 @@ def repair(ids: list) -> dict:
         lossless.forget_checksum(p["id"])
         thumbs.forget(p["id"])
         history.record([{"photo_id": p["id"], "action": "filerepair", "summary": "Missing JPEG end marker added to the file",
-                         "path": p["path"], "file_copy": copy, "undo": {"filerepair": {"file_copy": copy, "fileSize": p["size"]}}}])
+                         "path": p["path"], "file_copy": copy, "undo": {"filerepair": {"file_copy": copy, "file_size": p["size"]}}}])
     r = writes.batch([int(i) for i in ids], one)
     return {"repaired": r["done"], "failed": r["failed"]}
 

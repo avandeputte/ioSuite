@@ -167,7 +167,7 @@ precision_job = {"running": False, "done": 0, "total": 0, "error": None}
 def set_date_precision(precision: Literal["exact", "month", "year", "unknown"], years: list[int] = None,
                        ids: list[int] = None, dry_run: bool = True) -> dict:
     """Mark how well photos' dates are known, exactly as the date editor does (Edit > Date: exact, month and year,
-    year only, unknown): the tag under "Date approximate", a placeholder date where a full one is required (each
+    year only, unknown): the precision stored with the date, a placeholder date where a full one is required (each
     photo's own year/month kept; an unknown date stays as it is), an Edit log entry per photo (undoable). Photos are
     chosen by `ids`, or by the year of their current date (`years`, e.g. [1970, 1974]). dry_run (default) only counts:
     how many photos match, per year, and how many already have this precision; with dry_run=False the change runs in
@@ -194,7 +194,6 @@ def set_date_precision(precision: Literal["exact", "month", "year", "unknown"], 
     if not edits.available():
         raise ToolError("Editing is not available")
     todo = [{"id": r[0], "path": r[1]} for r in rows if r[3] != level]
-    dateprecision.ensure_tags(precision)
     precision_job.update(running=True, done=0, total=len(todo), error=None)
 
     def run():

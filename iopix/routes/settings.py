@@ -18,7 +18,8 @@ from iopix.ai import models as dlmodels
 from iopix import access, config, events, jobs as bgjobs, users
 from iopix.library import db as libdb
 from iopix.faces import facedetect, facevecs
-from iopix.photos import edits
+from iopix.photos import edits, folders, scanner
+from iopix.library.db import LibraryError
 from iopix.data import appdb, surfaced
 from iopix.geo import geocode, maps
 from iopix.ai.semantic import ready as semantic_ready, ENGINES, semantic
@@ -45,7 +46,6 @@ def _settings_public() -> dict:
         "auto_faces": facedetect.auto_on(),
         "require_login": users.require_login(),
         "app_name": config.live("APP_NAME"),
-        "album_roots": libdb.root_overrides(),
         "map_provider": config.live("MAP_PROVIDER", "osm"),
         "google_maps_key_set": bool(maps.key()),
         "templates": json.loads(config.live("EDIT_TEMPLATES", "[]")),
@@ -55,11 +55,8 @@ def _settings_public() -> dict:
 
 @router.get("/api/settings", dependencies=[access.public])
 def api_settings_get(request: Request):
-    """The settings the Settings page shows (admin values are read-only here; secrets are never included;
-    where the library folders are is for admins)."""
+    """The settings the Settings page shows (admin values are read-only here; secrets are never included)."""
     out = _settings_public()
-    if not users.is_admin(request.state.user):
-        out.pop("album_roots", None)
     if not users.can_write(request.state.user):  # the owner's name and contact (the edit templates) and recent tags are the editors' business
         out.pop("templates", None); out.pop("google_maps_key_set", None)
     return out
@@ -102,15 +99,6 @@ def _not_surfaced(value, _body):
     if not isinstance(value, dict):
         raise HTTPException(400, "not_surfaced: {tags, people, ranges}")
     _save(surfaced.SETTING, json.dumps(surfaced.clean(value)))
-
-
-def _album_roots(value, _body):
-    """{the path the library recorded for a folder: where that folder is on this server}; an empty value removes one."""
-    d = value or {}
-    if not isinstance(d, dict):
-        raise HTTPException(400, "album_roots must be an object")
-    _save("ALBUM_ROOTS", json.dumps({str(k): str(v).strip() for k, v in d.items() if str(v).strip()}))
-    events.kick()
 
 
 def _map_provider(value, _body):
@@ -170,7 +158,6 @@ SETTINGS = {
     "app_name": _text("APP_NAME", 40),  # what ioPix calls itself; empty puts the default back
     "templates": _templates,
     "not_surfaced": _not_surfaced,
-    "album_roots": _album_roots,
     "map_provider": _map_provider,
     "google_maps_key": maps.set_key("google_maps_key"),  # in the suite's keys and tokens, never shown back
     "google_server_key": maps.set_key("google_server_key"),  # a second key, restricted to this server's address, for the APIs called from here
@@ -190,7 +177,7 @@ def _apply_settings(body: dict):
 @router.post("/api/settings", dependencies=[access.admin])
 async def api_settings(request: Request):
     """Body: any of the keys in SETTINGS (write_files: also write metadata into image files, not just sidecars;
-    album_roots: where the library's folders are; the model choices...). Returns the settings as they are now."""
+    the model choices...). Returns the settings as they are now."""
     body = await json_body(request)
     await run_in_threadpool(_apply_settings, body)
     return _settings_public()
@@ -198,8 +185,39 @@ async def api_settings(request: Request):
 
 @router.get("/api/roots", dependencies=[access.admin])
 async def api_roots():
-    """The library's folders, each with where it is on this server (admin)."""
-    return {"roots": await run_in_threadpool(libdb.album_roots), "photosRoot": str(config.PHOTOS_ROOT)}
+    """The library's folders on the server: [{id, label, path, exists, sample}] (sample: how many files a quick look
+    finds there, capped)."""
+    return {"roots": await run_in_threadpool(libdb.roots)}
+
+
+def _roots_change(fn, *args):
+    try:
+        out = fn(*args)
+    except LibraryError as e:
+        raise HTTPException(400, str(e))
+    events.kick()   # the index holds every photo's path
+    scanner.run_soon()  # and the file scanner reads what is there now
+    return out
+
+
+@router.post("/api/roots", dependencies=[access.admin])
+async def api_roots_add(request: Request):
+    """Body {path, label?}: one more folder on the server for the library to hold photos in."""
+    body = await json_body(request)
+    return await run_in_threadpool(_roots_change, folders.add_root, body.get("path"), body.get("label") or "")
+
+
+@router.post("/api/roots/{root_id}", dependencies=[access.admin])
+async def api_roots_set(root_id: int, request: Request):
+    """Body {path?, label?}: where that library folder is on the server now, or what it is called."""
+    body = await json_body(request)
+    return await run_in_threadpool(_roots_change, folders.set_root, root_id, body.get("path"), body.get("label"))
+
+
+@router.delete("/api/roots/{root_id}", dependencies=[access.admin])
+async def api_roots_remove(root_id: int):
+    """Take a library folder off the list; only one that holds no photos. Nothing on disk is touched."""
+    return await run_in_threadpool(_roots_change, folders.remove_root, root_id)
 
 
 @router.get("/api/database", dependencies=[access.admin])

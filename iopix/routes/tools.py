@@ -84,7 +84,7 @@ def api_tools(request: Request):
         con.close()
     out = {
         "photos": n, "indexBuilt": int(built[0]) if built else None, "libraryChanged": libdb.last_change_time(),
-        "paths": {"library": str(config.PHOTOS_ROOT), "data": str(config.DATA_DIR)},
+        "paths": {"library": ", ".join(libdb.root_dirs()), "data": str(config.DATA_DIR)},
         "writeFiles": edits.writes_files(), "appName": app_name(), "appNameSet": config.live("APP_NAME"),
         "mapProvider": config.live("MAP_PROVIDER", "osm"), "googleMapsKeySet": bool(maps.key()), "googleServerKeySet": maps.server_key_set(), "searchModel": semantic.chosen(),
         "templates": json.loads(config.live("EDIT_TEMPLATES", "[]")), "templateFields": list(edits.TEMPLATE_FIELDS),

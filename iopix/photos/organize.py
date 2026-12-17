@@ -1,20 +1,18 @@
 """Moving, renaming and trashing photos and folders.
 
-Trash: one per library folder: the file goes to <root>/.dtrash/files/<name>.<ext> and a record
-<root>/.dtrash/info/<name>.dtrashinfo holds {"path": the file's full original path, "deletiontimestamp":
-ISO time, "imageid": "<Images.id>"}; the Images row stays, with status 3 (Trashed) and album NULL. Restoring
-puts the file back where it was (a folder created again if needed) and the row back to status 1 in that
-folder. Emptying deletes the files, their records and the rows.
+Trash: one per library folder. A trashed photo's file and its sidecars go to <library folder>/.trash/<photo id>/
+under their own names, and pix_trash says where the photo was and when it left; its row stays, with status 3 and no
+folder. Restoring puts the file back where it was (a folder created again if needed) and the row back to status 1
+in that folder. Emptying deletes the files, their records and the rows.
 
 Moving a photo: the file and its sidecar(s) move on disk, then the row's album and name follow; the id is
 kept, so favorites, albums, edits and the change log stay attached. Renaming a photo is the same with the
-folder unchanged. Renaming or moving a folder renames the directory and updates relativePath for the folder
+folder unchanged. Renaming or moving a folder renames the directory and updates path for the folder
 and every folder below it. Sidecars named photo.xmp move along when no other file shares the base name.
 
 Every operation is one guarded transaction (writes.write_transaction) after the files moved, and each photo
 gets a change-log entry.
 """
-import json
 import logging
 import os
 import shutil
@@ -23,7 +21,7 @@ from pathlib import Path
 
 from iopix.library import db as libdb, writes
 from iopix.library.db import LibraryError
-from iopix.photos import deletion, edits, export, folders, history, scanner
+from iopix.photos import deletion, edits, export, folders, history
 from iopix.photos.paths import on_disk, sidecar_beside, sidecars
 from iopix.library.db import in_chunks
 from iopix.photos.folders import album_of, clean_name
@@ -34,10 +32,10 @@ TRASHED, VISIBLE = 3, 1
 
 
 def _rows(con, ids: list) -> list:
-    """[{id, album, name, root, rel, dir, path}] for these Images ids (status 1), with their folder on disk."""
+    """[{id, album, name, root, rel, dir, path}] for these photos (status 1), with their folder on disk."""
     roots = libdb.root_paths(con)
     out = []
-    for iid, album, name, root, rel in in_chunks(con, "SELECT i.id, i.album, i.name, a.albumRoot, a.relativePath FROM Images i JOIN Albums a ON a.id = i.album WHERE i.id IN ({ids}) AND i.status = 1", map(int, ids)):
+    for iid, album, name, root, rel in in_chunks(con, "SELECT i.id, i.folder_id, i.name, a.root_id, a.path FROM pix_photos i JOIN pix_folders a ON a.id = i.folder_id WHERE i.id IN ({ids}) AND i.status = 1", map(int, ids)):
         if root not in roots:
             continue
         d = Path(roots[root]) / rel.strip("/")
@@ -64,151 +62,115 @@ def _clean(name: str) -> str:
 
 
 # ---- trash
-def _trash_dirs(root_path: str) -> tuple:
-    base = Path(root_path) / ".dtrash"
-    files, info = base / "files", base / "info"
-    files.mkdir(parents=True, exist_ok=True)
-    info.mkdir(parents=True, exist_ok=True)
-    return files, info
+TRASH_DIR = ".trash"
 
 
-def _trash_base(info_dir: Path, name: str) -> str:
-    """A record's name: the file's base name, then base1, base2... when taken."""
-    stem = Path(name).stem if "." in name else name
-    base, n = stem, 0
-    while (info_dir / f"{base}.dtrashinfo").exists():
-        n += 1
-        base = f"{stem}{n}"
-    return base
+def _trash_dir(root_path: str, pid: int) -> Path:
+    return Path(root_path) / TRASH_DIR / str(int(pid))
 
 
 def trash(ids: list) -> dict:
-    """Move these photos to their library folder's trash. Returns {trashed, infos, gone, failed}.
+    """Move these photos to their library folder's trash. Returns {trashed, gone, failed}.
     A photo whose file is no longer on disk has nothing to move: its row is taken out of the library the way the
-    file scanner does it for a vanished file (status Trashed, no album, no trash record), and it is listed in gone."""
+    file scanner does it for a vanished file (status 3, no folder, no trash record), and it is listed in gone.
+    The records are written first, so a move cut short leaves nothing unnamed in the trash: the file scanner then
+    finds the file gone, and the photo is in the trash with its record."""
     with libdb.reader() as con:
         rows = _rows(con, ids)
-    moved, gone, failed = [], [], []
-    now = time.strftime("%Y-%m-%dT%H:%M:%S")
-    for r in rows:
-        if not os.path.exists(r["path"]):
-            gone.append(r)
-            continue
-        done_moves, rec = [], None  # what to put back if a later step of this photo fails, and its trash record
+    here = [r for r in rows if os.path.exists(r["path"])]
+    gone = [r for r in rows if not os.path.exists(r["path"])]
+    moved, failed = [], []
+    if here:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        with writes.write_transaction() as con:
+            con.executemany("REPLACE INTO pix_trash (photo_id, root_id, folder, name, trashed_at) VALUES (?,?,?,?,?)",
+                            [(r["id"], r["root"], r["rel"], r["name"], now) for r in here])
+    for r in here:
+        moves = []  # what to put back if a later step of this photo fails
         try:
-            files_dir, info_dir = _trash_dirs(r["root_path"])
-            base = _trash_base(info_dir, r["name"])
-            suffix = r["name"].rsplit(".", 1)[1] if "." in r["name"] else ""  # the extension only: "my.photo.jpg" keeps one stem
-            dst = files_dir / (f"{base}.{suffix}" if suffix else base)
+            d = _trash_dir(r["root_path"], r["id"])
+            d.mkdir(parents=True, exist_ok=True)
+            dst = d / r["name"]
             sides = sidecars(r["path"])
             shutil.move(r["path"], dst)
-            done_moves.append((str(dst), r["path"]))
-            side_moves, side_from = [], []
-            for s in sides:  # sidecars ride along, beside the file, under the trash name (photo.jpg.xmp, or photo.xmp as restore() looks for it)
+            moves.append((str(dst), r["path"]))
+            for s in sides:  # sidecars ride along, beside the file (photo.jpg.xmp, or photo.xmp)
                 sdst = sidecar_beside(s, r["path"], dst)
                 shutil.move(s, sdst)
-                done_moves.append((str(sdst), s))
-                side_moves.append(str(sdst)); side_from.append(s)
-            # the record last, once the files are in the trash: a record without its file would show a ghost in the trash
-            rec = info_dir / f"{base}.dtrashinfo"
-            rec.write_text(json.dumps({"path": r["path"], "deletiontimestamp": now, "imageid": str(r["id"])}, indent=4) + "\n")
-            try:
-                os.chmod(rec, 0o600)
-            except OSError:
-                pass
-            moved.append({**r, "trash": str(dst), "info": str(rec), "sides": side_moves, "sides_from": side_from})
-        except (OSError, LibraryError) as e:
-            if done_moves:  # half moved: the file and its sidecars go back, the record (if it got written) goes
-                _move_back(done_moves, str(rec) if rec else None)
+                moves.append((str(sdst), s))
+            moved.append({**r, "trash": str(dst), "moves": moves})
+        except OSError as e:
+            _move_back(moves)
+            _tidy(_trash_dir(r["root_path"], r["id"]))
             failed.append({"id": r["id"], "error": str(e)})
-    if moved or gone:
-        try:
+    try:
+        if moved or gone or failed:
             with writes.write_transaction() as con:
                 for r in moved + gone:
-                    con.execute("UPDATE Images SET status = ?, album = NULL WHERE id = ?", (TRASHED, r["id"]))
-        except BaseException:  # the database refused: the files go back where they were
-            for r in moved:
-                _move_back([(r["trash"], r["path"]), *zip(r["sides"], r["sides_from"])], r["info"])
-            raise
-        history.record([{"photo_id": r["id"], "action": "trashed", "summary": "Moved to the trash", "path": r["path"],
-                         "details": {"trash": r["trash"], "info": r["info"], "album": r["album"], "name": r["name"]}} for r in moved]
-                       + [{"photo_id": r["id"], "action": "deleted", "summary": "Taken out of the library: its file was no longer on disk",
-                           "path": r["path"], "details": {"path": r["path"]}} for r in gone])
-    return {"trashed": [r["id"] for r in moved], "infos": [r["info"] for r in moved], "gone": [r["id"] for r in gone], "failed": failed}
+                    con.execute("UPDATE pix_photos SET status = ?, folder_id = NULL WHERE id = ?", (TRASHED, r["id"]))
+                con.executemany("DELETE FROM pix_trash WHERE photo_id = ?", [(x["id"],) for x in failed])
+    except BaseException:  # the database refused: the files go back where they were
+        for r in moved:
+            _move_back(r["moves"])
+        raise
+    history.record([{"photo_id": r["id"], "action": "trashed", "summary": "Moved to the trash", "path": r["path"],
+                     "details": {"album": r["album"], "name": r["name"]}} for r in moved]
+                   + [{"photo_id": r["id"], "action": "deleted", "summary": "Taken out of the library: its file was no longer on disk",
+                       "path": r["path"], "details": {"path": r["path"]}} for r in gone])
+    return {"trashed": [r["id"] for r in moved], "gone": [r["id"] for r in gone], "failed": failed}
 
 
-def listing() -> list:
-    """What is in the trash of every album root: [{id, name, path, when, trash, info, root, size, exists}], newest first."""
+def keep_one(sets: list) -> dict:
+    """Of files with one size and one fingerprint, keep one and move the others to the trash. sets: [{keep: photo id,
+    drop: [photo ids]}]. A fingerprint reads parts of a file, so each copy is first compared with the one kept, byte
+    for byte: only a copy that is the same in full goes. Returns trash()'s {trashed, gone, failed}, and different:
+    the ids that turned out not to be the same file (or whose kept file could not be read), which stay."""
+    from iopix.photos import scanner  # lazy: photos.scanner imports photos.folders, which this module's users import first
+    pairs = []
+    for s in sets:
+        keep = int(s.get("keep") or 0)
+        pairs += [(keep, int(d)) for d in s.get("drop") or [] if int(d) != keep]
+    with libdb.reader() as con:
+        rows = {r["id"]: r for r in _rows(con, list({i for pair in pairs for i in pair}))}
+    kept = {k for k, _d in pairs}
+    go, different = [], []
+    for keep, drop in dict.fromkeys(pairs):
+        a, b = rows.get(keep), rows.get(drop)
+        if not b or drop in kept:  # not in the library any more, or the copy another set keeps
+            continue
+        if not os.path.exists(b["path"]):
+            go.append(drop)  # its file is gone: trash() takes the row out of the library
+        elif a and scanner.same_bytes(a["path"], b["path"]):
+            go.append(drop)
+        else:
+            different.append(drop)
+    out = trash(go) if go else {"trashed": [], "gone": [], "failed": []}
+    return {**out, "different": different}
+
+
+def listing(ids: list = None) -> list:
+    """What is in the trash of every library folder (or these photos of it): [{id, name, path, when, trash, root,
+    folder, size, exists}], newest first."""
     with libdb.reader() as con:
         roots = libdb.root_paths(con)
-        status = {r[0]: r[1] for r in con.execute("SELECT id, status FROM Images WHERE status = ?", (TRASHED,)).fetchall()}
+        rows = con.execute("SELECT t.photo_id, t.root_id, t.folder, t.name, t.trashed_at FROM pix_trash t "
+                           "JOIN pix_photos p ON p.id = t.photo_id AND p.status = ? ORDER BY t.trashed_at DESC, t.photo_id DESC", (TRASHED,)).fetchall()
+    want = {int(i) for i in ids} if ids is not None else None
     out = []
-    for rid, rpath in roots.items():
-        info = Path(rpath) / ".dtrash" / "info"
-        files = Path(rpath) / ".dtrash" / "files"
-        if not info.is_dir():
+    for pid, rid, folder, name, when in rows:
+        if rid not in roots or (want is not None and pid not in want):
             continue
-        for rec in info.glob("*.dtrashinfo"):
-            t = _item(rec, rid, files, status)
-            if t:
-                out.append(t)
-    out.sort(key=lambda x: x.get("when") or "", reverse=True)
+        f = _trash_dir(roots[rid], pid) / name
+        there = f.exists()
+        out.append({"id": pid, "name": name, "path": str(Path(roots[rid]) / folder.strip("/") / name), "when": str(when)[:19] if when else None,
+                    "trash": str(f), "root": rid, "folder": folder, "exists": there, "size": f.stat().st_size if there else 0})
     return out
 
 
-def _item(rec: Path, rid, files: Path, status: dict = None):
-    """One trash record as listing() describes it, or None for one that cannot be read."""
-    try:
-        d = json.loads(rec.read_text())
-    except (OSError, ValueError):
-        return None
-    base = rec.stem
-    orig = d.get("path") or ""
-    suffix = os.path.basename(orig).rsplit(".", 1)[1] if "." in os.path.basename(orig) else ""
-    f = files / (f"{base}.{suffix}" if suffix else base)
-    if not f.exists() and "." in os.path.basename(orig):  # a record from before v1.71, whose file carries everything after the first dot
-        old = files / f"{base}.{os.path.basename(orig).split('.', 1)[1]}"
-        if old.exists():
-            f = old
-    try:
-        iid = int(d.get("imageid") or -1)
-    except ValueError:
-        iid = -1
-    return {"id": iid if (status is not None and iid in status) or iid > 0 else None, "name": os.path.basename(orig), "path": orig, "when": d.get("deletiontimestamp"),
-            "trash": str(f), "info": str(rec), "root": rid, "exists": f.exists(), "size": f.stat().st_size if f.exists() else 0}
-
-
-def item_for(info: str):
-    """The trash entry a .dtrashinfo path names, when that path is a record inside an album root's trash; else None."""
-    if not info or not info.endswith(".dtrashinfo"):
-        return None
-    rec = Path(info)
-    try:
-        real = rec.resolve(strict=True)
-    except OSError:
-        return None
-    with libdb.reader() as con:
-        roots = libdb.root_paths(con)
-    for rid, rpath in roots.items():
-        info_dir = (Path(rpath) / ".dtrash" / "info")
-        try:
-            if real.parent == info_dir.resolve():
-                return _item(rec, rid, Path(rpath) / ".dtrash" / "files")
-        except OSError:
-            continue
-    return None
-
-
-def _by_info(infos: list) -> list:
-    want = set(infos)
-    return [t for t in listing() if t["info"] in want]
-
-
-def restore(infos: list) -> dict:
-    """Put trashed photos back where they were (their record names the path). Returns {restored: [ids], failed}."""
-    items = _by_info(infos)
+def restore(ids: list) -> dict:
+    """Put trashed photos back where they were. Returns {restored: [ids], failed: [{id, error}]}."""
     done, failed = [], []
-    for t in items:
+    for t in listing(ids):
         try:
             if not t["exists"]:
                 raise LibraryError("the file is no longer in the trash")
@@ -222,124 +184,83 @@ def restore(infos: list) -> dict:
                 album = folders.create(parent, dest.parent.name)["id"]
             if dest.exists():
                 dest = dest.parent / _free(dest.parent, dest.name)
-            shutil.move(t["trash"], dest)
             tf = Path(t["trash"])
-            moves = [(t["trash"], str(dest))]
-            for s in _trash_sidecars(tf):
+            sides = _trash_sidecars(tf)
+            shutil.move(tf, dest)
+            moves = [(str(tf), str(dest))]
+            for s in sides:
                 sdst = sidecar_beside(s, tf, dest)
                 shutil.move(s, sdst)
                 moves.append((str(s), sdst))
             done.append({**t, "album": album, "dest": dest, "moves": moves})
         except (OSError, LibraryError) as e:
-            failed.append({"info": t["info"], "error": str(e)})
-    ids = []
+            failed.append({"id": t["id"], "error": str(e)})
     if done:
         try:
-            _restore_rows(done, ids)
+            with writes.write_transaction() as con:  # the one database write of a restore: a refusal leaves nothing half done
+                for t in done:
+                    con.execute("UPDATE pix_photos SET status = ?, folder_id = ?, name = ? WHERE id = ?", (VISIBLE, t["album"], t["dest"].name, t["id"]))
+                    con.execute("DELETE FROM pix_trash WHERE photo_id = ?", (t["id"],))
         except BaseException:  # the database refused: back into the trash, records kept
             for t in done:
-                _move_back([(dst, src) for src, dst in t["moves"]], None)
+                _move_back([(dst, src) for src, dst in t["moves"]])
             raise
-        _restore_new(done, ids)
-        for t in done:  # the trash records go only now that the rows are back
-            try:
-                os.remove(t["info"])
-            except OSError:
-                pass
-    return {"restored": ids, "failed": failed}
+        for t in done:
+            _tidy(Path(t["trash"]).parent)
+        history.record([{"photo_id": t["id"], "action": "restore", "summary": "Restored from the trash", "path": str(t["dest"])} for t in done])
+    return {"restored": [t["id"] for t in done], "failed": failed}
 
 
-def _move_back(pairs: list, record: str):
-    """Undo file moves after a refused database write: each (where it is now, where it was); record: a trash
-    record to drop. Best effort, logged."""
+def _move_back(pairs: list):
+    """Undo file moves after a failed step or a refused database write: each (where it is now, where it was).
+    Best effort, logged."""
     for now, was in pairs:
         try:
             if os.path.exists(now):
                 shutil.move(now, was)
         except OSError as e:
             log.warning("could not put %s back to %s: %s", now, was, e)
-    if record:
-        try:
-            os.remove(record)
-        except OSError:
-            pass
 
 
 def _trash_sidecars(tf: Path) -> list:
-    """The sidecars that went into the trash with this file: photo.jpg.xmp, photo.xmp, and the name an older
-    version gave a photo.xmp sidecar (the first stem only). No glob: names may hold [ ] * ?."""
-    names = [str(tf) + ".xmp", str(tf.with_suffix(".xmp")), str(tf.parent / (tf.name.split(".", 1)[0] + ".xmp"))]
-    out = []
-    for x in names:
-        if os.path.isfile(x) and x not in out:
-            out.append(x)
-    return [Path(x) for x in out]
+    """The sidecars that went into the trash with this file: photo.jpg.xmp and photo.xmp."""
+    return [Path(x) for x in dict.fromkeys((str(tf) + ".xmp", str(tf.with_suffix(".xmp")))) if os.path.isfile(x)]
 
 
-def _restore_rows(done: list, ids: list):
-    """The one database write of a restore: rows marked visible again (a refusal leaves nothing half done).
-    Only a row that is in the trash (status 3) is revived: SQLite reuses ids, so the number may since belong to a
-    new photo, which is then left alone and the file registered anew."""
-    with writes.write_transaction() as con:
-        for t in done:
-            row = con.execute("SELECT status FROM Images WHERE id = ?", (t["id"],)).fetchone() if t["id"] else None
-            if row and row[0] == TRASHED:
-                con.execute("UPDATE Images SET status = ?, album = ?, name = ? WHERE id = ?", (VISIBLE, t["album"], t["dest"].name, t["id"]))
-                ids.append(t["id"])
-            else:  # the row is gone (the file was put in the trash by hand, say): register the file anew
-                t["new"] = True
+def _tidy(d: Path):
+    """A photo's own folder in the trash once it is empty, and the trash folder itself once nothing is in it."""
+    for x in (d, d.parent):
+        try:
+            x.rmdir()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return
 
 
-def _restore_new(done: list, ids: list):
-    """After the rows are back: photos with no row any more are registered anew, and the edit log gets its lines."""
-    if done:
-        fresh = [t for t in done if t.get("new")]
-        if fresh:
-            for t in fresh:
-                added = folders.register(t["album"], [folders.staged_entry(t["dest"])])
-                ids += [a["id"] for a in added]
-                scanner.complete([a["id"] for a in added])  # dates, position, tags, faces from file and sidecar
-        history.record([{"photo_id": t["id"], "action": "restore", "summary": "Restored from the trash", "path": str(t["dest"])} for t in done if t["id"] and not t.get("new")])
-    return ids
-
-
-
-def _in_trash(con, ids: list) -> list:
-    """Those of these rows that are in the trash (status 3). A trash record names its photo by number, and SQLite
-    reuses numbers: a record left from long ago may name a photo that was added since, whose row must stay."""
-    out = []
-    for part in libdb.chunked(sorted({int(i) for i in ids}), 300):
-        marks = ",".join(map(str, part))
-        out += [r[0] for r in con.execute(f"SELECT id FROM Images WHERE id IN ({marks}) AND status = ?", (TRASHED,)).fetchall()]
-    return out
-
-
-def empty(infos: list = None) -> dict:
-    """Delete these trash entries for good (all of them when infos is None): files, records and database rows."""
-    items = _by_info(infos) if infos is not None else listing()
-    # destructive and final: the database is backed up and its rows go first (a refused write then changes
-    # nothing), the files only after the rows are gone
-    ids = [t["id"] for t in items if t["id"]]
-    if ids:
+def empty(ids: list = None) -> dict:
+    """Delete these trash entries for good (all of them when ids is None): files, records and database rows."""
+    items = listing(ids)
+    # destructive and final: the rows go first (a refused write then changes nothing), the files only after
+    gone_ids = [t["id"] for t in items]
+    if gone_ids:
         with writes.write_transaction() as con:
-            ids = _in_trash(con, ids)
-            deletion.drop_rows(con, ids)
-    gone, failed = [], []
+            deletion.drop_rows(con, gone_ids)
+            for part in libdb.chunked(gone_ids, 300):
+                con.execute(f"DELETE FROM pix_trash WHERE photo_id IN ({','.join(str(int(i)) for i in part)})")
+    failed = []
     for t in items:
         try:
-            tf = Path(t["trash"])
-            for s in _trash_sidecars(tf):
-                s.unlink(missing_ok=True)
-            tf.unlink(missing_ok=True)
-            os.remove(t["info"])
-            gone.append(t)
+            shutil.rmtree(Path(t["trash"]).parent)
+        except FileNotFoundError:
+            pass
         except OSError as e:
-            failed.append({"info": t["info"], "error": str(e)})
-    if ids:
-        dropped = set(ids)
-        history.record([{"photo_id": t["id"], "action": "deleted", "summary": "Deleted for good from the trash", "path": t["path"]} for t in items if t["id"] in dropped])
-        deletion.forget(ids)
-    return {"deleted": len(gone), "failed": failed}
+            failed.append({"id": t["id"], "error": str(e)})
+        _tidy(Path(t["trash"]).parent)
+    if gone_ids:
+        history.record([{"photo_id": t["id"], "action": "deleted", "summary": "Deleted for good from the trash", "path": t["path"]} for t in items])
+        deletion.forget(gone_ids)
+    return {"deleted": len(items) - len(failed), "failed": failed}
 
 
 # ---- moving and renaming photos
@@ -387,20 +308,20 @@ def move_photos(ids: list, album_id, new_name: str = None, names: dict = None) -
             moved.append({**r, "dst": str(dst), "final": final, "to_album": folder["id"], "to_rel": folder["rel"], "moves": moves})
         except (OSError, LibraryError) as e:
             if moves:  # half moved (a sidecar could not follow): the file and what went with it go back
-                _move_back([(dst, src) for src, dst in reversed(moves)], None)
+                _move_back([(dst, src) for src, dst in reversed(moves)])
             failed.append({"id": r["id"], "error": str(e)})
     if moved:
         try:
             with writes.write_transaction() as con:
                 for r in moved:
                     # a stale row at the destination (a file deleted by hand, say): it goes with its child rows
-                    stale = [x[0] for x in con.execute("SELECT id FROM Images WHERE album = ? AND name = ? AND id != ?", (r["to_album"], r["final"], r["id"]))]
+                    stale = [x[0] for x in con.execute("SELECT id FROM pix_photos WHERE folder_id = ? AND name = ? AND id != ?", (r["to_album"], r["final"], r["id"]))]
                     if stale:
                         deletion.drop_rows(con, stale)
-                    con.execute("UPDATE Images SET album = ?, name = ? WHERE id = ?", (r["to_album"], r["final"], r["id"]))
+                    con.execute("UPDATE pix_photos SET folder_id = ?, name = ? WHERE id = ?", (r["to_album"], r["final"], r["id"]))
         except BaseException:  # the database refused: the files go back
             for r in moved:
-                _move_back([(dst, src) for src, dst in r["moves"]], None)
+                _move_back([(dst, src) for src, dst in r["moves"]])
                 if r["dst"] != r["path"]:
                     edits.move_backups(r["dst"], r["path"])
             raise
@@ -472,16 +393,16 @@ def move_folder(album_id: int, new_parent_id, new_name: str = None) -> dict:
         else:
             parent = _folder(con, new_parent_id)
             if parent["root"] != src["root"]:
-                raise LibraryError("Folders can be moved within one album root only.")
+                raise LibraryError("Folders can be moved within one library folder only.")
             if parent["rel"] == src["rel"] or parent["rel"].startswith(src["rel"].rstrip("/") + "/"):
                 raise LibraryError("A folder cannot be moved into itself.")
         name = clean_name(new_name, "folder") if new_name is not None else src["dir"].name
         new_rel = (parent["rel"].rstrip("/") + "/" + name) if parent["rel"] != "/" else "/" + name
         if new_rel == src["rel"]:
             return {"id": src["id"], "path": src["rel"]}
-        if con.execute("SELECT 1 FROM Albums WHERE albumRoot = ? AND relativePath = ?", (src["root"], new_rel)).fetchone() or (parent["dir"] / name).exists():
+        if con.execute("SELECT 1 FROM pix_folders WHERE root_id = ? AND path = ?", (src["root"], new_rel)).fetchone() or (parent["dir"] / name).exists():
             raise LibraryError("A folder with that name is already there.")
-        children = con.execute("SELECT id, relativePath FROM Albums WHERE albumRoot = ? AND (relativePath = ? OR relativePath LIKE ?)",
+        children = con.execute("SELECT id, path FROM pix_folders WHERE root_id = ? AND (path = ? OR path LIKE ?)",
                                (src["root"], src["rel"], src["rel"].rstrip("/") + "/%")).fetchall()
         prefix = src["rel"].rstrip("/") + "/"
         children = [(aid, rel) for aid, rel in children if rel == src["rel"] or rel.startswith(prefix)]  # LIKE treats _ and % in names as wildcards
@@ -492,7 +413,7 @@ def move_folder(album_id: int, new_parent_id, new_name: str = None) -> dict:
     try:
         with writes.write_transaction() as con:
             for aid, rel in children:
-                con.execute("UPDATE Albums SET relativePath = ? WHERE id = ?", (new_rel + rel[len(src["rel"]):] if rel != src["rel"] else new_rel, aid))
+                con.execute("UPDATE pix_folders SET path = ? WHERE id = ?", (new_rel + rel[len(src["rel"]):] if rel != src["rel"] else new_rel, aid))
     except BaseException:
         shutil.move(str(new_dir), str(src["dir"]))  # the database refused: the directory goes back
         raise

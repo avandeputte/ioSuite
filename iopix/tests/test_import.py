@@ -35,8 +35,8 @@ def test_import_sorts_by_date_leaves_duplicates_out_and_writes_sidecars(client, 
         xmp = side.read_text(errors="replace")
         assert "1999-12-31" in xmp and "import probe" in xmp, "the sidecar holds the file's own metadata"
         con = library(lib)
-        rels = dict(con.execute("SELECT relativePath, id FROM Albums WHERE relativePath IN ('/', '/1999', '/1999/199912')").fetchall())
-        img = con.execute("SELECT album, name, status, modificationDate IS NOT NULL, uniqueHash IS NOT NULL FROM Images WHERE id = ?", (res["added"][0]["id"],)).fetchone()
+        rels = dict(con.execute("SELECT path, id FROM pix_folders WHERE path IN ('/', '/1999', '/1999/199912')").fetchall())
+        img = con.execute("SELECT folder_id, name, status, file_time IS NOT NULL, fingerprint IS NOT NULL FROM pix_photos WHERE id = ?", (res["added"][0]["id"],)).fetchone()
         con.close()
         assert set(rels) == {"/", "/1999", "/1999/199912"}, "parents first"
         assert img == (rels["/1999/199912"], "trip.jpg", 1, 1, 1), "read in full: its hash and time recorded"
@@ -91,7 +91,7 @@ def test_uploads_get_a_sidecar_too(client, lib):
         e = client.get(f"/api/history?photo={r.json()['added'][0]['id']}&limit=1").json()["entries"][0]
         assert "sidecar created" in e["summary"]
     finally:
-        con = library(lib); con.execute("DELETE FROM Images WHERE id = ?", (r.json()["added"][0]["id"],)); con.commit(); con.close()
+        con = library(lib); con.execute("DELETE FROM pix_photos WHERE id = ?", (r.json()["added"][0]["id"],)); con.commit(); con.close()
         path.unlink(missing_ok=True); Path(str(path) + ".xmp").unlink(missing_ok=True)
         index.build()
 
@@ -130,14 +130,14 @@ def test_import_run_takes_a_pattern(client, lib, tmp_path):
     assert added, r.json()
     try:
         con = library(lib)
-        assert con.execute("SELECT count(*) FROM Albums WHERE relativePath LIKE '/Uploads/%'").fetchone()[0] >= 1, "the folder rows are in the library"
+        assert con.execute("SELECT count(*) FROM pix_folders WHERE path LIKE '/Uploads/%'").fetchone()[0] >= 1, "the folder rows are in the library"
         con.close()
     finally:  # leave the scratch library as the other tests know it: no extra photo, no Uploads folder
         import os
         assert client.post("/api/photos/delete", json={"ids": [a["id"] for a in added], "confirm": True}).status_code == 200
         dk = library(lib)
-        rels = [r[0] for r in dk.execute("SELECT relativePath FROM Albums WHERE relativePath = '/Uploads' OR relativePath LIKE '/Uploads/%'")]
-        dk.execute("DELETE FROM Albums WHERE relativePath = '/Uploads' OR relativePath LIKE '/Uploads/%'"); dk.commit(); dk.close()
+        rels = [r[0] for r in dk.execute("SELECT path FROM pix_folders WHERE path = '/Uploads' OR path LIKE '/Uploads/%'")]
+        dk.execute("DELETE FROM pix_folders WHERE path = '/Uploads' OR path LIKE '/Uploads/%'"); dk.commit(); dk.close()
         for rel in sorted(rels, key=len, reverse=True):
             d = os.path.join(lib["root"], rel.lstrip("/"))
             if os.path.isdir(d) and not os.listdir(d):

@@ -6,8 +6,8 @@ date, duplicates are left out, and each new file gets a sidecar.
 2. plan(): each file is probed (the date it was taken, from its metadata, else its file time) and compared with
    the library: a file of the same size whose contents hash the same (SHA-256) is a duplicate of that photo.
    The destination folder follows the layout setting (import_layout, default "{yyyy}/{yyyy}{mm}", the layout
-   this library uses: 2006/200610) under the album root.
-3. run(): folders that do not exist yet are created (directory and Albums row, parents first, as the Folders
+   this library uses: 2006/200610) under the library folder.
+3. run(): folders that do not exist yet are created (directory and row, parents first, as the Folders
    page does), each file is moved in under a free name, a sidecar is written beside it holding the file's own
    metadata (exiftool -tagsfromfile: dates, camera, GPS, keywords...), and the photo is registered exactly as an
    upload is, with every row filled from its metadata (scanner.complete). Every photo gets a change-log
@@ -249,30 +249,30 @@ def plan(token: str, key: str = None) -> dict:
 
 # ---- doing it
 def root_folder(root_id: int = None) -> dict:
-    """The album root folder (relativePath '/') to import under: the given root, else the first mounted one.
-    If that row is missing (a root nothing was read from yet), it is added."""
+    """The library folder's own folder (path '/') to import under: the given library folder, else the first one.
+    If that row is missing (a library folder nothing was read from yet), it is added."""
     with libdb.reader() as con:
         roots = libdb.root_paths(con)
         if root_id is not None:
             roots = {k: v for k, v in roots.items() if k == int(root_id)}
         if not roots:
-            raise LibraryError("No album root to import into (Settings › Album roots)")
-        rows = con.execute("SELECT id, albumRoot FROM Albums WHERE relativePath = '/'").fetchall()
+            raise LibraryError("No library folder to import into (Settings › Library › Library folders)")
+        rows = con.execute("SELECT id, root_id FROM pix_folders WHERE path = '/'").fetchall()
         rows = [r for r in rows if r[1] in roots]
     if rows:
         r = rows[0]
         return {"id": r[0], "root": r[1], "dir": Path(roots[r[1]])}
     root = sorted(roots)[0]
     with writes.write_transaction() as con:
-        cur = con.execute("INSERT INTO Albums (albumRoot, relativePath, date, caption, collection) VALUES (?, '/', ?, NULL, NULL)",
+        cur = con.execute("INSERT INTO pix_folders (root_id, path, date) VALUES (?, '/', ?)",
                           (root, time.strftime("%Y-%m-%d")))
         return {"id": cur.lastrowid, "root": root, "dir": Path(roots[root])}
 
 
 def ensure_folder(rel: str, root: dict) -> int:
-    """The Albums id for /a/b under the root, creating a and a/b (directories and rows) when missing."""
+    """The folder id for /a/b under the library folder, creating a and a/b (directories and rows) when missing."""
     with libdb.reader() as con:
-        row = con.execute("SELECT id FROM Albums WHERE albumRoot = ? AND relativePath = ?", (root["root"], rel)).fetchone()
+        row = con.execute("SELECT id FROM pix_folders WHERE root_id = ? AND path = ?", (root["root"], rel)).fetchone()
     if row:
         return row[0]
     parent_rel = rel.rsplit("/", 1)[0] or "/"

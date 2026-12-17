@@ -20,6 +20,7 @@ from iosuite_shared import stamp
 from iopix import config
 from iopix.data import index, appdb
 from iopix.photos import consistency, edits
+from iopix.library.db import in_chunks
 from iosuite_shared.errors import Invalid
 
 log = logging.getLogger("iopix.photos.history")
@@ -105,7 +106,7 @@ def _fmt(field, v) -> str:
 def describe_edit(before: dict, ch: dict) -> str:
     parts = []
     for f, v in ch.items():
-        if f in ("caption_date", "shift") or f not in FIELD_LABEL:
+        if f == "shift" or f not in FIELD_LABEL:
             continue
         if f in ("add_tags", "remove_tags"):
             if v:
@@ -159,6 +160,8 @@ def entries(photo_id: int = None, limit: int = 100, offset: int = 0, action: str
         total = con.execute(f"SELECT count(*) FROM pix_photo_history{w}", params).fetchone()[0]
         rows = con.execute(f"SELECT id, photo_id, created_at, user_name, action, summary, details, undo_values, sidecar_copy, path, file_copy FROM pix_photo_history{w} "
                            f"ORDER BY id DESC LIMIT ? OFFSET ?", params + [int(limit), int(offset)]).fetchall()
+        was_trashed = [int(r[1]) for r in rows if r[4] == "trashed" and r[1]]
+        in_trash = {x[0] for x in in_chunks(con, "SELECT photo_id FROM pix_trash WHERE photo_id IN ({ids})", was_trashed)} if was_trashed else set()
     known_paths = _paths([r[1] for r in rows if not r[9]])
     out = []
     for r in rows:
@@ -170,7 +173,7 @@ def entries(photo_id: int = None, limit: int = 100, offset: int = 0, action: str
         restore = []
         if r[7]:
             restore.append("undo")
-        if r[4] == "trashed" and isinstance(details, dict) and details.get("info") and os.path.isfile(details["info"]):
+        if r[4] == "trashed" and r[1] in in_trash:
             restore.append("trash")
         if r[8] and os.path.isfile(r[8]):
             restore.append("sidecar")
@@ -222,10 +225,9 @@ def restore(entry_id: int, kind: str) -> dict:
         return _restore_deleted(e)
     if kind == "trash":  # back out of the trash
         from iopix.photos import organize  # lazy: photos.organize -> photos.history would be an import cycle
-        info = (e["details"] or {}).get("info")
-        if not info or not os.path.isfile(info):
+        if not organize.listing([pid]):
             raise FileNotFoundError("That photo is no longer in the trash")
-        r = organize.restore([info])
+        r = organize.restore([pid])
         if not r["restored"]:
             raise Invalid(r["failed"][0]["error"] if r["failed"] else "Could not restore it")
         return {"restored": "trash", "id": r["restored"][0]}
@@ -366,7 +368,7 @@ def _restore_deleted(e: dict) -> dict:
     files = d.get("files") or []
     if not backup.is_dir() or not files or not d.get("root"):
         raise FileNotFoundError("The copy of this photo is no longer in deleted-photos")
-    root = Path(d["root"])  # the album root it was deleted from
+    root = Path(d["root"])  # the library folder it was deleted from
     main_file = root / files[0]
     if main_file.exists():
         raise FileExistsError(f"A file is already at {main_file}; move it away first")

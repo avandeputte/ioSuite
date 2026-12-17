@@ -1,15 +1,12 @@
 """Face management: the faces on photos, who they are, and the regions written to the sidecars.
 
-Face data lives in the library (ImageTagProperties + ImageTags). Every operation here writes it in one
+A face is a row of pix_faces: its box in upright pixels and its state. Every operation here writes in one
 transaction, and the search index follows in place.
 
-Row shapes:
-  confirmed  (image, person, 'tagRegion', rect) + (image, person, 'faceToTrain', rect) + ImageTags(image, person)
-  unknown    (image, Unknown tag, 'autodetectedFace', rect)
-  suggested  (image, person, 'autodetectedFace', rect)
-             + (image, Unconfirmed tag, 'autodetectedPerson', "<person>,autodetectedFace,<rect>")
-  ignored    (image, Ignored tag, 'ignoredFace', rect)
-A region is '<rect x=".." y=".." width=".." height=".."/>' in upright pixels.
+  confirmed  the box is this person (person_id), who is also among the photo's tags
+  suggested  the box may be this person (person_id): a guess waiting for a yes or a no
+  unknown    a face nobody named yet
+  ignored    a face not to name (a stranger, a poster, a statue)
 
 After a change the photo's sidecar gets its face-region XMP rewritten: every confirmed face as an mwg-rs
 region and an MP region, with the rectangle rotated back to the file's own orientation and normalised to its
@@ -27,35 +24,18 @@ from iopix.faces.facequality import NEAR
 
 log = logging.getLogger("iopix.faces.facemgr")
 
-# which ImageTagProperties row holds the rectangle of each kind of face
-REGION_PROP = {"confirmed": "tagRegion", "unknown": "autodetectedFace", "suggested": "autodetectedFace", "ignored": "ignoredFace"}
 SIDECAR_FREE = ("detected", "propose")  # the operations that change nothing a sidecar holds (only named faces are written there)
 lock = threading.Lock()
 
 
-def rect_xml(x, y, w, h) -> str:
-    return f'<rect x="{int(x)}" y="{int(y)}" width="{int(w)}" height="{int(h)}"/>'
-
-
-def special_tags(con) -> dict:
-    out = {}
-    for tid, prop in con.execute("SELECT tagid, property FROM TagProperties WHERE property IN ('unknownPerson', 'ignoredPerson', 'unconfirmedPerson')"):
-        out[prop] = tid
-    if len(out) < 3:
-        raise LibraryError("The library's Unknown / Unconfirmed / Ignored face tags were not found")
-    return out
-
-
-
-
 def _is_person(con, tid: int) -> bool:
-    return bool(con.execute("SELECT 1 FROM TagProperties WHERE tagid = ? AND property = 'person'", (tid,)).fetchone())
+    return bool(con.execute("SELECT 1 FROM pix_tags WHERE id = ? AND person = 1", (tid,)).fetchone())
 
 
 def _person_tag(con, tid: int, what: str = "Choose a person."):
     """A face (or a person without a face box) takes a person: a tag marked as one, or any tag under People (marked
     when used). A keyword tag elsewhere ("Activity/Soccer") is refused."""
-    if not con.execute("SELECT 1 FROM Tags WHERE id = ?", (tid,)).fetchone():
+    if not con.execute("SELECT 1 FROM pix_tags WHERE id = ?", (tid,)).fetchone():
         raise LibraryError(what)
     if not _is_person(con, tid) and not (_full(con, tid) + "/").startswith("People/"):
         raise LibraryError(f"“{_full(con, tid)}” is a keyword tag, not a person: choose a person, or a tag under People.")
@@ -66,55 +46,36 @@ def _full(con, tid: int) -> str:
 
 
 def _ensure_person(con, tid: int):
-    """FaceTags::ensureIsPerson: a tag used for a face carries the 'person' property (its name)."""
-    if not _is_person(con, tid):
-        name = con.execute("SELECT name FROM Tags WHERE id = ?", (tid,)).fetchone()[0]
-        con.execute("INSERT INTO TagProperties (tagid, property, value) VALUES (?, 'person', ?)", (tid, name))
+    """A tag used for a face is a person."""
+    con.execute("UPDATE pix_tags SET person = 1 WHERE id = ? AND person = 0", (tid,))
 
 
-def _add_prop(con, image, tag, prop, value):
-    if not con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?",
-                       (image, tag, prop, value)).fetchone():
-        con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", (image, tag, prop, value))
+def _find(con, image: int, box):
+    """The face at exactly this box on this photo: (its id, its person, its state), or three times None."""
+    r = con.execute("SELECT id, person_id, state FROM pix_faces WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ? ORDER BY id LIMIT 1",
+                    (image, *box)).fetchone()
+    return tuple(r) if r else (None, None, None)
 
 
-def _remove_prop(con, image, tag, prop, value):
-    con.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?", (image, tag, prop, value))
+def _add(con, image: int, person, box, state: str):
+    con.execute("INSERT INTO pix_faces (photo_id, person_id, x, y, w, h, state) VALUES (?,?,?,?,?,?,?)", (image, person, *box, state))
+    if state == "confirmed":
+        _ensure_person(con, person)
+        con.execute("REPLACE INTO pix_photo_tags (photo_id, tag_id) VALUES (?,?)", (image, person))
 
 
-def _remove_face(con, sp, image, tag, kind, rect, touch_tags: bool):
-    """FaceTagsEditor::removeFaceAndTag."""
-    _remove_prop(con, image, tag, REGION_PROP[kind], rect)
-    _remove_prop(con, image, tag, "faceTagExtendedData", rect)
-    if kind == "confirmed":
-        _remove_prop(con, image, tag, "faceToTrain", rect)
-    if kind == "suggested":
-        _remove_prop(con, image, sp["unconfirmedPerson"], "autodetectedPerson", f"{tag},autodetectedFace,{rect}")
-    if touch_tags and kind == "confirmed":
-        still = con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = 'tagRegion'", (image, tag)).fetchone()
-        if not still:
-            con.execute("DELETE FROM ImageTags WHERE imageid = ? AND tagid = ?", (image, tag))
+def _set(con, image: int, fid: int, person, state: str):
+    """The face becomes this: who it is (or may be) and its state."""
+    con.execute("UPDATE pix_faces SET person_id = ?, state = ? WHERE id = ?", (person, state, fid))
+    if state == "confirmed":
+        _ensure_person(con, person)
+        con.execute("REPLACE INTO pix_photo_tags (photo_id, tag_id) VALUES (?,?)", (image, person))
 
 
-def _add_confirmed(con, image, tag, rect, train=True):
-    """FaceTagsEditor::add / confirmName: a named face, trained, with the tag assigned."""
-    _ensure_person(con, tag)
-    _add_prop(con, image, tag, "tagRegion", rect)
-    if train:
-        _add_prop(con, image, tag, "faceToTrain", rect)
-    con.execute("REPLACE INTO ImageTags (imageid, tagid) VALUES (?,?)", (image, tag))
-
-
-def _find(con, sp, image, rect):
-    """Which face (tag, kind) sits at this exact rectangle on this image."""
-    for tag, prop in con.execute("SELECT tagid, property FROM ImageTagProperties WHERE imageid = ? AND value = ? "
-                                 "AND property IN ('tagRegion', 'autodetectedFace', 'ignoredFace')", (image, rect)):
-        if prop == "tagRegion":
-            return tag, "confirmed"
-        if prop == "ignoredFace":
-            return tag, "ignored"
-        return tag, ("unknown" if tag == sp["unknownPerson"] else "suggested")
-    return None, None
+def _untag_if_last(con, image: int, person: int):
+    """A person whose last confirmed face on the photo went is no longer among its tags."""
+    if not con.execute("SELECT 1 FROM pix_faces WHERE photo_id = ? AND person_id = ? AND state = 'confirmed'", (image, person)).fetchone():
+        con.execute("DELETE FROM pix_photo_tags WHERE photo_id = ? AND tag_id = ?", (image, person))
 
 
 def apply(op: dict, background: bool = False) -> dict:
@@ -169,10 +130,9 @@ def apply_many(ops: list, background: bool = False) -> list:
     results, touched = [], []
     with lock:
         with index.writing(touched), writes.write_transaction() as con:  # (the index rewrites these photos' rows only)
-            sp = special_tags(con)
             for op in ops:
                 try:
-                    results.append(_apply_one(con, sp, op))
+                    results.append(_apply_one(con, op))
                     touched.append(int(op.get("image") or 0))
                 except LibraryError as e:
                     results.append({"op": op.get("op"), "image": op.get("image"), "error": str(e)})
@@ -267,123 +227,109 @@ def inverse_ops(d: dict) -> list:
 def _person_already_there(con, image: int, tag: int, rect) -> bool:
     """Whether this person already has a face region on the photo within a few pixels of rect (the duplicates
     Settings › Library › Metadata quality cleans up must not be made here)."""
-    x, y, w, h = map(int, rect)
-    for (val,) in con.execute("SELECT value FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = 'tagRegion'", (image, tag)):
-        m = index.RECT_RE.search(val or "")
-        if m and all(abs(a - b) <= NEAR for a, b in zip(map(int, m.groups()), (x, y, w, h))):
-            return True
-    return False
+    want = tuple(map(int, rect))
+    return any(all(abs(a - b) <= NEAR for a, b in zip(box, want))
+               for box in con.execute("SELECT x, y, w, h FROM pix_faces WHERE photo_id = ? AND person_id = ? AND state = 'confirmed'", (image, tag)))
 
 
-def _apply_one(con, sp: dict, op: dict) -> dict:
+def _rejected(con, image: int, box, person: int) -> bool:
+    return bool(con.execute("SELECT 1 FROM pix_face_rejections WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ? AND tag_id = ?",
+                            (image, *box, person)).fetchone())
+
+
+def _apply_one(con, op: dict) -> dict:
     kind_op = op.get("op")
     image = int(op.get("image") or 0)
-    rect = rect_xml(*op["rect"]) if op.get("rect") else None
-    if not con.execute("SELECT 1 FROM Images WHERE id = ? AND status = 1", (image,)).fetchone():
+    box = tuple(int(v) for v in op["rect"]) if op.get("rect") else None
+    if not con.execute("SELECT 1 FROM pix_photos WHERE id = ? AND status = 1", (image,)).fetchone():
         raise LibraryError("That photo is not in the library.")
-    tag, kind = _find(con, sp, image, rect) if rect else (None, None)
+    fid, tag, kind = _find(con, image, box) if box else (None, None, None)
     summary = {"op": kind_op, "image": image}
-    if kind_op == "detected":  # an unnamed face: the Unknown tag's autodetectedFace row
+    if kind_op == "detected":  # a face nobody named yet
         if kind is not None:
             summary.update(skipped=True)
             return summary
-        _add_prop(con, image, sp["unknownPerson"], "autodetectedFace", rect)
+        _add(con, image, None, box, "unknown")
         return summary
-    if kind_op == "suggest":  # a suggestion for person `tag` (an unconfirmed face), as undo puts one back
+    if kind_op == "suggest":  # a suggestion for person `tag`, as undo puts one back
         new_tag = int(op.get("tag") or 0)
         _person_tag(con, new_tag)
         if kind is not None:
             raise LibraryError("There is already a face at exactly that rectangle.")
-        _add_prop(con, image, new_tag, "autodetectedFace", rect)
-        _add_prop(con, image, sp["unconfirmedPerson"], "autodetectedPerson", f"{new_tag},autodetectedFace,{rect}")
-        con.execute("DELETE FROM pix_face_rejections WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ? AND tag_id = ?", (image, *map(int, op["rect"]), new_tag))
+        _add(con, image, new_tag, box, "suggested")
+        con.execute("DELETE FROM pix_face_rejections WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ? AND tag_id = ?", (image, *box, new_tag))
         summary.update(tag=new_tag, name=_full(con, new_tag))
         return summary
     if kind_op == "propose":  # ioPix's own suggestion for a face nobody named
         new_tag = int(op.get("tag") or 0)
         _person_tag(con, new_tag)
-        if (kind != "unknown" or new_tag in sp.values()
-                or con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property IN ('tagRegion', 'autodetectedFace')", (image, new_tag)).fetchone()
-                or con.execute("SELECT 1 FROM ImageTags WHERE imageid = ? AND tagid = ?", (image, new_tag)).fetchone()
-                or con.execute("SELECT 1 FROM pix_face_rejections WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ? AND tag_id = ?", (image, *map(int, op["rect"]), new_tag)).fetchone()):
+        if (kind != "unknown"
+                or con.execute("SELECT 1 FROM pix_faces WHERE photo_id = ? AND person_id = ?", (image, new_tag)).fetchone()
+                or con.execute("SELECT 1 FROM pix_photo_tags WHERE photo_id = ? AND tag_id = ?", (image, new_tag)).fetchone()
+                or _rejected(con, image, box, new_tag)):
             summary.update(skipped=True)
             return summary
-        _remove_face(con, sp, image, tag, kind, rect, touch_tags=False)
-        _add_prop(con, image, new_tag, "autodetectedFace", rect)
-        _add_prop(con, image, sp["unconfirmedPerson"], "autodetectedPerson", f"{new_tag},autodetectedFace,{rect}")
+        _set(con, image, fid, new_tag, "suggested")
         summary.update(tag=new_tag, name=_full(con, new_tag))
         return summary
     if kind_op in ("untag", "tagonly"):
         person = int(op.get("tag") or 0)
-        if person in sp.values():
-            raise LibraryError("Choose a person.")
         _person_tag(con, person)
         if kind_op == "tagonly":
             _ensure_person(con, person)  # picked as a person: marked as one, as naming a face with it would
         elif not _is_person(con, person):
             raise LibraryError("That is not a person.")
-        if con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property IN ('tagRegion', 'autodetectedFace')", (image, person)).fetchone():
+        if con.execute("SELECT 1 FROM pix_faces WHERE photo_id = ? AND person_id = ?", (image, person)).fetchone():
             raise LibraryError("A face box carries that person: remove or rename the face instead.")
         if kind_op == "untag":
-            if not con.execute("SELECT 1 FROM ImageTags WHERE imageid = ? AND tagid = ?", (image, person)).fetchone():
+            if not con.execute("SELECT 1 FROM pix_photo_tags WHERE photo_id = ? AND tag_id = ?", (image, person)).fetchone():
                 raise LibraryError("That person is not on the photo.")
-            con.execute("DELETE FROM ImageTags WHERE imageid = ? AND tagid = ?", (image, person))
+            con.execute("DELETE FROM pix_photo_tags WHERE photo_id = ? AND tag_id = ?", (image, person))
         else:
-            con.execute("REPLACE INTO ImageTags (imageid, tagid) VALUES (?,?)", (image, person))
-        full = _full(con, person)
-        summary.update(tag=person, name=full)
+            con.execute("REPLACE INTO pix_photo_tags (photo_id, tag_id) VALUES (?,?)", (image, person))
+        summary.update(tag=person, name=_full(con, person))
         return summary
     if kind_op == "add":
         new_tag = int(op.get("tag") or 0)
-        if new_tag in sp.values():
-            raise LibraryError("Choose a person for the new face.")
         _person_tag(con, new_tag, "Choose a person for the new face.")
         if kind is not None:
             raise LibraryError("There is already a face at exactly that rectangle.")
-        if _person_already_there(con, image, new_tag, op["rect"]):
+        if _person_already_there(con, image, new_tag, box):
             raise LibraryError("That person already has a face there; a second region would list them twice.")
-        _add_confirmed(con, image, new_tag, rect)
+        _add(con, image, new_tag, box, "confirmed")
         summary.update(tag=new_tag, name=_full(con, new_tag))
         return summary
     if kind is None:
         raise LibraryError("No face was found at that rectangle; the photo may have changed meanwhile.")
     if kind_op == "name":
         new_tag = int(op.get("tag") or 0)
-        if new_tag in sp.values():
-            raise LibraryError("Choose a person.")
         _person_tag(con, new_tag)
-        if new_tag != tag and _person_already_there(con, image, new_tag, op["rect"]):
+        if new_tag != tag and _person_already_there(con, image, new_tag, box):
             raise LibraryError("That person already has a face there; remove this region instead of naming it.")
-        _remove_face(con, sp, image, tag, kind, rect, touch_tags=(tag != new_tag))
-        _add_confirmed(con, image, new_tag, rect)
-        summary.update(tag=new_tag, name=_full(con, new_tag), was=kind)
+        _set(con, image, fid, new_tag, "confirmed")
+        if kind == "confirmed" and tag != new_tag:
+            _untag_if_last(con, image, tag)
+        summary.update(tag=new_tag, name=_full(con, new_tag))
     elif kind_op == "confirm":
         if kind != "suggested":
             raise LibraryError("Only a suggested face can be confirmed.")
-        _remove_face(con, sp, image, tag, kind, rect, touch_tags=False)
-        _add_confirmed(con, image, tag, rect)
+        _set(con, image, fid, tag, "confirmed")
         summary.update(tag=tag, name=_full(con, tag))
-    elif kind_op == "ignore":
-        _remove_face(con, sp, image, tag, kind, rect, touch_tags=(kind == "confirmed"))
-        _add_prop(con, image, sp["ignoredPerson"], "ignoredFace", rect)
-    elif kind_op == "unknown":
-        _remove_face(con, sp, image, tag, kind, rect, touch_tags=(kind == "confirmed"))
-        _add_prop(con, image, sp["unknownPerson"], "autodetectedFace", rect)
-        if kind == "suggested":  # "not them": that name is not suggested for this face again
-            con.execute("REPLACE INTO pix_face_rejections (photo_id, x, y, w, h, tag_id) VALUES (?,?,?,?,?,?)", (image, *map(int, op["rect"]), tag))
-    elif kind_op == "remove":
-        _remove_face(con, sp, image, tag, kind, rect, touch_tags=True)
-    elif kind_op == "move":
-        new_rect = rect_xml(*op["new_rect"])
-        _remove_face(con, sp, image, tag, kind, rect, touch_tags=False)
-        _add_prop(con, image, tag, REGION_PROP[kind], new_rect)
+    elif kind_op in ("ignore", "unknown"):
+        _set(con, image, fid, None, "ignored" if kind_op == "ignore" else "unknown")
         if kind == "confirmed":
-            _add_prop(con, image, tag, "faceToTrain", new_rect)
-            con.execute("REPLACE INTO ImageTags (imageid, tagid) VALUES (?,?)", (image, tag))
-        elif kind == "suggested":
-            _add_prop(con, image, sp["unconfirmedPerson"], "autodetectedPerson", f"{tag},autodetectedFace,{new_rect}")
+            _untag_if_last(con, image, tag)
+        if kind_op == "unknown" and kind == "suggested":  # "not them": that name is not suggested for this face again
+            con.execute("REPLACE INTO pix_face_rejections (photo_id, x, y, w, h, tag_id) VALUES (?,?,?,?,?,?)", (image, *box, tag))
+    elif kind_op == "remove":
+        con.execute("DELETE FROM pix_faces WHERE id = ?", (fid,))
+        if kind == "confirmed":
+            _untag_if_last(con, image, tag)
+    elif kind_op == "move":
+        new_box = tuple(int(v) for v in op["new_rect"])
+        con.execute("UPDATE pix_faces SET x = ?, y = ?, w = ?, h = ? WHERE id = ?", (*new_box, fid))
         con.execute("UPDATE pix_face_rejections SET x = ?, y = ?, w = ?, h = ? WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ?",
-                    (*map(int, op["new_rect"]), image, *map(int, op["rect"])))
+                    (*new_box, image, *box))
     summary.update(was=kind, from_tag=tag)
     return summary
 
@@ -394,7 +340,7 @@ def _same_name_under_people(name: str):
     con = libdb.connect(write=False)
     try:
         tree = libdb.tag_tree(con)
-        persons = {r[0] for r in con.execute("SELECT tagid FROM TagProperties WHERE property = 'person'")}
+        persons = {r[0] for r in con.execute("SELECT id FROM pix_tags WHERE person = 1")}
         want = " ".join(name.split()).lower()
         hits = [t for t in tree if libdb.tag_path(tree, t).split("/")[-1].lower() == want
                 and (t in persons or libdb.tag_path(tree, t).startswith("People/"))
@@ -461,19 +407,16 @@ def write_regions(image: int) -> str:
 def _region_args(src, image: int, roots: dict, tags: dict, persons: set):
     """(photo path, exiftool arguments) that write this photo's regions as the database has them, or (None, why)."""
     row = src.execute(
-        "SELECT i.name, a.albumRoot, a.relativePath, ii.width, ii.height, ii.orientation FROM Images i "
-        "JOIN Albums a ON a.id = i.album LEFT JOIN ImageInformation ii ON ii.imageid = i.id WHERE i.id = ?", (image,)).fetchone()
+        "SELECT i.name, a.root_id, a.path, i.width, i.height, i.orientation FROM pix_photos i "
+        "JOIN pix_folders a ON a.id = i.folder_id WHERE i.id = ?", (image,)).fetchone()
     if not row:
         return None, "no such image"
     path = roots.get(row[1], "") + row[2].rstrip("/") + "/" + row[0]
-    faces = []
-    for tid, val in src.execute("SELECT tagid, value FROM ImageTagProperties WHERE imageid = ? AND property = 'tagRegion'", (image,)):
-        m = index.RECT_RE.search(val or "")
-        if m:
-            faces.append((libdb.tag_path(tags, tid).split("/")[-1], tuple(map(int, m.groups()))))
+    faces = [(libdb.tag_path(tags, tid).split("/")[-1], (x, y, w, h))
+             for tid, x, y, w, h in src.execute("SELECT person_id, x, y, w, h FROM pix_faces WHERE photo_id = ? AND state = 'confirmed' ORDER BY id", (image,))]
     # people assigned without a region are written as name-only MP regions
     with_region = {n for n, _ in faces}
-    for (tid,) in src.execute("SELECT tagid FROM ImageTags WHERE imageid = ?", (image,)):
+    for (tid,) in src.execute("SELECT tag_id FROM pix_photo_tags WHERE photo_id = ?", (image,)):
         if tid in persons:
             n = libdb.tag_path(tags, tid).split("/")[-1]
             if n not in with_region:
@@ -515,7 +458,7 @@ def write_regions_many(images: list, files: bool = None, sidecars: bool = True) 
     src = libdb.connect(write=False)
     try:
         roots, tags = libdb.root_paths(src), libdb.tag_tree(src)
-        persons = {r[0] for r in src.execute("SELECT tagid FROM TagProperties WHERE property = 'person'")}
+        persons = {r[0] for r in src.execute("SELECT id FROM pix_tags WHERE person = 1")}
         built = {int(i): _region_args(src, int(i), roots, tags, persons) for i in dict.fromkeys(images)}
     finally:
         src.close()

@@ -50,7 +50,7 @@ def test_a_deleted_photo_can_be_restored(client, lib):
     new_id = r.json()["id"]
     assert os.path.exists(path)
     db = library(lib)
-    assert db.execute("SELECT album, name FROM Images WHERE id = ?", (new_id,)).fetchone()[0] == album
+    assert db.execute("SELECT folder_id, name FROM pix_photos WHERE id = ?", (new_id,)).fetchone()[0] == album
     db.close()
     lib["ids"][lib["ids"].index(pid)] = new_id
     if pid in lib["with_faces"]:
@@ -64,7 +64,7 @@ def test_a_deleted_photo_can_be_restored(client, lib):
 def _face_rows(db, pid):
     con = library(db)
     try:
-        return sorted(con.execute("SELECT tagid, property, value FROM ImageTagProperties WHERE imageid = ?", (pid,)).fetchall())
+        return sorted(tuple(r) for r in con.execute("SELECT state, x, y, w, h, person_id FROM pix_faces WHERE photo_id = ?", (pid,)).fetchall())
     finally:
         con.close()
 
@@ -72,12 +72,10 @@ def _face_rows(db, pid):
 @pytest.mark.parametrize("op", ["ignore", "unknown", "remove", "move"])
 def test_face_changes_can_be_undone(client, lib, op):
     """Every face change in the change log offers Undo, which puts the photo's faces back as they were."""
-    import re
     from iopix.faces import facemgr
     pid = lib["with_faces"][4]
     before = _face_rows(lib, pid)
-    val = next(v for t, p, v in before if p == "tagRegion")
-    x, y, w, h = map(int, re.search(r'x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"', val).groups())
+    x, y, w, h = next(r[1:5] for r in before if r[0] == "confirmed")
     body = {"op": op, "image": pid, "rect": [x, y, w, h]} | ({"new_rect": [x + 5, y, w, h]} if op == "move" else {})
     assert client.post("/api/faces/op", json=body).status_code == 200
     assert _face_rows(lib, pid) != before

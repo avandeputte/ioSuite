@@ -14,28 +14,26 @@ def test_which_folders_are_system_folders():
 def test_a_gsdata_folder_and_its_photos_are_left_out(client, lib):
     from iopix.data import index
     db = library(lib)
-    root, rel = db.execute("SELECT albumRoot, relativePath FROM Albums WHERE relativePath != '/' ORDER BY id LIMIT 1").fetchone()
-    cur = db.execute("INSERT INTO Albums (albumRoot, relativePath, date, caption, collection) VALUES (?, ?, '2017-06-07', NULL, NULL)",
+    root, rel = db.execute("SELECT root_id, path FROM pix_folders WHERE path != '/' ORDER BY id LIMIT 1").fetchone()
+    cur = db.execute("INSERT INTO pix_folders (root_id, path, date) VALUES (?, ?, '2017-06-07')",
                      (root, rel.rstrip("/") + "/_gsdata_/_saved_"))
     aid = cur.lastrowid
-    src = db.execute("SELECT * FROM Images WHERE status = 1 AND category = 1 ORDER BY id LIMIT 1").fetchone()
+    src = db.execute("SELECT * FROM pix_photos WHERE status = 1 AND category = 1 ORDER BY id LIMIT 1").fetchone()
     cols = list(src._keys)
     row = dict(zip(cols, src))
-    row.update(id=None, album=aid, uniqueHash=(row.get("uniqueHash") or "") + "x")
-    cur = db.execute(f"INSERT INTO Images ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", [row[c] for c in cols])
+    row.update(id=None, folder_id=aid, fingerprint=(row.get("fingerprint") or "") + "x")
+    cur = db.execute(f"INSERT INTO pix_photos ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", [row[c] for c in cols])
     pid = cur.lastrowid
-    db.execute("INSERT INTO ImageInformation (imageid, width, height) VALUES (?, 4, 3)", (pid,))
     db.commit()
     try:
         index.build()
         assert pid not in client.get("/api/photos").json()["id"]
         assert client.get(f"/api/photo/{pid}").status_code == 404
         assert not any("_gsdata_" in f["path"] for f in client.get("/api/folders").json()["folders"])
-        assert db.execute("SELECT 1 FROM Images WHERE id = ?", (pid,)).fetchone()  # the library's rows are untouched
+        assert db.execute("SELECT 1 FROM pix_photos WHERE id = ?", (pid,)).fetchone()  # the library's rows are untouched
     finally:
-        db.execute("DELETE FROM ImageInformation WHERE imageid = ?", (pid,))
-        db.execute("DELETE FROM Images WHERE id = ?", (pid,))
-        db.execute("DELETE FROM Albums WHERE id = ?", (aid,))
+        db.execute("DELETE FROM pix_photos WHERE id = ?", (pid,))
+        db.execute("DELETE FROM pix_folders WHERE id = ?", (aid,))
         db.commit()
         db.close()
         index.build()

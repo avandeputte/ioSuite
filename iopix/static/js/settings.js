@@ -1,6 +1,6 @@
 /** Settings: one page in tabs, as in every ioSuite app (the suite's own tabs are users.js), and the
  *  Tools page. */
-import { PREF, UNITS, act, api, dfDayLocal, errorBox, fill, fmtBytes, fmtWhen, h, icon, loadingBox, main, nf, plural, post, regionUsesMiles, store } from './core.js';
+import { PREF, UNITS, act, api, del, dfDayLocal, errorBox, fill, fmtBytes, fmtWhen, h, icon, loadingBox, main, nf, plural, post, regionUsesMiles, store } from './core.js';
 import { S, THEMES, applyBadgePref, applyTheme, avatarOf, faceUrl, hashFor, infoPrefsEditor, photosWith, pollSoon, themeChoice, toast, toastError } from './state.js';
 import { confirmDialog } from './actions.js';
 import { appSettings } from '../../api/auth/frame.js';
@@ -370,19 +370,22 @@ function libraryTab(c) {
       const body = h('div', { class: 'muted small' }, 'Loading…');
       const draw = async () => {
         let d; try { d = await api('api/roots'); } catch (e) { fill(body, e.message); return; }
-        const inputs = new Map();
-        fill(body, h('div', { class: 'stack' }, d.roots.map((r) => {
-          const inp = h('input', { class: 'einput', placeholder: r.localPath, value: r.overridden ? r.localPath : '', style: 'width:340px', onkeydown: (e) => e.stopPropagation() });
-          inputs.set(r.recordedPath, inp);
-          return h('div', null, h('div', null, h('b', null, r.label || 'Library folder'), ' ', h('span', { class: 'muted' }, `recorded as ${r.recordedPath}`)),
+        const done = (what) => { toast(what); setTimeout(draw, 800); };
+        const row = (r) => {
+          const inp = h('input', { class: 'einput', value: r.path, style: 'width:340px', 'aria-label': `Where ${r.label || 'this library folder'} is on the server`, onkeydown: (e) => e.stopPropagation() });
+          return h('div', null, h('div', null, h('b', null, r.label || 'Library folder')),
             h('div', { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px' }, inp,
-              h('span', { class: 'muted smaller' }, r.exists ? `found: ${r.localPath} (${r.sample >= 2000 ? '2,000+' : nf.format(r.sample)} files)` : `not found: ${r.localPath}`)));
-        }), h('div', { style: 'display:flex;gap:6px' },
-          btn('Check', draw),
-          btn('Save', async () => { const m = {}; inputs.forEach((inp, k) => { m[k] = inp.value.trim(); }); try { await post('api/settings', { album_roots: m }); toast('Library folders saved; the index is rebuilding.'); } catch (e) { toastError(e); return; } setTimeout(draw, 2500); }, true))));
+              btn('Save', async () => { try { await post(`api/roots/${r.id}`, { path: inp.value.trim() }); } catch (e) { toastError(e); return; } done('Library folder saved; the index is rebuilding.'); }),
+              d.roots.length > 1 ? btn('Remove', async () => { try { await del(`api/roots/${r.id}`); } catch (e) { toastError(e); return; } done('Library folder removed from the list.'); }) : null,
+              h('span', { class: 'muted smaller' }, r.exists ? `found (${r.sample >= 2000 ? '2,000+' : nf.format(r.sample)} files)` : 'not found on this server')));
+        };
+        const add = h('input', { class: 'einput', placeholder: '/path/on/the/server', style: 'width:340px', 'aria-label': 'Another folder on the server', onkeydown: (e) => e.stopPropagation() });
+        fill(body, h('div', { class: 'stack' }, d.roots.map(row),
+          h('div', { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap' }, add,
+            btn('Add a library folder', async () => { try { await post('api/roots', { path: add.value.trim() }); } catch (e) { toastError(e); return; } done('Library folder added; its photos are being read.'); }))));
       };
       draw();
-      return row('Library folders', 'Where each of the library’s folders is on this server. Empty: where it was recorded. Changing it rebuilds the index.', body);
+      return row('Library folders', 'The folders on this server that hold the library’s photos. A folder that moved is pointed at its new place here; one with no photos in it can be removed from the list.', body);
     })(),
     row(`${S.APP_NAME} database`, `Where ${S.APP_NAME} keeps the library and everything else it knows (albums, favorites, the change log, AI results): a database on the suite’s database server, under its one login.`, viewerDbPanel()),
     scannerRow(c),
@@ -430,7 +433,7 @@ export async function showTools() {
       + (q.unnamed.count ? `${plural(q.unnamed.count, 'photo has', 'photos have')} faces but no names. ` : '')
       + (q.invalid.count ? `${plural(q.invalid.count, 'box is', 'boxes are')} outside the photo. ` : ''),
       'Missing locations, odd dates, duplicate faces and boxes outside the photo.', 'quality'),
-    toolRow('Duplicate files', 'api/duplicates', (d) => d.groups.length ? `${plural(d.groups.length, 'set')} of identical files, ${fmtBytes(d.wasted)} that could be freed. ` : 'No identical copies. ',
+    toolRow('Duplicate files', 'api/duplicates', (d) => d.groups.length ? `${plural(d.groups.length, 'set')} of files with one size and fingerprint, ${fmtBytes(d.wasted)} that could be freed. ` : 'No duplicate files. ',
       'Files with the same fingerprint.', 'duplicates'),
     toolRow('Damaged files', 'api/filecheck', (d) => d.progress.running ? `Checking… ${nf.format(d.progress.done)} / ${nf.format(d.progress.total)} files. `
       : !d.checked ? 'Not checked yet. ' : d.found.length ? `${plural(d.found.length, 'damaged file')} (${nf.format(d.found.filter((x) => x.fixable).length)} repairable). ` : 'Nothing damaged. ',

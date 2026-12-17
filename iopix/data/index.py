@@ -21,7 +21,6 @@ from urllib.parse import quote
 from iopix.ai import analysis, jerseys, moments, ocrwords, smartcrop, videos
 from iopix import config
 from iopix.library import db as libdb, tables
-from iopix.photos import dateprecision
 from iopix.geo import places
 from iopix.data import appdb
 from iopix.library.db import chunked, in_chunks
@@ -74,9 +73,7 @@ CREATE VIRTUAL TABLE fts USING fts5(
 
 MONTHS = ["", "January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
-SPECIAL_PERSON_PROPS = ("unknownPerson", "ignoredPerson", "unconfirmedPerson")
-SCHEMA_VERSION = "19"  # 10: folder date, category and chosen cover; 11: AI descriptions without filler; 12: dprec (approximate dates); 13: photo quality (aesthetic, focus, eyes, likely rejects); 14: text in photos kept to words (ocrwords); 15: jersey numbers; 16: focus point for cropped thumbnails; 17: speech in videos (fts column); 18: the version's parts, for updates in place; 19: no pick or colour labels, no edits waiting
-RECT_RE = re.compile(r'x="(-?\d+)" y="(-?\d+)" width="(\d+)" height="(\d+)"')
+SCHEMA_VERSION = "20"  # 10: folder date, category and chosen cover; 11: AI descriptions without filler; 12: dprec (approximate dates); 13: photo quality (aesthetic, focus, eyes, likely rejects); 14: text in photos kept to words (ocrwords); 15: jersey numbers; 16: focus point for cropped thumbnails; 17: speech in videos (fts column); 18: the version's parts, for updates in place; 19: no pick or colour labels, no edits waiting
 
 
 last_source = {"kind": None, "version": None}  # what the index was last built from
@@ -95,18 +92,17 @@ def probe() -> tuple:
 
 # ---- the rows the index is built from
 IMAGE_SQL = """
-    SELECT i.id, i.album, i.name, i.fileSize, i.uniqueHash, i.modificationDate, i.category,
-           ii.rating, ii.creationDate, ii.orientation, ii.width, ii.height, ii.format,
-           m.make, m.model, m.lens, m.aperture, m.focalLength, m.focalLength35, m.exposureTime,
-           m.sensitivity, m.flash, m.whiteBalance, m.meteringMode, m.exposureProgram,
-           p.latitudeNumber, p.longitudeNumber, p.altitude, p.orientation AS gpsOrientation, p.accuracy AS gpsAccuracy,
-           v.duration, v.videoCodec, v.frameRate, v.audioCompressor, v.aspectRatio
-    FROM Images i
-    LEFT JOIN ImageInformation ii ON ii.imageid = i.id
-    LEFT JOIN ImageMetadata m ON m.imageid = i.id
-    LEFT JOIN ImagePositions p ON p.imageid = i.id
-    LEFT JOIN VideoMetadata v ON v.imageid = i.id
-    WHERE i.status = 1 AND i.album IS NOT NULL AND i.category IN (1, 2)
+    SELECT i.id, i.folder_id, i.name, i.file_size, i.fingerprint, i.file_time, i.category,
+           i.rating, i.taken_at, i.taken_precision, i.orientation, i.width, i.height, i.format, i.title, i.caption,
+           m.make, m.model, m.lens, m.aperture, m.focal_length, m.focal_length_35, m.exposure_time,
+           m.sensitivity, m.flash, m.white_balance, m.metering_mode, m.exposure_program,
+           p.latitude, p.longitude, p.altitude, p.direction, p.accuracy,
+           v.duration, v.video_codec, v.frame_rate, v.audio_codec
+    FROM pix_photos i
+    LEFT JOIN pix_photo_camera m ON m.photo_id = i.id
+    LEFT JOIN pix_photo_positions p ON p.photo_id = i.id
+    LEFT JOIN pix_photo_video v ON v.photo_id = i.id
+    WHERE i.status = 1 AND i.folder_id IS NOT NULL AND i.category IN (1, 2)
 """
 
 
@@ -125,23 +121,20 @@ def read_rows(src, ids=None) -> dict:
             out = []
             for part in chunked(sorted(int(i) for i in ids), 500):
                 inlist = ",".join(map(str, part))
-                col = "i.id" if "FROM Images i" in sql else "imageid"
+                col = "i.id" if "FROM pix_photos i" in sql else "photo_id"
                 out += [tuple(r) for r in q(sql.format(only=f" WHERE {col} IN ({inlist})", also=f" AND {col} IN ({inlist})"))]
             return out
 
         return {
-            "roots": [tuple(r) for r in q("SELECT id, label, specificPath FROM AlbumRoots")],
-            "albums": [tuple(r) for r in q("SELECT id, albumRoot, relativePath, caption, date, collection, icon FROM Albums")],
-            "tags": [tuple(r) for r in q("SELECT id, pid, name, icon FROM Tags")],
-            "tagprops": [tuple(r) for r in q("SELECT tagid, property, value FROM TagProperties")],
+            "roots": [tuple(r) for r in q("SELECT id, label FROM pix_roots")],
+            "albums": [tuple(r) for r in q("SELECT id, root_id, path, caption, date, category, cover_id FROM pix_folders")],
+            "tags": [tuple(r) for r in q("SELECT id, parent_id, name, cover_id, person FROM pix_tags")],
             # in one order: a photo's tags and faces are listed the same by a full build and by an update in place
-            "imagetags": sorted(per_photo("SELECT imageid, tagid FROM ImageTags{only}")),
-            "regions": sorted(per_photo("SELECT imageid, tagid, property, value FROM ImageTagProperties "
-                                        "WHERE property IN ('tagRegion', 'autodetectedFace', 'ignoredFace'){also}"),
-                              key=lambda r: (r[0], r[1], r[2], r[3] or "")),
-            "comments": sorted(per_photo("SELECT id, imageid, type, comment, language, author FROM ImageComments{only} ORDER BY id"), key=lambda r: r[0]),
-            "copyright": per_photo("SELECT imageid, property, value FROM ImageCopyright{only}"),
-            "props": per_photo("SELECT imageid, property, value FROM ImageProperties{only}"),
+            "imagetags": sorted(per_photo("SELECT photo_id, tag_id FROM pix_photo_tags{only}")),
+            "faces": sorted(per_photo("SELECT photo_id, person_id, x, y, w, h, state FROM pix_faces{only}"),
+                            key=lambda r: (r[0], r[1] or 0, r[6], r[2], r[3], r[4], r[5])),
+            "credits": per_photo("SELECT photo_id, property, value FROM pix_photo_credits{only}"),
+            "props": per_photo("SELECT photo_id, property, value FROM pix_photo_properties{only}"),
             "images": per_photo(IMAGE_SQL + "{also}"),
         }
     finally:
@@ -155,7 +148,7 @@ def tag_paths(photo_ids: list) -> dict:
     try:
         tags = libdb.tag_tree(con)
         out = {}
-        for iid, tid in in_chunks(con, "SELECT imageid, tagid FROM ImageTags WHERE imageid IN ({ids})", ids):
+        for iid, tid in in_chunks(con, "SELECT photo_id, tag_id FROM pix_photo_tags WHERE photo_id IN ({ids})", ids):
             if tid in tags:
                 out.setdefault(iid, []).append(libdb.tag_path(tags, tid))
     finally:
@@ -308,10 +301,10 @@ def _album_rows(raw: dict) -> dict:
     roots = {r[0]: r[1] for r in raw["roots"]}
     single_root = len(roots) == 1
     albums = {}
-    for aid, root, rel, caption, adate, collection, icon in raw["albums"]:
+    for aid, root, rel, caption, adate, category, icon in raw["albums"]:
         if root in roots:
             albums[aid] = {"id": aid, "root": root, "rel": rel, "caption": caption or None, "label": roots[root],
-                           "date": str(adate)[:10] if adate else None, "category": collection or None, "icon": icon}
+                           "date": str(adate)[:10] if adate else None, "category": category or None, "icon": icon}
     by_path = {(a["root"], a["rel"]): aid for aid, a in albums.items()}
     for a in albums.values():
         rel = a["rel"]
@@ -324,15 +317,10 @@ def _album_rows(raw: dict) -> dict:
     return albums
 
 
-def _tag_rows(raw: dict):
-    """Every tag with its ancestors, full path and person flag. Returns (tags, props, hidden): the special face
-    tags (unnamed, suggested and ignored faces hang on them) are hidden, kept out of the index."""
+def _tag_rows(raw: dict) -> dict:
+    """Every tag with its ancestors, full path and person flag."""
     # icon: the photo chosen as the tag's picture; for people it is the face on that photo
-    tags = {tid: {"id": tid, "pid": pid, "name": name, "icon": icon} for tid, pid, name, icon in raw["tags"]
-            if tid != 0}  # pid 0 means "no parent"; a row with id 0 is no tag
-    props = defaultdict(set)
-    for tid, prop, _ in raw["tagprops"]:
-        props[tid].add(prop)
+    tags = {tid: {"id": tid, "pid": pid, "name": name, "icon": icon, "person": 1 if person else 0} for tid, pid, name, icon, person in raw["tags"]}
 
     def ancestors(tid):
         out, seen = [], set()
@@ -343,76 +331,48 @@ def _tag_rows(raw: dict):
             cur = tags[cur]["pid"]
         return out
 
-    special = {tid for tid in tags if props[tid] & set(SPECIAL_PERSON_PROPS)}
     for tid, t in tags.items():
         t["anc"] = ancestors(tid)
         t["full"] = "/".join(tags[x]["name"] for x in reversed([tid] + t["anc"]))
-        t["person"] = 1 if "person" in props[tid] and tid not in special else 0
-    return tags, props, special
+    return tags
 
 
-def _side_tables(raw: dict, tags: dict, props: dict, hidden: set) -> dict:
-    """What the library keeps in side tables, keyed by photo id: tags, faces, title and caption, copyright fields
-    and the other properties. `hidden`: the special face tags."""
-    special = hidden
+def _side_tables(raw: dict, tags: dict) -> dict:
+    """What the library keeps beside a photo's own row, keyed by photo id: tags, faces, copyright fields and the
+    other properties."""
     img_tags = defaultdict(list)
     for iid, tid in raw["imagetags"]:
-        if tid in tags and tid not in hidden:
+        if tid in tags:
             img_tags[iid].append(tid)
-
+    # every kind of face: confirmed, suggested (a person is proposed), and the ones without a person: found but not
+    # named, or told to ignore
     faces = []
-    # every kind of face: confirmed regions, faces found but not named (on the "Unknown" tag), suggested names,
-    # and faces told to ignore
-    unknown_tag = next((tid for tid in special if "unknownPerson" in props[tid]), None)
-    ignored_tag = next((tid for tid in special if "ignoredPerson" in props[tid]), None)
-    for iid, tid, prop, val in raw["regions"]:
-        m = RECT_RE.search(val or "")
-        if not m or tid not in tags:
+    for iid, person, x, y, w, h, state in raw["faces"]:
+        if person is not None and person not in tags:
             continue
-        rect = tuple(map(int, m.groups()))
-        if prop == "tagRegion" and tid not in hidden:
-            faces.append((iid, tid, *rect, "confirmed"))
-            if tid not in img_tags[iid]:
-                img_tags[iid].append(tid)
-            tags[tid]["person"] = 1
-        elif prop == "autodetectedFace" and tid == unknown_tag:
-            faces.append((iid, tid, *rect, "unknown"))
-        elif prop == "autodetectedFace" and tid not in hidden:
-            faces.append((iid, tid, *rect, "suggested"))
-        elif prop == "ignoredFace" and tid == ignored_tag:
-            faces.append((iid, tid, *rect, "ignored"))
-
-    # a caption is type 1 and a title type 3 (2 is a headline, not shown); the x-default entry (the one the
-    # viewer edits), the authorless one if there are several; other languages are not shown
-    title, caption, rank = {}, {}, {}
-    for row in raw["comments"]:
-        _, iid, typ, text = row[:4]
-        lang, author = (row[4] if len(row) > 4 else "x-default"), (row[5] if len(row) > 5 else None)
-        if typ not in (1, 3) or not (text and text.strip()) or lang != "x-default":
-            continue
-        r = 0 if not author else 1
-        key = (iid, typ)
-        if key not in rank or r < rank[key]:
-            rank[key] = r
-            (title if typ == 3 else caption)[iid] = text.strip()
-    copyright_ = defaultdict(dict)
-    for iid, prop, val in raw["copyright"]:
+        faces.append((iid, person, x, y, w, h, state))
+        if state == "confirmed":
+            if person not in img_tags[iid]:
+                img_tags[iid].append(person)
+            tags[person]["person"] = 1
+    credits = defaultdict(dict)
+    for iid, prop, val in raw["credits"]:
         if val and val.strip():
-            copyright_[iid].setdefault(prop, val.strip())
+            credits[iid].setdefault(prop, val.strip())
     iprops = defaultdict(dict)
     for iid, prop, val in raw["props"]:
         if val and val.strip() and set(val) - set("?, "):
             iprops[iid][prop] = val.strip()
-    return {"img_tags": img_tags, "faces": faces, "title": title, "caption": caption, "copyright": copyright_, "iprops": iprops}
+    return {"img_tags": img_tags, "faces": faces, "credits": credits, "iprops": iprops}
 
 
-def _photo_rows(raw: dict, albums: dict, root_path: dict, tags: dict, hidden: set, side: dict, geo, phases: dict, ids=None):
+def _photo_rows(raw: dict, albums: dict, root_path: dict, tags: dict, side: dict, geo, phases: dict, ids=None):
     """One row per photo for the photos, fts and photo_tags tables. Returns a namespace with the rows and the
     per-tag and per-album counts. `ids`: the photos `raw` was read for (an update in place), so the analysis
     results are read for those only."""
     out = SimpleNamespace(photos=[], fts_rows=[], photo_tag_rows=[], burst_rows=[],
                           tag_direct=defaultdict(set), tag_all=defaultdict(set), album_n=defaultdict(int))
-    img_tags, title, caption, copyright_, iprops = (side[k] for k in ("img_tags", "title", "caption", "copyright", "iprops"))
+    img_tags, credits, iprops = (side[k] for k in ("img_tags", "credits", "iprops"))
     t1 = time.time()
     seen = analysis.results(ids)  # sharpness, OCR text, objects... from the app's own analysis
     for pid, nums in jerseys.results(ids).items():  # the numbers read on shirts, searchable as jersey=10
@@ -424,15 +384,14 @@ def _photo_rows(raw: dict, albums: dict, root_path: dict, tags: dict, hidden: se
     for f in side["faces"]:
         if f[6] != "ignored":
             faces_by[f[0]].append(f[2:6])
-    tag_by_full = {t["full"]: tid for tid, t in tags.items() if tid not in hidden}
-    # approximate dates (dateprecision.py): the tag that says how much of a photo's date is known
-    prec_tags = {tag_by_full[full]: dateprecision.LEVELS[k] for k, full in dateprecision.TAGS.items() if full in tag_by_full}
-    for (iid, album_id, name, size, uhash, mod, category, rating, created, orient, w, h, fmt,
+    for (iid, album_id, name, size, uhash, file_time, category, rating, created, dprec, orient, w, h, fmt, p_title, p_caption,
          make, model, lens, aperture, focal, focal35, exposure, iso, flash, wb, metering, program,
-         lat, lon, alt, gps_orientation, gps_accuracy, duration, vcodec, fps, acodec, aspect) in raw["images"]:
+         lat, lon, alt, gps_orientation, gps_accuracy, duration, vcodec, fps, acodec) in raw["images"]:
         album = albums.get(album_id)
         if not album:
             continue
+        # the file's own time, as local text like the date taken
+        mod = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(file_time / 1000)) if file_time else None
         mdt = parse_dt(mod)
         ts, y, mo, d = parse_dt(created) or mdt or (0, 1970, 1, 1)
         if not w or not h:
@@ -451,9 +410,9 @@ def _photo_rows(raw: dict, albums: dict, root_path: dict, tags: dict, hidden: se
         lens = (lens or "").strip() or None
         tids = img_tags.get(iid, [])
         rating = rating if rating is not None else -1
-        p_title, p_caption = title.get(iid), caption.get(iid)
-        dprec = max((prec_tags[t] for t in tids if t in prec_tags), default=None)
-        cr = copyright_.get(iid, {})
+        p_title, p_caption = (p_title or "").strip() or None, (p_caption or "").strip() or None
+        dprec = dprec or None
+        cr = credits.get(iid, {})
         extra = {}
         if cr:
             extra["copyright"] = cr
@@ -536,7 +495,7 @@ def _rank(dst, rows: SimpleNamespace, col: str, k: int):
                         [(round(i / max(1, len(ranked) - 1), 4), pid) for i, (_, pid) in enumerate(ranked)])
 
 
-def _fill(dst, rows: SimpleNamespace, albums: dict, root_path: dict, tags: dict, hidden: set, faces: list):
+def _fill(dst, rows: SimpleNamespace, albums: dict, root_path: dict, tags: dict, faces: list):
     """Every table of a new index file, from the rows computed above."""
     dst.executescript("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;" + SCHEMA)
     dst.executemany(f"INSERT INTO photos VALUES ({','.join('?' * len(_COLS))})", rows.photos)
@@ -556,11 +515,11 @@ def _fill(dst, rows: SimpleNamespace, albums: dict, root_path: dict, tags: dict,
     present = {r[0] for r in rows.photos}
     dst.executemany("INSERT INTO faces VALUES (?,?,?,?,?,?,?)", [f for f in faces if f[0] in present])
     dst.executemany("INSERT INTO tags VALUES (?,?,?,?,?,?,?,?)", [
-        (tid, t["pid"] if t["pid"] in tags and t["pid"] not in hidden else None, t["name"], t["full"],
+        (tid, t["pid"] if t["pid"] in tags else None, t["name"], t["full"],
          t["person"], len(rows.tag_direct[tid]), len(rows.tag_all[tid]), t["icon"] if t["icon"] in present else None)
-        for tid, t in tags.items() if tid not in hidden])
+        for tid, t in tags.items()])
     dst.executemany("INSERT OR IGNORE INTO tag_closure VALUES (?,?)", [
-        (a, tid) for tid, t in tags.items() if tid not in hidden for a in [tid] + t["anc"]])
+        (a, tid) for tid, t in tags.items() for a in [tid] + t["anc"]])
 
     # album totals including sub-albums, plus a cover photo
     closure = []
@@ -629,16 +588,16 @@ def _build(dst_path: Path, source: tuple) -> dict:
     all_albums = _album_rows(raw)
     # sync tools' folders (GoodSync's _gsdata_ backups, a NAS's @eaDir...) are not the library: left out with their photos
     albums = {aid: a for aid, a in all_albums.items() if not config.is_system_folder(a["rel"])}
-    tags, props, hidden = _tag_rows(raw)
-    side = _side_tables(raw, tags, props, hidden)
-    rows = _photo_rows(raw, albums, root_path, tags, hidden, side, geo, phases)
+    tags = _tag_rows(raw)
+    side = _side_tables(raw, tags)
+    rows = _photo_rows(raw, albums, root_path, tags, side, geo, phases)
 
     phases["compute"] = time.time() - t0 - sum(phases.values())
     t2 = time.time()
     stats = {"version": version, "photos": len(rows.photos), "kind": kind, "parts": parts}
 
     def fill(dst):
-        _fill(dst, rows, albums, root_path, tags, hidden, side["faces"])
+        _fill(dst, rows, albums, root_path, tags, side["faces"])
         stats.update(built=int(time.time()), build_seconds=round(time.time() - t0, 2))
         dst.executemany("INSERT INTO meta VALUES (?,?)", [(k, json.dumps(v) if k == "parts" else str(v)) for k, v in stats.items()])
 
@@ -820,15 +779,15 @@ def _patch_locked(src: tuple, parts: dict, dst_path: Path):
         hidden_ids = set(HIDDEN)
         raw["images"] = [r for r in raw["images"] if r[0] not in hidden_ids]
     albums = {aid: a for aid, a in _album_rows(raw).items() if not config.is_system_folder(a["rel"])}
-    tags, props, hidden = _tag_rows(raw)
+    tags = _tag_rows(raw)
 
     def parent(t):
-        return t["pid"] if t["pid"] in tags and t["pid"] not in hidden else None
+        return t["pid"] if t["pid"] in tags else None
 
     # the tags and folders the index has must be where and what they were: the text and counts of photos not read here hang on them
     for tid, (pid, name, full, person, _icon) in tags_idx.items():
         t = tags.get(tid)
-        if not t or tid in hidden or (parent(t), t["name"], t["full"]) != (pid, name, full):
+        if not t or (parent(t), t["name"], t["full"]) != (pid, name, full):
             return None
         if person:
             t["person"] = 1  # a person by a face on a photo not read here stays one
@@ -836,11 +795,11 @@ def _patch_locked(src: tuple, parts: dict, dst_path: Path):
         a = albums.get(aid)
         if not a or (a["pid"], a["path"], a["name"], root_path.get(a["root"])) != (pid, path, name, root):
             return None
-    side = _side_tables(raw, tags, props, hidden)
+    side = _side_tables(raw, tags)
     if any(tags[tid]["person"] != row[3] for tid, row in tags_idx.items()):
         return None  # a tag became a person: every photo carrying it lists it among the people from now on
     phases = {}
-    rows = _photo_rows(raw, albums, root_path, tags, hidden, side, places.geocoder(), phases, ids=ids)
+    rows = _photo_rows(raw, albums, root_path, tags, side, places.geocoder(), phases, ids=ids)
     present = {r[0] for r in rows.photos}
     version = ":".join(parts.values())
     stats = {"version": version, "parts": parts, "photos": len(present)}
@@ -885,14 +844,14 @@ def _patch_locked(src: tuple, parts: dict, dst_path: Path):
         dst.executemany("INSERT INTO faces VALUES (?,?,?,?,?,?,?)", [f for f in side["faces"] if f[0] in present])
 
         # tags: the new ones, the badge pictures, and the counts of every tag these photos carry or carried (and of what is above them)
-        new_tags = [tid for tid in tags if tid not in hidden and tid not in tags_idx]
+        new_tags = [tid for tid in tags if tid not in tags_idx]
         dst.executemany("INSERT INTO tags VALUES (?,?,?,?,?,0,0,NULL)", [(tid, parent(tags[tid]), tags[tid]["name"], tags[tid]["full"], tags[tid]["person"]) for tid in new_tags])
         dst.executemany("INSERT OR IGNORE INTO tag_closure VALUES (?,?)", [(a, tid) for tid in new_tags for a in [tid] + tags[tid]["anc"]])
         gone = sorted(set(old) - present)
         if gone:
             dst.execute(f"UPDATE tags SET icon = NULL WHERE icon IN ({inlist(gone)})")
         dst.executemany("UPDATE tags SET icon = (SELECT id FROM photos WHERE id = ?) WHERE id = ?",
-                        [(t["icon"], tid) for tid, t in tags.items() if tid not in hidden and (t["icon"] or None) != (tags_idx.get(tid) or (None,) * 5)[4]])
+                        [(t["icon"], tid) for tid, t in tags.items() if (t["icon"] or None) != (tags_idx.get(tid) or (None,) * 5)[4]])
         touched = sorted(old_tags | {t for t, _i in rows.photo_tag_rows} | set(new_tags))
         for part in chunked(touched, 900):
             dst.execute(f"""UPDATE tags SET

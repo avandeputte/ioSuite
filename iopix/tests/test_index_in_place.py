@@ -165,7 +165,7 @@ def test_an_edit_is_in_the_library_and_the_index_when_the_request_answers(client
         assert r.status_code == 200 and r.json()["edited"] == 1, r.text
         con = library(lib)
         try:
-            assert con.execute("SELECT rating FROM ImageInformation WHERE imageid = ?", (pid,)).fetchone()[0] == want, "the library has it"
+            assert con.execute("SELECT rating FROM pix_photos WHERE id = ?", (pid,)).fetchone()[0] == want, "the library has it"
         finally:
             con.close()
         assert _row(pid)["rating"] == want and file.kept(), "and so has the index, updated in place, with nothing asked of it"
@@ -211,12 +211,12 @@ def _elsewhere(lib, sql, *args):
 def test_a_change_made_elsewhere_builds_the_whole_index(client, lib, clean):
     pid, file = lib["ids"][3], _file()
     was = _row(pid)["rating"]
-    _elsewhere(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", 5 if was != 5 else 4, pid)
+    _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", 5 if was != 5 else 4, pid)
     try:
         assert index.ensure_fresh() and not file.kept(), "which photos changed is not known: everything is read again"
         assert _row(pid)["rating"] == (5 if was != 5 else 4)
     finally:
-        _elsewhere(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", was, pid)
+        _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", was, pid)
         index.ensure_fresh()
 
 
@@ -224,16 +224,16 @@ def test_a_change_elsewhere_next_to_a_named_write_builds_the_whole_index(client,
     """A writer names the photos it writes; a change by someone else just before is not theirs, and is not missed."""
     a, b = lib["ids"][3], lib["ids"][4]
     was_a, was_b, file = _row(a)["rating"], _row(b)["rating"], _file()
-    _elsewhere(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", 5 if was_a != 5 else 4, a)  # unseen so far
+    _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", 5 if was_a != 5 else 4, a)  # unseen so far
     time.sleep(0.01)
     try:
         with index.writing([b]):
-            _elsewhere(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", 5 if was_b != 5 else 4, b)
+            _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", 5 if was_b != 5 else 4, b)
         assert index.ensure_fresh() and not file.kept()
         assert _row(a)["rating"] == (5 if was_a != 5 else 4) and _row(b)["rating"] == (5 if was_b != 5 else 4)
     finally:
-        _elsewhere(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", was_a, a)
-        _elsewhere(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", was_b, b)
+        _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", was_a, a)
+        _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", was_b, b)
         index.ensure_fresh()
 
 
@@ -242,12 +242,12 @@ def test_a_named_write_alone_is_taken_in_place(client, lib, clean, tmp_path):
     was, file = _row(b)["rating"], _file()
     try:
         with index.writing([b]):
-            _elsewhere(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", 5 if was != 5 else 4, b)
+            _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", 5 if was != 5 else 4, b)
         assert index.ensure_fresh() and file.kept() and _row(b)["rating"] == (5 if was != 5 else 4)
         _assert_like_a_full_build(tmp_path)
     finally:
         with index.writing([b]):
-            _elsewhere(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", was, b)
+            _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", was, b)
         index.ensure_fresh()
 
 
@@ -261,12 +261,12 @@ def test_a_renamed_tag_builds_the_whole_index(client, lib, clean):
     file = _file()
     try:
         with index.writing([pid]):
-            _elsewhere(lib, "UPDATE Tags SET name = ? WHERE id = ?", name + " zzrenamed", tag)
+            _elsewhere(lib, "UPDATE pix_tags SET name = ? WHERE id = ?", name + " zzrenamed", tag)
         assert index.ensure_fresh() and not file.kept()
         assert _one("SELECT name FROM tags WHERE id = ?", tag) == name + " zzrenamed"
         assert _one("SELECT count(*) FROM fts WHERE fts MATCH 'zzrenamed'") >= _one("SELECT n FROM tags WHERE id = ?", tag) >= 1, "every photo that carries it says so"
     finally:
-        _elsewhere(lib, "UPDATE Tags SET name = ? WHERE id = ?", name, tag)
+        _elsewhere(lib, "UPDATE pix_tags SET name = ? WHERE id = ?", name, tag)
         index.ensure_fresh()
 
 
@@ -333,7 +333,7 @@ def test_two_writers_committing_at_once_both_count(lib):
             for _ in range(15):
                 con = tables.connect(write=True)
                 try:
-                    con.execute("UPDATE Images SET manualOrder = manualOrder WHERE id = ?", (photo,))
+                    con.execute("UPDATE pix_photos SET rating = rating WHERE id = ?", (photo,))
                     gate.wait(timeout=10)
                     con.commit()
                 finally:

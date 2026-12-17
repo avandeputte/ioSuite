@@ -1,5 +1,5 @@
 """Near-duplicate photos: resized, re-saved, re-edited copies and burst neighbours that the
-byte-identical check on the Duplicates page cannot see. Found with the content-search
+fingerprint check on the Duplicates page cannot see. Found with the content-search
 embeddings already in the viewer database: every photo against every other, in blocks, pairs
 above a similarity threshold kept. Runs as a background job and the pairs are stored in the
 viewer database with the embedding generation they were computed for, so the page can say

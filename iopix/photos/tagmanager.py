@@ -7,9 +7,9 @@ sidecar of every photo that carries it (or a tag beneath it). Those sidecar
 rewrites are queued in the database and done in the background, resumably,
 after each sidecar is copied to data/sidecar-backups/tag-ops/<operation>/.
 
-People are tags too: they may be renamed and moved (regions are keyed by tag id), new ones may be created
-under People, and deleting a person leaves their faces on the photos as unnamed faces. The special face tags
-(Unknown, Unconfirmed, Ignored) and the People root are never touched.
+People are tags too: they may be renamed and moved (faces name them by tag id), new ones may be created
+under People, and deleting a person leaves their faces on the photos as unnamed faces. The People root is never
+touched.
 """
 import contextvars
 import os
@@ -27,7 +27,6 @@ from iopix.photos import history
 
 OPS_BACKUP_DIR = edits.BACKUP_DIR / "tag-ops"
 KEEP_OPS = 8
-SPECIAL_PROPS = {"unknownPerson", "ignoredPerson", "unconfirmedPerson"}
 progress = jobs.Progress("tagjobs")
 _worker_lock = threading.Lock()
 
@@ -49,18 +48,15 @@ def pending_jobs() -> int:
 class _Tree:
     def __init__(self, con):
         self.rows = {tid: {"pid": pid or 0, "name": name} for tid, (pid, name) in libdb.tag_tree(con).items()}
-        props = {}
-        for tid, prop in con.execute("SELECT tagid, property FROM TagProperties"):
-            props.setdefault(tid, set()).add(prop)
-        with_faces = {r[0] for r in con.execute("SELECT DISTINCT tagid FROM ImageTagProperties")}
-        self.protected = set()   # never touched here: the special face tags and the People root
+        persons = {r[0] for r in con.execute("SELECT id FROM pix_tags WHERE person = 1")}
+        with_faces = {r[0] for r in con.execute("SELECT DISTINCT person_id FROM pix_faces WHERE person_id IS NOT NULL")}
+        self.protected = set()   # never touched here: the People root
         self.people = set()      # person tags and their family groups
         for tid, t in self.rows.items():
             top = self.rows[self.chain(tid)[-1]]["name"]
-            p = props.get(tid, set())
-            if p & SPECIAL_PROPS or (t["name"] == "People" and not t["pid"]):
+            if t["name"] == "People" and not t["pid"]:
                 self.protected.add(tid)
-            elif top == "People" or "person" in p or tid in with_faces:
+            elif top == "People" or tid in persons or tid in with_faces:
                 self.people.add(tid)
 
     def chain(self, tid):
@@ -97,8 +93,8 @@ def _check_name(name: str) -> str:
 def _photos_with(con, tag_ids, roots):
     """{image id: absolute path} for visible items carrying any of the tags."""
     out = {}
-    for iid, r, rel, name in libdb.in_chunks(con, "SELECT DISTINCT i.id, a.albumRoot, a.relativePath, i.name FROM ImageTags it JOIN Images i ON i.id = it.imageid "
-                                                 "JOIN Albums a ON a.id = i.album WHERE it.tagid IN ({ids}) AND i.status = 1", map(int, tag_ids)):
+    for iid, r, rel, name in libdb.in_chunks(con, "SELECT DISTINCT i.id, a.root_id, a.path, i.name FROM pix_photo_tags it JOIN pix_photos i ON i.id = it.photo_id "
+                                                 "JOIN pix_folders a ON a.id = i.folder_id WHERE it.tag_id IN ({ids}) AND i.status = 1", map(int, tag_ids)):
         if r in roots:
             out[iid] = roots[r] + rel.rstrip("/") + "/" + name
     return out
@@ -132,7 +128,7 @@ class _Change:
         return tid
 
     def is_person(self, tid) -> bool:
-        return bool(self.con.execute("SELECT 1 FROM TagProperties WHERE tagid = ? AND property = 'person'", (tid,)).fetchone())
+        return bool(self.con.execute("SELECT 1 FROM pix_tags WHERE id = ? AND person = 1", (tid,)).fetchone())
 
     def photos_with(self, tag_ids) -> dict:
         """{image id: path} of the visible photos carrying any of the tags (taken before the rows change)."""
@@ -148,12 +144,9 @@ def _op_icon(c: _Change, op: dict):
     """The photo shown for a tag. Allowed for people too: it changes
     no tag assignment or face data, only which picture represents the tag."""
     tid, photo = c.changeable(op), int(op.get("photo") or 0)
-    if photo and not c.con.execute("SELECT 1 FROM Images WHERE id = ? AND status = 1", (photo,)).fetchone():
+    if photo and not c.con.execute("SELECT 1 FROM pix_photos WHERE id = ? AND status = 1", (photo,)).fetchone():
         raise LibraryError("That photo is not in the library.")
-    if photo:
-        c.con.execute("UPDATE Tags SET iconkde = ?, icon = ? WHERE id = ?", ("", photo, tid))
-    else:
-        c.con.execute("UPDATE Tags SET iconkde = ?, icon = NULL WHERE id = ?", ("", tid))
+    c.con.execute("UPDATE pix_tags SET cover_id = ? WHERE id = ?", (photo or None, tid))
     c.summary.update(id=tid, path=c.tree.full(tid), photo=photo, photos=0, sidecars=0)
 
 
@@ -166,24 +159,24 @@ def _op_person(c: _Change, op: dict):
         raise LibraryError(f"“{c.tree.full(tid)}” has tags inside it (a family or a group): only a single tag can be a person.")
     if c.is_person(tid):
         raise LibraryError(f"“{c.tree.full(tid)}” is already a person.")
-    c.con.execute("INSERT INTO TagProperties (tagid, property, value) VALUES (?, 'person', ?)", (tid, c.tree.rows[tid]["name"]))
+    c.con.execute("UPDATE pix_tags SET person = 1 WHERE id = ?", (tid,))
     photos = c.photos_with([tid])  # their sidecars list it as a person now (a name-only face region)
     c.rewrite(photos, f"Marked as a person: {c.tree.full(tid)}")
     c.summary.update(id=tid, path=c.tree.full(tid), photos=len(photos))
 
 
 def _op_notperson(c: _Change, op: dict):
-    """A keyword tag marked as a person (its "person" property, set when a face was once named with
-    it): the mark goes, the tag and its photos stay. Refused while face boxes still carry the name."""
+    """A keyword tag marked as a person (when a face was once named with it, say): the mark goes, the tag and
+    its photos stay. Refused while face boxes still carry the name."""
     tid = c.changeable(op)
     if tid in c.tree.protected:
         raise LibraryError("That tag cannot be changed here.")
     if not c.is_person(tid):
         raise LibraryError(f"“{c.tree.full(tid)}” is not marked as a person.")
-    boxes = c.con.execute("SELECT count(*) FROM ImageTagProperties WHERE tagid = ? AND property IN ('tagRegion', 'autodetectedFace')", (tid,)).fetchone()[0]
+    boxes = c.con.execute("SELECT count(*) FROM pix_faces WHERE person_id = ?", (tid,)).fetchone()[0]
     if boxes:
         raise LibraryError(f"{boxes} face {'box or suggestion carries' if boxes == 1 else 'boxes or suggestions carry'} the name “{c.tree.rows[tid]['name']}”: rename or remove those faces first.")
-    c.con.execute("DELETE FROM TagProperties WHERE tagid = ? AND property IN ('person', 'faceEngineId', 'faceEngineName', 'faceEngineUuid')", (tid,))
+    c.con.execute("UPDATE pix_tags SET person = 0 WHERE id = ?", (tid,))
     # its photos' sidecars list it as a person (a name-only face region): rewritten as a plain keyword
     photos = c.photos_with([tid])
     c.rewrite(photos, f"No longer a person: {c.tree.full(tid)}")
@@ -207,27 +200,24 @@ def _op_merge(c: _Change, op: dict):
         raise LibraryError(f"“{tree.full(src)}” has tags inside it; move them out first.")
     old, new = tree.full(src), tree.full(dst)
     photos = c.photos_with([src])
-    images = [r[0] for r in con.execute("SELECT DISTINCT imageid FROM ImageTags WHERE tagid = ?", (src,))]
+    images = [r[0] for r in con.execute("SELECT DISTINCT photo_id FROM pix_photo_tags WHERE tag_id = ?", (src,))]
     for img in images:
-        con.execute("REPLACE INTO ImageTags (imageid, tagid) VALUES (?,?)", (img, dst))
-    con.execute("DELETE FROM ImageTags WHERE tagid = ?", (src,))
-    # face boxes and the like: moved, unless the same one is already there for `into`
-    for img, prop, val in con.execute("SELECT imageid, property, value FROM ImageTagProperties WHERE tagid = ?", (src,)).fetchall():
-        if con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?", (img, dst, prop, val)).fetchone():
-            con.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?", (img, src, prop, val))
+        con.execute("REPLACE INTO pix_photo_tags (photo_id, tag_id) VALUES (?,?)", (img, dst))
+    con.execute("DELETE FROM pix_photo_tags WHERE tag_id = ?", (src,))
+    # face boxes and suggestions: moved, unless `into` already has that very box on the photo
+    for fid, img, x, y, w, h, state in con.execute("SELECT id, photo_id, x, y, w, h, state FROM pix_faces WHERE person_id = ?", (src,)).fetchall():
+        if con.execute("SELECT 1 FROM pix_faces WHERE photo_id = ? AND person_id = ? AND x = ? AND y = ? AND w = ? AND h = ? AND state = ?",
+                       (img, dst, x, y, w, h, state)).fetchone():
+            con.execute("DELETE FROM pix_faces WHERE id = ?", (fid,))
         else:
-            con.execute("UPDATE ImageTagProperties SET tagid = ? WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?", (dst, img, src, prop, val))
+            con.execute("UPDATE pix_faces SET person_id = ? WHERE id = ?", (dst, fid))
         c.merged_images.append(img)
-    # the unconfirmed suggestions name the person inside the value: "<tag id>,autodetectedFace,<rect>"
-    for img, tid, val in con.execute("SELECT imageid, tagid, value FROM ImageTagProperties WHERE property = 'autodetectedPerson' AND value LIKE ?", (f"{src},%",)).fetchall():
-        con.execute("UPDATE ImageTagProperties SET value = ? WHERE imageid = ? AND tagid = ? AND property = 'autodetectedPerson' AND value = ?",
-                    (f"{dst}," + val.split(",", 1)[1], img, tid, val))
-        c.merged_images.append(img)
-    src_icon = con.execute("SELECT icon FROM Tags WHERE id = ?", (src,)).fetchone()[0]
-    if src_icon and not con.execute("SELECT icon FROM Tags WHERE id = ?", (dst,)).fetchone()[0]:
-        con.execute("UPDATE Tags SET icon = ?, iconkde = ? WHERE id = ?", (src_icon, "", dst))
-    con.execute("DELETE FROM TagProperties WHERE tagid = ?", (src,))
-    con.execute("DELETE FROM Tags WHERE id = ?", (src,))
+    con.execute("UPDATE IGNORE pix_face_rejections SET tag_id = ? WHERE tag_id = ?", (dst, src))
+    con.execute("DELETE FROM pix_face_rejections WHERE tag_id = ?", (src,))
+    src_cover = con.execute("SELECT cover_id FROM pix_tags WHERE id = ?", (src,)).fetchone()[0]
+    if src_cover and not con.execute("SELECT cover_id FROM pix_tags WHERE id = ?", (dst,)).fetchone()[0]:
+        con.execute("UPDATE pix_tags SET cover_id = ? WHERE id = ?", (src_cover, dst))
+    con.execute("DELETE FROM pix_tags WHERE id = ?", (src,))
     c.rewrite(photos, f"Merged: {old} → {new}")
     c.merged_images = list(dict.fromkeys(c.merged_images + list(photos)))
     c.summary.update(id=src, into=dst, path=old, new_path=new, photos=len(photos))
@@ -241,12 +231,12 @@ def _op_add(c: _Change, op: dict):
         c.editable(pid, "parent tag")
     name = _check_name(op.get("name"))
     c.free_name(pid, name)
-    new_id = c.con.execute("INSERT INTO Tags (pid, name) VALUES (?,?)", (pid, name)).lastrowid
+    new_id = c.con.execute("INSERT INTO pix_tags (parent_id, name) VALUES (?,?)", (pid, name)).lastrowid
     c.summary.update(id=new_id, path=(c.tree.full(pid) + "/" if pid else "") + name)
 
 
 def _op_tree(c: _Change, op: dict):
-    """rename, move or delete: the tag and everything under it. People too: regions are keyed by tag id, the
+    """rename, move or delete: the tag and everything under it. People too: faces name them by tag id, the
     sidecars' tag paths are rewritten afterwards, and a deleted person's faces stay on the photos as unnamed faces."""
     con, tree, kind = c.con, c.tree, op["op"]
     tid = int(op.get("id") or 0)
@@ -259,9 +249,7 @@ def _op_tree(c: _Change, op: dict):
     if kind == "rename":
         name = _check_name(op.get("name"))
         c.free_name(tree.rows[tid]["pid"], name, ignore=tid)
-        con.execute("UPDATE Tags SET name = ? WHERE id = ?", (name, tid))
-        # a person's face name follows, or the scanner keeps matching faces named after the old one to this tag
-        con.execute("UPDATE TagProperties SET value = ? WHERE tagid = ? AND property IN ('person', 'faceEngineName')", (name, tid))
+        con.execute("UPDATE pix_tags SET name = ? WHERE id = ?", (name, tid))
         tree.rows[tid]["name"] = name
     elif kind == "move":
         pid = int(op.get("parent") or 0)
@@ -272,23 +260,17 @@ def _op_tree(c: _Change, op: dict):
         if pid == tree.rows[tid]["pid"]:
             raise LibraryError("The tag is already there.")
         c.free_name(pid, tree.rows[tid]["name"], ignore=tid)
-        con.execute("UPDATE Tags SET pid = ? WHERE id = ?", (pid, tid))
+        con.execute("UPDATE pix_tags SET parent_id = ? WHERE id = ?", (pid, tid))
         tree.rows[tid]["pid"] = pid
     else:  # delete, children first
-        unknown = con.execute("SELECT tagid FROM TagProperties WHERE property = 'unknownPerson'").fetchone()
         for t in reversed(sub):
-            if unknown:  # a person's faces stay on the photos, without a name: boxes someone drew or confirmed are not thrown away
-                faces = con.execute("SELECT imageid, value FROM ImageTagProperties WHERE tagid = ? AND property IN ('tagRegion', 'autodetectedFace')", (t,)).fetchall()
-                for img, rect in dict.fromkeys(map(tuple, faces)):
-                    if not con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = 'autodetectedFace' AND value = ?",
-                                       (img, unknown[0], rect)).fetchone():
-                        con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", (img, unknown[0], "autodetectedFace", rect))
-                    photos.setdefault(img, None)
-            con.execute("DELETE FROM ImageTagProperties WHERE property = 'autodetectedPerson' AND value LIKE ?", (f"{t},%",))  # suggestions of this person
-            con.execute("DELETE FROM Tags WHERE id = ?", (t,))
-            con.execute("DELETE FROM ImageTags WHERE tagid = ?", (t,))
-            con.execute("DELETE FROM TagProperties WHERE tagid = ?", (t,))
-            con.execute("DELETE FROM ImageTagProperties WHERE tagid = ?", (t,))
+            # a person's faces stay on the photos, without a name: boxes someone drew or confirmed are not thrown away
+            for (img,) in con.execute("SELECT DISTINCT photo_id FROM pix_faces WHERE person_id = ?", (t,)).fetchall():
+                photos.setdefault(img, None)
+            con.execute("UPDATE pix_faces SET person_id = NULL, state = 'unknown' WHERE person_id = ?", (t,))
+            con.execute("DELETE FROM pix_face_rejections WHERE tag_id = ?", (t,))
+            con.execute("DELETE FROM pix_tags WHERE id = ?", (t,))
+            con.execute("DELETE FROM pix_photo_tags WHERE tag_id = ?", (t,))
         c.deleted = list(sub)
         missing = [i for i, path in photos.items() if path is None]  # photos that only had a face box of the person, no tag
         found = dict(writes.photo_paths(missing)) if missing else {}
@@ -351,7 +333,7 @@ def add_tags(full_paths: list) -> dict:
                     name = _check_name(parts[depth - 1])
                     if any(r["pid"] == pid and r["name"].lower() == name.lower() for r in tree.rows.values()):
                         raise LibraryError(f"A tag named “{name}” already exists there.")
-                    tid = con.execute("INSERT INTO Tags (pid, name) VALUES (?,?)", (pid, name)).lastrowid
+                    tid = con.execute("INSERT INTO pix_tags (parent_id, name) VALUES (?,?)", (pid, name)).lastrowid
                     tree.rows[tid] = {"pid": pid, "name": name}
                     by_path[path] = tid
                 pid = tid

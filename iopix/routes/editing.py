@@ -169,10 +169,9 @@ async def api_edit(request: Request):
     finally:
         con.close()
     if prec is not None and photos:
-        # how well the date is known: its tag (created first if need be), the known part in XMP, and a full
-        # placeholder date (1 January, or the 1st of the month) built from the date given or each photo's own
+        # how well the date is known: stored with the date, the known part in XMP, and a full placeholder date
+        # (1 January, or the 1st of the month) built from the date given or each photo's own
         try:
-            await run_in_threadpool(dateprecision.ensure_tags, prec)
             dateprecision.prepare(photos, prec, known, ch, per_photo, current_dates([p["id"] for p in photos]) if len(known) < 19 else {})
         except LibraryError as e:
             raise HTTPException(409, str(e))

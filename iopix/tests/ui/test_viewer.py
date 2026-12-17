@@ -320,8 +320,8 @@ def test_person_without_a_face_box_has_a_menu_to_take_them_off(page, server, lib
     import json as _json
     call = lambda path, body=None: _get(server, path) if body is None else _post(server, path, body)  # noqa: E731
     dk = library(lib)
-    person, name = dk.execute("SELECT p.tagid, t.name FROM TagProperties p JOIN Tags t ON t.id = p.tagid WHERE p.property = 'person' AND p.value != '' LIMIT 1").fetchone()
-    img = dk.execute("SELECT id FROM Images WHERE status = 1 AND category = 1 AND id NOT IN (SELECT imageid FROM ImageTagProperties WHERE tagid = ?) AND id NOT IN (SELECT imageid FROM ImageTags WHERE tagid = ?) LIMIT 1", (person, person)).fetchone()[0]
+    person, name = dk.execute("SELECT id, name FROM pix_tags WHERE person = 1 ORDER BY id LIMIT 1").fetchone()
+    img = dk.execute("SELECT id FROM pix_photos WHERE status = 1 AND category = 1 AND id NOT IN (SELECT photo_id FROM pix_faces WHERE person_id = ?) AND id NOT IN (SELECT photo_id FROM pix_photo_tags WHERE tag_id = ?) LIMIT 1", (person, person)).fetchone()[0]
     dk.close()
     call("/api/faces/op", {"op": "tagonly", "image": img, "tag": person})
     _eventually(lambda: any(t["id"] == person for t in call(f"/api/photo/{img}")["tags"]))  # the index has the tag

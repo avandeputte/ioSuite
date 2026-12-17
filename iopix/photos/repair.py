@@ -107,12 +107,11 @@ def video(pid: int) -> dict:
     rows = scanner.rows_for(path, meta, 2)
     st = libdb.file_stamp(path)
     with writes.write_transaction() as con:
-        version = scanner.hash_version(con)
-        con.execute("UPDATE Images SET uniqueHash = ?, fileSize = ?, modificationDate = ? WHERE id = ?",
-                    (scanner.unique_hash(path, version), st[1] if st else None, st[0] if st else None, int(pid)))
+        con.execute("UPDATE pix_photos SET fingerprint = COALESCE(?, fingerprint), file_size = ?, file_time = ? WHERE id = ?",
+                    (scanner.fingerprint(path), st[1] if st else None, st[0] if st else None, int(pid)))
         v = rows.get("video") or {}
         if v.get("duration"):
-            con.execute("UPDATE VideoMetadata SET duration = ? WHERE imageid = ?", (v["duration"], int(pid)))
+            con.execute("UPDATE pix_photo_video SET duration = ? WHERE photo_id = ?", (v["duration"], int(pid)))
     thumbs.forget(int(pid))
     history.record([{"photo_id": int(pid), "action": "lossless", "path": path, "file_copy": str(backup),
                      "summary": f"Video repaired (rewrapped without re-encoding; {label})", "details": {"repair": label}}])

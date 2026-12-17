@@ -106,7 +106,7 @@ def test_account_linked_to_a_person(client, fresh):
     shared_users.create("alex", "correct horse", suite_admin=True)
     _login(client, "alex", "correct horse")
     tags = client.get("/api/meta").json()["tags"]
-    person = next(t for t in tags if t.get("person") and t["full"] != "People")
+    person = next(t for t in tags if t.get("person"))
     plain = next(t for t in tags if not t.get("person"))
     me = client.get("/api/auth/me").json()["user"]
     assert client.patch(f"/api/suite-admin/users/{me['id']}", json={"person": plain["id"]}).status_code == 400, "only a person tag"
@@ -144,7 +144,7 @@ def test_require_login_locks_everything_but_the_sign_in(client, fresh, lib):
     # the account picker's avatars: the face badge of a linked person is served, other faces are not
     _login(client, "alex", "correct horse")
     tags = client.get("/api/meta").json()["tags"]
-    people = [t for t in tags if t.get("person") and t["full"] != "People"]
+    people = [t for t in tags if t.get("person")]
     if len(people) >= 2:
         assert client.post("/api/auth/person", json={"person": people[0]["id"]}).status_code == 200
         client.cookies.clear()
