@@ -24,7 +24,8 @@ photos and it keeps the library itself.
   your own server. Each feature is optional and downloads its model when you turn it on.
 - **Edit** ratings, titles, captions, tags, dates, locations and faces: each change is kept in the library and written
   to an XMP sidecar, or into the file, where other programs read it, with an edit log and undo for every change.
-- **People**: name the faces in your photos; with ioContact, a person can be a contact's photo.
+- **People**: faces in new photos are found as they arrive, and where a face clearly matches someone already named,
+  the name is suggested for you to confirm; with ioContact, a person can be a contact's photo.
 
 ![The ioPix viewer with its info panel](../img/iopix-viewer.jpg)
 

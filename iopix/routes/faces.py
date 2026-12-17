@@ -19,7 +19,7 @@ from iopix.data import state as appstate
 from iopix.guards import face_detect_allowed
 from iosuite_shared.http import jresp, json_body
 from iopix.http import IMG_CACHE, photo_row
-from iopix.runtime import DB_ERRORS, db
+from iopix.runtime import DB_ERRORS, db, faces_found
 from iopix.data import index
 
 
@@ -45,11 +45,7 @@ async def api_faces_detect(request: Request):
     album = body.get("album")
     if not ids and album is None and not body.get("all"):
         raise HTTPException(400, "Choose photos, a folder or the whole library")
-
-    def after():
-        events.after_write()
-        facevecs.start()
-    n = await run_in_threadpool(facedetect.start, ids or None, int(album) if album is not None else None, bool(body.get("redo")), after)  # reads the whole library's rows
+    n = await run_in_threadpool(facedetect.start, ids or None, int(album) if album is not None else None, bool(body.get("redo")), faces_found)  # reads the whole library's rows
     return {"done": False, "queued": n}
 
 

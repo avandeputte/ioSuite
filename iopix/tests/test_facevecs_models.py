@@ -1,5 +1,6 @@
 """Face grouping on either model: ArcFace crops are aligned on their landmarks first and tell people
 apart better than the raw crops; a model switch throws the old vectors away once."""
+import os
 import itertools
 import sqlite3
 from pathlib import Path
@@ -13,7 +14,7 @@ from iopix.ai import models
 from iopix import thumbs
 from iopix.tests.helpers import pixsetting
 
-MODELS = Path("/private/tmp/claude-501/-Users-alex-Pictures/cd6ab508-dd1f-4df1-999c-d6fe0a83fe5c/scratchpad/models")
+MODELS = Path(os.environ.get("IOPIX_TEST_MODELS") or "/nowhere")  # IOPIX_TEST_MODELS: the folder to take them from
 
 
 def test_similarity_transform_maps_landmarks_onto_the_template():

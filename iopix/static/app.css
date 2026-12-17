@@ -426,6 +426,7 @@ body.locked #main, body.locked #nav, body.locked #filters { visibility: hidden; 
 .btnrow { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
 .wfull { width: 100%; }
 .dupitem .sb { font-size: var(--fs-s); }
+.dupitem .keep { display: block; margin-top: 2px; text-align: left; }
 
 /* ---- editing */
 .erow { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
@@ -490,6 +491,7 @@ body.filters-open #crumbbar { right: 340px; }
 .mtable .mprog .bar i { display: block; height: 100%; background: var(--accent); }
 .mtable .macts { white-space: nowrap; text-align: right; }
 .mtable .mrerun { display: inline-block; margin-top: 4px; font-size: var(--fs-s); }
+.mtable .mauto { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: var(--fs-s); cursor: pointer; }
 .mtable .mheld { font-size: var(--fs-s); margin-top: 3px; }
 .mmem { font-size: var(--fs-m); margin-bottom: 8px; }
 .mtable .warn, .mmem .warn { color: var(--warn); }

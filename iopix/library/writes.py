@@ -95,24 +95,34 @@ def batch(items: list, per_item) -> dict:
     return {"done": done, "failed": failed}
 
 
-def stamp_files(items: list) -> int:
-    """items: [(photo id, path)] whose sidecar ioPix just wrote from what the library holds. The file scanner takes
-    a file whose time or size no longer matches its row for one changed elsewhere, and reads it again; the row takes
-    the new time (the later of the file's and the sidecar's) so that ioPix's own write is not such a change. Only
-    while the image file itself is as recorded: one rewritten in place has a new fingerprint, which the scanner's
-    next pass takes. Never raises: the scanner then looks at these files once more, nothing else."""
+def stamp_files(items: list, into_files=()) -> int:
+    """items: [(photo id, path)] whose sidecar ioPix just wrote from what the library holds; into_files: the ids among
+    them whose image file it wrote into as well. The file scanner takes a file whose time or size no longer matches
+    its row for one changed elsewhere, and reads it again; the row takes the new time (the later of the file's and
+    the sidecar's) so that ioPix's own write is not such a change, and, for a file ioPix wrote into, its new size and
+    fingerprint at once, so a copy of that file is recognised from then on. An image file that changed without ioPix
+    writing into it is left to the scanner's next pass. Never raises: the scanner then looks at these files once
+    more, nothing else."""
     if not items:
         return 0
+    from iopix.photos import scanner  # lazy: photos.scanner imports this module
+    into_files = {int(i) for i in into_files}
     try:
         con = libdb.connect()
         try:
             known = {r[0]: (r[1], r[2]) for r in in_chunks(con, "SELECT id, modificationDate, fileSize FROM Images WHERE id IN ({ids})", [int(i) for i, _p in items])}
+            how = scanner.hash_version(con) if into_files else None
         finally:
             con.close()
-        rows = []
+        rows, rewritten = [], []
         for iid, path in items:
             st, was = libdb.file_stamp(path), known.get(int(iid))
-            if not st or not was or not was[0] or st[0] == was[0]:
+            if not st or not was:
+                continue
+            if int(iid) in into_files:
+                rewritten.append((scanner.unique_hash(path, how), st[1], st[0], int(iid)))
+                continue
+            if not was[0] or st[0] == was[0]:
                 continue
             try:
                 recorded = datetime.datetime.fromisoformat(str(was[0])[:23]).timestamp()
@@ -121,10 +131,11 @@ def stamp_files(items: list) -> int:
                 continue
             if st[1] == was[1] and own <= recorded + 2:
                 rows.append((st[0], int(iid)))
-        if rows:
-            with index.writing([i for _stamp, i in rows]), write_transaction() as con:
+        if rows or rewritten:
+            with index.writing([i for _stamp, i in rows] + [r[3] for r in rewritten]), write_transaction() as con:
                 con.executemany("UPDATE Images SET modificationDate = ? WHERE id = ?", rows)
-        return len(rows)
+                con.executemany("UPDATE Images SET uniqueHash = COALESCE(?, uniqueHash), fileSize = ?, modificationDate = ? WHERE id = ?", rewritten)
+        return len(rows) + len(rewritten)
     except Exception as e:
         log.warning("the files' new times were not recorded: %s", e)
         return 0

@@ -98,6 +98,8 @@ TABLES = {
                     "CREATE TABLE IF NOT EXISTS pix_ai_rotation (photo_id BIGINT PRIMARY KEY, turn INT, score DOUBLE, stamp VARCHAR(191))"),
     "pix_video_info": (["photo_id", "stamp", "cover_t", "chapters", "transcript", "segments", "lang", "speech_model", "updated_at"],
                    "CREATE TABLE IF NOT EXISTS pix_video_info (photo_id BIGINT PRIMARY KEY, stamp VARCHAR(191), cover_t DOUBLE, chapters TEXT, transcript MEDIUMTEXT, segments MEDIUMTEXT, lang VARCHAR(16), speech_model VARCHAR(64), updated_at BIGINT)"),
+    "pix_face_rejections": (["photo_id", "x", "y", "w", "h", "tag_id"],  # a suggested name someone said no to, for that face
+                            "CREATE TABLE IF NOT EXISTS pix_face_rejections (photo_id BIGINT, x INT, y INT, w INT, h INT, tag_id BIGINT, PRIMARY KEY (photo_id, x, y, w, h, tag_id))"),
     "pix_dismissed_suggestions": (["kind", "photo_id", "tag_id", "user_name", "created_at"],
                              "CREATE TABLE IF NOT EXISTS pix_dismissed_suggestions (kind VARCHAR(16), photo_id BIGINT, tag_id BIGINT, user_name VARCHAR(191), created_at BIGINT, PRIMARY KEY (kind, photo_id, tag_id))"),
     "pix_date_hints": (["album_id", "not_before", "not_after", "user_name", "updated_at"],

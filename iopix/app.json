@@ -320,6 +320,14 @@
       "byApp": true
     },
     {
+      "name": "AUTO_FACES",
+      "label": "Find faces in new photos",
+      "type": "switch",
+      "default": "1",
+      "hint": "Faces in new photos are found, and likely names suggested, without anyone asking. Off: only when asked.",
+      "byApp": true
+    },
+    {
       "name": "SCAN_INTERVAL",
       "label": "Minutes between folder passes",
       "type": "number",

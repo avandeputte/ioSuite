@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 from iopix.ai import analysis, concepts
 from iopix import config, events, jobs, thumbs
-from iopix.faces import ages, facevecs
+from iopix.faces import ages, facedetect, facevecs
 from iopix.data import index, appdb
 from iopix.ai.semantic import enabled as semantic_enabled, semantic
 from iopix.data.query import build_where
@@ -106,9 +106,19 @@ def start_prewarm():
     if config.PREWARM:
         prewarmer.start(rows)  # first: its cache scan is slow over a mount, and thumbnails come first in the queue
     analysis.start(rows)
+    facedetect.auto()  # faces in the photos that are new or changed, unless Settings › AI turned that off
     facevecs.start()
     semantic.start(rows)
     ages.start()
+
+
+def faces_found():
+    """A face detection run added faces: the pages show them, and face grouping compares them with the named people."""
+    events.after_photo_write()
+    facevecs.start()
+
+
+facedetect.on_found = faces_found
 
 
 def run_analysis_soon():
@@ -120,6 +130,7 @@ def run_analysis_soon():
         finally:
             con.close()
         analysis.start(rows)
+        facedetect.auto()  # the model that just arrived may be the face detector
     threading.Thread(target=work, name="analysis-restart", daemon=True).start()
 
 

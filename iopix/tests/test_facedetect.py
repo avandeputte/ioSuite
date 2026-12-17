@@ -1,5 +1,6 @@
 """Face detection: existing face regions, whatever marked them, are honoured even when the detector's
 rectangle differs; only faces nothing marked become new unknown regions in the library."""
+import os
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ from iopix.tests.helpers import pixsetting
 from helpers import library
 
 # a folder holding the detector files under their registry names (symlinks are fine); tests skip what is missing
-MODELS = Path("/private/tmp/claude-501/-Users-alex-Pictures/cd6ab508-dd1f-4df1-999c-d6fe0a83fe5c/scratchpad/models")
+MODELS = Path(os.environ.get("IOPIX_TEST_MODELS") or "/nowhere")  # IOPIX_TEST_MODELS: the folder to take them from
 
 
 def test_same_face_tolerates_different_rectangles():

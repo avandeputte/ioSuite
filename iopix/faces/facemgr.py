@@ -29,6 +29,7 @@ log = logging.getLogger("iopix.faces.facemgr")
 
 # which ImageTagProperties row holds the rectangle of each kind of face
 REGION_PROP = {"confirmed": "tagRegion", "unknown": "autodetectedFace", "suggested": "autodetectedFace", "ignored": "ignoredFace"}
+SIDECAR_FREE = ("detected", "propose")  # the operations that change nothing a sidecar holds (only named faces are written there)
 lock = threading.Lock()
 
 
@@ -152,6 +153,8 @@ def apply_many(ops: list, background: bool = False) -> list:
     remove:  delete the region entirely
     add:     a new region for person `tag`
     detected: a new unknown face (face detection), unless a face already sits at that exact rectangle
+    propose: ioPix's own suggestion: the unknown face at rect becomes a suggestion for person `tag`; skipped when the
+             face is no longer unknown, the person is already on the photo, or that name was rejected for this face
     move:    change the rectangle of an existing face to new_rect
     untag:   take person `tag` off the photo when no face region carries them (a person tagged without a box)
     tagonly: put person `tag` on the photo without a face region (what undoing untag does)
@@ -161,7 +164,7 @@ def apply_many(ops: list, background: bool = False) -> list:
     if not ops:
         return []
     for op in ops:
-        if op.get("op") not in ("name", "confirm", "ignore", "unknown", "remove", "add", "move", "detected", "suggest", "untag", "tagonly"):
+        if op.get("op") not in ("name", "confirm", "ignore", "unknown", "remove", "add", "move", "detected", "propose", "suggest", "untag", "tagonly"):
             raise LibraryError("Unknown face operation")
     results, touched = [], []
     with lock:
@@ -177,7 +180,7 @@ def apply_many(ops: list, background: bool = False) -> list:
                 raise LibraryError(results[0]["error"])
     labels = {"name": "Face named {name}", "confirm": "Suggested face confirmed as {name}", "ignore": "Face marked as ignored", "unknown": "Face name removed (now unknown)",
               "remove": "Face region removed", "add": "Face added for {name}", "move": "Face region moved", "detected": "Unnamed face added by face detection",
-              "suggest": "Suggestion for {name} put back", "untag": "{name} taken off the photo (no face box)",
+              "suggest": "Suggestion for {name} put back", "propose": "{name} suggested for a face", "untag": "{name} taken off the photo (no face box)",
               "tagonly": "{name} added to the photo (no face box)"}
     done = [r for r in results if "error" not in r and not r.get("skipped")]
     try:
@@ -188,7 +191,7 @@ def apply_many(ops: list, background: bool = False) -> list:
     # results come one per op, in order: each change is logged with its own rectangle (two ops of one kind on one
     # photo must not share the first one's, or undo would act on the wrong face)
     for src, r in zip(ops, results):
-        if "error" in r or r.get("skipped"):
+        if "error" in r or r.get("skipped") or r.get("op") == "propose":  # a suggestion of ioPix's own is not a change someone made: not logged
             continue
         det = {k: v for k, v in r.items() if k in ("op", "tag", "name", "was", "from_tag")} | {"rect": src.get("rect")}
         if src.get("new_rect"):
@@ -203,6 +206,9 @@ def apply_many(ops: list, background: bool = False) -> list:
     tag_only = list(dict.fromkeys(r["image"] for r in done if r.get("op") in ("untag", "tagonly")))
     if tag_only:  # now, not queued (a video or a photo without a sidecar gets one)
         write_regions_many(tag_only)
+    # a face without a name (found, or with a suggestion) is not in a sidecar: those photos' sidecars stay as they are
+    quiet = {r["image"] for r in results if r.get("op") in SIDECAR_FREE} - {r["image"] for r in results if r.get("op") not in SIDECAR_FREE}
+    touched = [i for i in touched if i not in quiet]
     if background:
         queue_sidecars(list(dict.fromkeys(touched)))
         for r in results:
@@ -290,6 +296,21 @@ def _apply_one(con, sp: dict, op: dict) -> dict:
             raise LibraryError("There is already a face at exactly that rectangle.")
         _add_prop(con, image, new_tag, "autodetectedFace", rect)
         _add_prop(con, image, sp["unconfirmedPerson"], "autodetectedPerson", f"{new_tag},autodetectedFace,{rect}")
+        con.execute("DELETE FROM pix_face_rejections WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ? AND tag_id = ?", (image, *map(int, op["rect"]), new_tag))
+        summary.update(tag=new_tag, name=_full(con, new_tag))
+        return summary
+    if kind_op == "propose":  # ioPix's own suggestion for a face nobody named
+        new_tag = int(op.get("tag") or 0)
+        _person_tag(con, new_tag)
+        if (kind != "unknown" or new_tag in sp.values()
+                or con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property IN ('tagRegion', 'autodetectedFace')", (image, new_tag)).fetchone()
+                or con.execute("SELECT 1 FROM ImageTags WHERE imageid = ? AND tagid = ?", (image, new_tag)).fetchone()
+                or con.execute("SELECT 1 FROM pix_face_rejections WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ? AND tag_id = ?", (image, *map(int, op["rect"]), new_tag)).fetchone()):
+            summary.update(skipped=True)
+            return summary
+        _remove_face(con, sp, image, tag, kind, rect, touch_tags=False)
+        _add_prop(con, image, new_tag, "autodetectedFace", rect)
+        _add_prop(con, image, sp["unconfirmedPerson"], "autodetectedPerson", f"{new_tag},autodetectedFace,{rect}")
         summary.update(tag=new_tag, name=_full(con, new_tag))
         return summary
     if kind_op in ("untag", "tagonly"):
@@ -348,6 +369,8 @@ def _apply_one(con, sp: dict, op: dict) -> dict:
     elif kind_op == "unknown":
         _remove_face(con, sp, image, tag, kind, rect, touch_tags=(kind == "confirmed"))
         _add_prop(con, image, sp["unknownPerson"], "autodetectedFace", rect)
+        if kind == "suggested":  # "not them": that name is not suggested for this face again
+            con.execute("REPLACE INTO pix_face_rejections (photo_id, x, y, w, h, tag_id) VALUES (?,?,?,?,?,?)", (image, *map(int, op["rect"]), tag))
     elif kind_op == "remove":
         _remove_face(con, sp, image, tag, kind, rect, touch_tags=True)
     elif kind_op == "move":
@@ -359,6 +382,8 @@ def _apply_one(con, sp: dict, op: dict) -> dict:
             con.execute("REPLACE INTO ImageTags (imageid, tagid) VALUES (?,?)", (image, tag))
         elif kind == "suggested":
             _add_prop(con, image, sp["unconfirmedPerson"], "autodetectedPerson", f"{tag},autodetectedFace,{new_rect}")
+        con.execute("UPDATE pix_face_rejections SET x = ?, y = ?, w = ?, h = ? WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ?",
+                    (*map(int, op["new_rect"]), image, *map(int, op["rect"])))
     summary.update(was=kind, from_tag=tag)
     return summary
 
@@ -521,5 +546,6 @@ def write_regions_many(images: list, files: bool = None, sidecars: bool = True) 
         failed = {owner[t] for t in edits.run_exiftool(jobs)} if jobs else set()
     for image in paths:
         out[image] = "failed" if image in failed else "written"
-    writes.stamp_files([(i, p) for i, p in paths.items() if i not in failed])  # ioPix's own write: nothing for the file scanner to read again
+    into = {i for t, i in owner.items() if not t.endswith(".xmp")}
+    writes.stamp_files([(i, p) for i, p in paths.items() if i not in failed], into)  # ioPix's own write: nothing for the file scanner to read again
     return out

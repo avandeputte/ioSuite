@@ -113,21 +113,12 @@ def connect(write: bool = False):
     return _CLASS(appdb.connect().raw)
 
 
-def _info(con, key: str, default=None):
-    row = con.execute("SELECT value FROM pix_library_info WHERE name = ?", (key,)).fetchone()
-    return row[0] if row else default
-
-
-def _set_info(con, pairs: dict):
-    for k, v in pairs.items():
-        con.execute("DELETE FROM pix_library_info WHERE name = ?", (k,))
-        con.execute("INSERT INTO pix_library_info (name, value) VALUES (?,?)", (k, str(v)))
-
-
 def _bump(con):
-    """Inside the writer's transaction: the library changed."""
-    v = int(_info(con, "version", "0") or 0) + 1
-    _set_info(con, {"version": v, "changed": int(time.time())})
+    """Inside the writer's transaction, as its last statements: the library changed. One statement per row, so two
+    writers committing at the same moment wait for each other here rather than both read the version and both write
+    the next one (a read followed by a delete and an insert ended, now and then, in a duplicate key for the second)."""
+    con.execute("INSERT INTO pix_library_info (name, value) VALUES ('version', '1') ON DUPLICATE KEY UPDATE value = value + 1")
+    con.execute("INSERT INTO pix_library_info (name, value) VALUES ('changed', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", (str(int(time.time())),))
 
 
 def info() -> dict:
