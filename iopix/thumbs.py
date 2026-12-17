@@ -367,7 +367,7 @@ def forget(photo_id: int):
 
 def true_size(path: str):
     """(width, height) of the picture as it is shown, from the file itself (the index has a placeholder 4x3 when
-    digiKam does not know the size); None when it cannot be read."""
+    the library does not know the size); None when it cannot be read."""
     try:
         with Image.open(path) as im:
             w, h = im.size

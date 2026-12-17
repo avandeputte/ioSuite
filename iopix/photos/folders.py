@@ -1,16 +1,12 @@
-"""digiKam folders: creating one, and putting new files into one.
+"""The library's folders: creating one, and putting new files into one.
 
-A digiKam folder ("album" in its own vocabulary) is a directory under an album root plus a
-row in Albums. digiKam's own New Album (AlbumManager::createPAlbum) makes the directory and
-calls addAlbum(albumRoot, relativePath, caption, date, collection); this does the same, in a
-guarded transaction with a backup first, like every other write to digiKam's database here.
+A folder is a directory under one of the library's folders on disk plus a row in Albums (the root it is
+under, its path, caption, date and category). Creating one makes the directory and the row in one guarded
+transaction.
 
-An upload copies the file into the folder and adds the Images row with modificationDate
-NULL, plus the basic ImageInformation exiftool can read (date, size, orientation, format) so
-the viewer shows the photo at once. A null modificationDate is digiKam's own signal for "do a
-full scan of this file" (CollectionScanner::scanFileNormal), so on its next run digiKam
-reads the metadata and fills every table exactly as it does for its own imports, keeping
-the id. Nothing else is guessed on digiKam's behalf.
+An upload copies the file into the folder and adds the Images row with modificationDate NULL, plus the
+basic ImageInformation exiftool can read (date, size, orientation, format) so the photo shows at once;
+scanner.complete then fills every other table from the file's metadata, keeping the id.
 """
 import json
 import os
@@ -35,7 +31,7 @@ MAX_UPLOAD = 2 * 1024 ** 3
 def album_of(con, album_id: int) -> dict:
     r = con.execute("SELECT id, albumRoot, relativePath FROM Albums WHERE id = ?", (album_id,)).fetchone()
     if not r:
-        raise LibraryError("That folder no longer exists in digiKam.")
+        raise LibraryError("That folder no longer exists.")
     roots = libdb.root_paths(con)
     if r[1] not in roots:
         raise LibraryError("The album root of that folder is not mounted here (Settings › Album roots).")
@@ -52,7 +48,7 @@ def clean_name(name: str, what: str) -> str:
 
 
 def list_all() -> list:
-    """Every folder digiKam knows, empty ones included (the index drops those), as a tree."""
+    """Every folder of the library, empty ones included (the index drops those), as a tree."""
     with libdb.reader() as con:
         roots = {r[0]: r[1] for r in con.execute("SELECT id, label FROM AlbumRoots")}
         single = len(roots) == 1
@@ -73,7 +69,7 @@ def list_all() -> list:
 
 
 def set_properties(album_id: int, props: dict) -> dict:
-    """digiKam's Album Properties: caption, date (YYYY-MM-DD), category (Albums.collection) and cover (Albums.icon,
+    """A folder's properties: caption, date (YYYY-MM-DD), category (Albums.collection) and cover (Albums.icon,
     an image id; None for automatic). Only the keys given change."""
     import re as _re
     with libdb.reader() as con:
@@ -100,7 +96,7 @@ def set_properties(album_id: int, props: dict) -> dict:
 
 
 def create(parent_id: int, name: str) -> dict:
-    """mkdir under the parent folder and the Albums row digiKam's New Album would add."""
+    """mkdir under the parent folder, and the folder's Albums row."""
     name = clean_name(name, "folder")
     with libdb.reader() as con:
         parent = album_of(con, parent_id)
@@ -109,7 +105,7 @@ def create(parent_id: int, name: str) -> dict:
             raise LibraryError("A folder with that name already exists there.")
     target = parent["dir"] / name
     try:
-        target.mkdir(exist_ok=True)  # the directory may already be there (made by hand); digiKam just did not know it yet
+        target.mkdir(exist_ok=True)  # the directory may already be there (made by hand); the library just did not know it yet
     except OSError as e:
         raise LibraryError(f"Could not create the folder on disk: {e}")
     with writes.write_transaction() as con:
@@ -163,7 +159,7 @@ def staged_entry(path: Path) -> tuple:
 
 
 def album_for_dir(directory: Path):
-    """The digiKam folder (Albums id) for a directory on disk, or None."""
+    """The folder (Albums id) for a directory on disk, or None."""
     with libdb.reader() as con:
         roots = libdb.root_paths(con)
         d = str(directory).rstrip("/")
@@ -206,14 +202,14 @@ def upload(album_id: int, files: list) -> dict:
             tmp.replace(folder["dir"] / final)
             path = folder["dir"] / final
             from iopix.photos import importer  # lazy: photos.importer -> photos.folders would be an import cycle
-            importer.make_sidecar(str(path))  # the file's own metadata in a sidecar, as digiKam would write one
+            importer.make_sidecar(str(path))  # the file's own metadata in a sidecar
             staged.append((final, cat, ext, path, probe(path)))  # exiftool runs here, not inside the write lock below
         except (LibraryError, OSError) as e:
             skipped.append({"name": name, "reason": str(e)})
     if not staged:
         return {"added": [], "skipped": skipped}
     added = register(album_id, staged)
-    scanner.complete([a["id"] for a in added])  # camera, place, keywords, faces, digiKam's hash, as digiKam's scan would
+    scanner.complete([a["id"] for a in added])  # camera, place, keywords, faces, the fingerprint
     from iopix.photos import importer  # lazy: photos.importer -> photos.folders would be an import cycle
     importer.sidecars_from_db([a["id"] for a in added])
     history.record([{"photo_id": a["id"], "action": "added", "summary": f"Uploaded into {folder.get('rel') or folder['dir']} (sidecar created)", "path": str(folder["dir"] / a["name"])} for a in added])

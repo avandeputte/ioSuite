@@ -1,4 +1,4 @@
-"""Favorites, app albums and saved searches (app-side state; digiKam is not touched)."""
+"""Favorites, app albums and saved searches."""
 
 from fastapi import APIRouter
 from fastapi import HTTPException
@@ -15,7 +15,7 @@ from iopix.runtime import db
 router = APIRouter()
 
 # --------------------------------------------------------------------------
-# Favorites and app albums (app-side state; digiKam is not touched)
+# Favorites and app albums
 # --------------------------------------------------------------------------
 
 def _with_hashes(ids) -> list:

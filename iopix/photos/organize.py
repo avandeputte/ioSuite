@@ -1,21 +1,18 @@
-"""Moving, renaming and trashing photos and folders, the way digiKam does it, so both programs agree.
+"""Moving, renaming and trashing photos and folders.
 
-Trash: digiKam keeps a trash per album root (DTrash): the file goes to <root>/.dtrash/files/<name>.<ext> and a
-record <root>/.dtrash/info/<name>.dtrashinfo holds {"path": the file's full original path, "deletiontimestamp":
-ISO time, "imageid": "<Images.id>"}; the Images row stays, with status 3 (Trashed) and album NULL
-(CoreDB::removeItems). digiKam's Trash view lists what is there and restores by moving the file back and making
-the row visible again. The viewer writes and reads exactly that, so a photo trashed here shows in digiKam's
-trash and the other way round. Restoring puts the file back where it was (a folder created again if needed)
-and the row back to status 1 in that folder. Emptying deletes the files, their records and the rows.
+Trash: one per library folder: the file goes to <root>/.dtrash/files/<name>.<ext> and a record
+<root>/.dtrash/info/<name>.dtrashinfo holds {"path": the file's full original path, "deletiontimestamp":
+ISO time, "imageid": "<Images.id>"}; the Images row stays, with status 3 (Trashed) and album NULL. Restoring
+puts the file back where it was (a folder created again if needed) and the row back to status 1 in that
+folder. Emptying deletes the files, their records and the rows.
 
-Moving a photo: the file and its sidecar(s) move on disk, then the row's album and name follow
-(CoreDB::moveItem); the id is kept, so favorites, albums, edits and the change log stay attached. Renaming a
-photo is the same with the folder unchanged. Renaming or moving a folder renames the directory and updates
-relativePath for the folder and every folder below it (AlbumManager::renamePAlbum). Sidecars named photo.xmp
-(digiKam's other style) move along when no other file shares the base name.
+Moving a photo: the file and its sidecar(s) move on disk, then the row's album and name follow; the id is
+kept, so favorites, albums, edits and the change log stay attached. Renaming a photo is the same with the
+folder unchanged. Renaming or moving a folder renames the directory and updates relativePath for the folder
+and every folder below it. Sidecars named photo.xmp move along when no other file shares the base name.
 
 Every operation is one guarded transaction (writes.write_transaction) after the files moved, and each photo
-gets a change-log entry. With Sync with digiKam off the same statements go to the viewer's library tables.
+gets a change-log entry.
 """
 import json
 import logging
@@ -76,7 +73,7 @@ def _trash_dirs(root_path: str) -> tuple:
 
 
 def _trash_base(info_dir: Path, name: str) -> str:
-    """digiKam's naming: the file's base name, then base1, base2... when taken (getAvialableJsonFilePathInTrash)."""
+    """A record's name: the file's base name, then base1, base2... when taken."""
     stem = Path(name).stem if "." in name else name
     base, n = stem, 0
     while (info_dir / f"{base}.dtrashinfo").exists():
@@ -86,7 +83,7 @@ def _trash_base(info_dir: Path, name: str) -> str:
 
 
 def trash(ids: list) -> dict:
-    """Move these photos to their album root's trash, as digiKam does. Returns {trashed, infos, gone, failed}.
+    """Move these photos to their library folder's trash. Returns {trashed, infos, gone, failed}.
     A photo whose file is no longer on disk has nothing to move: its row is taken out of the library the way the
     file scanner does it for a vanished file (status Trashed, no album, no trash record), and it is listed in gone."""
     with libdb.reader() as con:
@@ -112,7 +109,7 @@ def trash(ids: list) -> dict:
                 shutil.move(s, sdst)
                 done_moves.append((str(sdst), s))
                 side_moves.append(str(sdst)); side_from.append(s)
-            # the record last, once the files are in the trash: a record without its file would show digiKam a ghost
+            # the record last, once the files are in the trash: a record without its file would show a ghost in the trash
             rec = info_dir / f"{base}.dtrashinfo"
             rec.write_text(json.dumps({"path": r["path"], "deletiontimestamp": now, "imageid": str(r["id"])}, indent=4) + "\n")
             try:
@@ -289,7 +286,7 @@ def _restore_rows(done: list, ids: list):
             if row and row[0] == TRASHED:
                 con.execute("UPDATE Images SET status = ?, album = ?, name = ? WHERE id = ?", (VISIBLE, t["album"], t["dest"].name, t["id"]))
                 ids.append(t["id"])
-            else:  # trashed by digiKam before this row was known here, or the row is gone: register the file anew
+            else:  # the row is gone (the file was put in the trash by hand, say): register the file anew
                 t["new"] = True
 
 
@@ -396,7 +393,7 @@ def move_photos(ids: list, album_id, new_name: str = None, names: dict = None) -
         try:
             with writes.write_transaction() as con:
                 for r in moved:
-                    # a stale row at the destination (a file deleted outside digiKam, say): it goes with its child rows
+                    # a stale row at the destination (a file deleted by hand, say): it goes with its child rows
                     stale = [x[0] for x in con.execute("SELECT id FROM Images WHERE album = ? AND name = ? AND id != ?", (r["to_album"], r["final"], r["id"]))]
                     if stale:
                         deletion.drop_rows(con, stale)

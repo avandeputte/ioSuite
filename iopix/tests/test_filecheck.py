@@ -96,7 +96,7 @@ def test_run_repair_and_undo_on_the_scratch_library(client, lib):
     finally:
         with open(path, "wb") as f:
             f.write(original)
-        db = library(lib)  # digiKam's row as it was: other tests find this photo by its size
+        db = library(lib)  # the row as it was: other tests find this photo by its size
         db.execute("UPDATE Images SET fileSize = ?, modificationDate = ? WHERE id = ?", (*row_before, pid))
         db.commit()
         db.close()

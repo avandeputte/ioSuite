@@ -1,15 +1,15 @@
-"""Every metadata field of a photo, as exiftool sees it, with edits written where digiKam would keep them.
+"""Every metadata field of a photo, as exiftool sees it, with edits written into its sidecar and file.
 
 read(photo) -> {"file": [...], "sidecar": [...], "writesFiles": bool}, each field {group, tag, value, editable}.
 write(photo, changes) changes: [{group, tag, value}] ("" removes the field).
     XMP groups go to the sidecar (created and backed up first, as every edit here) and, when "Write metadata into
     image files" is on, into the file as well; EXIF, GPS and IPTC fields live only in the file, so they need that
     setting (and a format the viewer writes into). File writes are backed up and checked by the pixel guard.
-    Afterwards the photo's rows in digiKam's database are read again from the file and sidecar (reread), so the
-    database says what the metadata says. Every change is in the change log, with the sidecar and the original
+    Afterwards the photo's rows in the library are read again from the file and sidecar (reread), so the
+    library says what the metadata says. Every change is in the change log, with the sidecar and the original
     file kept for restore.
-reread(photo): digiKam's "Read Metadata From File": the database rows of the photo filled again from its file
-    and sidecar (camera, dates, position, comments, copyright, keywords, labels, faces).
+reread(photo): the library's rows of the photo filled again from its file and sidecar (camera, dates, position,
+    comments, copyright, keywords, faces).
 """
 import json
 import os
@@ -22,7 +22,7 @@ from iopix.library.db import LibraryError
 from iopix.faces import facemgr
 
 EDITABLE = ("IFD0", "ExifIFD", "GPS", "IPTC", "XMP-dc", "XMP-xmp", "XMP-photoshop", "XMP-iptcCore", "XMP-iptcExt", "XMP-exif",
-            "XMP-exifEX", "XMP-tiff", "XMP-xmpRights", "XMP-digiKam", "XMP-lr", "XMP-aux", "XMP-acdsee", "XMP-MicrosoftPhoto")
+            "XMP-exifEX", "XMP-tiff", "XMP-xmpRights", "XMP-lr", "XMP-aux", "XMP-acdsee", "XMP-MicrosoftPhoto")
 FILE_ONLY = ("IFD0", "ExifIFD", "GPS", "IPTC")
 NOT_EDITABLE = {"ExifByteOrder", "ExifVersion", "FlashpixVersion", "ComponentsConfiguration", "InteropIndex", "XMPToolkit",
                 "ThumbnailOffset", "ThumbnailLength", "ExifImageWidth", "ExifImageHeight", "GPSVersionID", "ApplicationRecordVersion"}
@@ -104,12 +104,12 @@ def write(pid: int, changes: list) -> dict:
     if undone or any(b.endswith(".xmp") for b in bad):
         raise LibraryError("exiftool could not write " + ("the image data would have changed; the file is as it was" if undone else ", ".join(os.path.basename(b) for b in bad)))
     file_error = None
-    if bad:  # the sidecar (the copy digiKam reads) carries the change; only the image file could not be written: the edit stands and says so
+    if bad:  # the sidecar carries the change; only the image file could not be written: the edit stands and says so
         file_error = "saved in the sidecar, but the image file could not be written"
         in_file = False
     _mirror_gps_and_date(p["path"], changes, in_file)
-    # the files carry the change now: it goes in the log (with its way back) before the database is read back,
-    # which can fail on its own (digiKam started meanwhile) without undoing what exiftool wrote
+    # the files carry the change now: it goes in the log (with its way back) before the library is read back,
+    # which can fail on its own without undoing what exiftool wrote
     history.record([{"photo_id": p["id"], "action": "edit", "path": p["path"], "sidecar": snap,
                      "summary": "Metadata edited: " + ", ".join(f"{c['group']}:{c['tag']}" for c in changes)[:400],
                      "details": {f"{c['group']}:{c['tag']}": {"from": before.get(f"{c['group']}:{c['tag']}"), "to": c.get("value") or None} for c in changes}}])
@@ -155,19 +155,19 @@ def _mirror_gps_and_date(path: str, changes: list, in_file: bool):
 
 
 def reread(pid: int) -> dict:
-    """The photo's rows filled again from its file and sidecar, as digiKam's Read Metadata From File does."""
+    """The photo's rows filled again from its file and sidecar."""
     p = _photo(pid)
     facemgr.flush_sidecar(p["id"])  # a face change still waiting for its sidecar: written first, or the reread would undo it
     meta = scanner.read([p["path"]])
     if not meta.get(p["path"]):  # a rewrite from nothing would empty the photo's tags, faces, caption and position
-        raise LibraryError("The file's metadata could not be read, so nothing was changed in digiKam's database")
+        raise LibraryError("The file's metadata could not be read, so nothing was changed in the library")
     with libdb.reader() as con:
         cat = con.execute("SELECT category FROM Images WHERE id = ?", (p["id"],)).fetchone()
         version = scanner.hash_version(con)
     rows = scanner.rows_for(p["path"], meta[p["path"]], cat[0] if cat else 1)
     with index.writing([p["id"]]), writes.write_transaction() as con:  # (the index rewrites this photo's rows only)
         # what files and sidecars do not hold, and a reread must not lose: captions in other languages, and the faces
-        # digiKam keeps in its database only (unknown, ignored and suggested ones)
+        # the library alone holds (unknown, ignored and suggested ones)
         keep_comments = con.execute("SELECT type, language, author, date, comment FROM ImageComments WHERE imageid = ? AND language != 'x-default'",
                                     (p["id"],)).fetchall()
         keep_faces = con.execute("SELECT tagid, property, value FROM ImageTagProperties WHERE imageid = ? AND property IN "

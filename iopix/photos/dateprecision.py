@@ -1,17 +1,15 @@
 """Approximate dates: a photo whose day (or month, or year) nobody knows, like an old print scanned decades later.
 
-digiKam has one full date per photo (ImageInformation.creationDate) and reads only full dates from metadata, so the
-photo keeps a full placeholder date where a full date is required (digiKam's database, EXIF, IPTC and the XMP dates
-digiKam reads): the 1st of January of the year, or the 1st of the month. How much of it is true is said twice:
+The library has one full date per photo (ImageInformation.creationDate), and so do EXIF and IPTC, so the photo
+keeps a full placeholder date where a full date is required: the 1st of January of the year, or the 1st of the
+month. How much of it is true is said twice:
 
-- a keyword tag under "Date approximate" (Month and year / Year only / Unknown), which digiKam keeps in its database
-  and sidecars like any tag, so the mark survives every path (database, sidecar, file, iopix's own copy) and can be
-  searched in digiKam too;
+- a keyword tag under "Date approximate" (Month and year / Year only / Unknown), kept in the library and in
+  sidecars like any tag, so the mark survives every path (library, sidecar, file) and other programs can search it;
 - XMP photoshop:DateCreated (IPTC Core's Date Created, which may be cut short) holds only the known part, "1992" or
-  "1992-05", and is left out when nothing is known. digiKam reads that field only as a full date, so a short one is
-  passed over there and its placeholder wins; other programs that read IPTC Core see the honest date.
+  "1992-05", and is left out when nothing is known; programs that read IPTC Core see the honest date.
 
-An unknown date keeps the photo's date as it is (where digiKam sorts it), only marked as unknown.
+An unknown date keeps the photo's date as it is (where it sorts now), only marked as unknown.
 """
 import re
 from iopix.library import db as libdb
@@ -82,8 +80,7 @@ def prepare(photos: list, precision: str, known: str, ch: dict, per_photo: dict,
 
 
 def ensure_tags(precision: str):
-    """Create the precision's tag (and the "Date approximate" parent) in digiKam's database when it is not there yet.
-    The tag manager does the write: digiKam closed, as for any new tag."""
+    """Create the precision's tag (and the "Date approximate" parent) when it is not there yet."""
     if precision not in TAGS:
         return
     from iopix.photos import tagmanager  # lazy: photos.tagmanager -> photos.edits -> photos.dateprecision would be an import cycle

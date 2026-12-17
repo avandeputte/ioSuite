@@ -87,7 +87,7 @@ def test_photos_without_a_sidecar_are_listed_and_can_get_one(client, lib):
 
 
 def test_videos_are_checked_against_their_sidecar(client, lib):
-    """A video's sidecar is compared with digiKam too (its date was digiKam's import day for some old videos)."""
+    """A video's sidecar is compared with the library too (its date was the import day for some old videos)."""
     from iopix.data import index
     con = index.open_index()
     try:

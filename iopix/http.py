@@ -1,6 +1,6 @@
 """What ioPix's route modules share beside the suite's own readers and answers (iosuite_shared.http: jresp,
 json_body): a form-encoded filter list, one photo's row, and the thumbnail and preview file responses with their
-cache headers. Nothing here knows about digiKam; the index connection comes from iopix.runtime."""
+cache headers. Nothing here knows about the library; the index connection comes from iopix.runtime."""
 import os
 from urllib.parse import parse_qsl
 

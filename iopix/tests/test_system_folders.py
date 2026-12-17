@@ -1,5 +1,5 @@
 """Sync tools' and NAS folders beside the photos (GoodSync's _gsdata_, a Synology's @eaDir...) are left out of the
-folder tree, the index and so every listing and job; nothing on disk or in digiKam's database is touched."""
+folder tree, the index and so every listing and job; nothing on disk or in the library is touched."""
 
 from iopix import config
 from helpers import library
@@ -31,7 +31,7 @@ def test_a_gsdata_folder_and_its_photos_are_left_out(client, lib):
         assert pid not in client.get("/api/photos").json()["id"]
         assert client.get(f"/api/photo/{pid}").status_code == 404
         assert not any("_gsdata_" in f["path"] for f in client.get("/api/folders").json()["folders"])
-        assert db.execute("SELECT 1 FROM Images WHERE id = ?", (pid,)).fetchone()  # digiKam's rows are untouched
+        assert db.execute("SELECT 1 FROM Images WHERE id = ?", (pid,)).fetchone()  # the library's rows are untouched
     finally:
         db.execute("DELETE FROM ImageInformation WHERE imageid = ?", (pid,))
         db.execute("DELETE FROM Images WHERE id = ?", (pid,))

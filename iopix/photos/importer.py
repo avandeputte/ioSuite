@@ -10,7 +10,7 @@ date, duplicates are left out, and each new file gets a sidecar.
 3. run(): folders that do not exist yet are created (directory and Albums row, parents first, as the Folders
    page does), each file is moved in under a free name, a sidecar is written beside it holding the file's own
    metadata (exiftool -tagsfromfile: dates, camera, GPS, keywords...), and the photo is registered exactly as an
-   upload is (modificationDate NULL, so digiKam scans it fully on its next run). Every photo gets a change-log
+   upload is, with every row filled from its metadata (scanner.complete). Every photo gets a change-log
    entry; the staging folder is removed.
 """
 import hashlib
@@ -36,7 +36,7 @@ from iosuite_shared.errors import Invalid
 log = logging.getLogger("iopix.photos.importer")
 STAGING = config.DATA_DIR / "import-staging"
 LAYOUTS = {
-    "year-yearmonth": ("{yyyy}/{yyyy}{mm}", "2006/200610 (digiKam's and this library's layout)"),
+    "year-yearmonth": ("{yyyy}/{yyyy}{mm}", "2006/200610 (this library's layout)"),
     "year-month": ("{yyyy}/{mm}", "2006/10"),
     "year-date": ("{yyyy}/{yyyy}-{mm}-{dd}", "2006/2006-10-16"),
     "yearmonth": ("{yyyy}{mm}", "200610"),
@@ -250,7 +250,7 @@ def plan(token: str, key: str = None) -> dict:
 # ---- doing it
 def root_folder(root_id: int = None) -> dict:
     """The album root folder (relativePath '/') to import under: the given root, else the first mounted one.
-    digiKam always has that row; if it is missing (a root digiKam has not scanned yet), it is added."""
+    If that row is missing (a root nothing was read from yet), it is added."""
     with libdb.reader() as con:
         roots = libdb.root_paths(con)
         if root_id is not None:
@@ -281,7 +281,7 @@ def ensure_folder(rel: str, root: dict) -> int:
 
 
 def make_sidecar(path: str) -> bool:
-    """A sidecar beside a new file, holding the file's own metadata (what digiKam would write to it)."""
+    """A sidecar beside a new file, holding the file's own metadata."""
     side = edits.sidecar_path(path)
     if os.path.exists(side):
         return True
@@ -298,7 +298,7 @@ def make_sidecar(path: str) -> bool:
 
 def sidecars_from_db(ids: list):
     """Once a new file's rows are written (scanner.complete, which also reads IPTC and EXIF): its sidecar says the
-    same as digiKam's database, caption, title, date, position, tags and face regions included. exiftool's copy of
+    same as the library, caption, title, date, position, tags and face regions included. exiftool's copy of
     the file's metadata holds only what the file had as XMP, so an IPTC-only JPEG would get an empty one."""
     ids = [int(i) for i in ids]
     if not ids:
@@ -360,7 +360,7 @@ def run(token: str, key: str = None, include: list = None, skip_duplicates: bool
         if staged:
             regs = folders.register(album_id, staged)
             from iopix.photos import scanner  # lazy: photos.scanner -> photos.importer would be an import cycle
-            scanner.complete([a["id"] for a in regs])  # the full rows digiKam's scan would write
+            scanner.complete([a["id"] for a in regs])  # the full rows, from the file's metadata
             sidecars_from_db([a["id"] for a in regs])
             for a, (final, _c, _e, dst, _i) in zip(regs, staged):
                 added.append({"id": a["id"], "name": final, "path": str(dst), "folder": rel})

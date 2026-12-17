@@ -1,17 +1,16 @@
-"""Face metadata quality: problems in the face regions digiKam's database holds, and the clean-up of the one
+"""Face metadata quality: problems in the face regions the library holds, and the clean-up of the one
 that can be fixed safely without a person looking.
 
 Near-duplicates are the same person's face stored twice on a photo, a few pixels apart (each coordinate within
-NEAR pixels). They come from a rounding round trip in digiKam: regions live in files as fractions of the image
-size and in the database as pixels; a rescan read a region back one pixel off, an older digiKam added it next to
-the one it had, and from then on both were written to the file and read back on every rescan
-(ItemScanner::commitFaces keeps two regions that differ). On screen they look like one box; in the people list
+NEAR pixels). They come from a rounding round trip: regions live in files as fractions of the image size and
+in the library as pixels; a region read back one pixel off was added next to the one already there, and from
+then on both were written to the file and read back. On screen they look like one box; in the people list
 the person appears twice.
 
-The clean-up keeps one region of each such group and removes the others from digiKam's database, then rewrites
-the photo's sidecar regions from the database (not the image files) and records the photo's new file date (as
-digiKam does after writing metadata), so digiKam does not import the pair again. One full database backup is
-taken first; every photo gets a change-log entry with a copy of its sidecar from before.
+The clean-up keeps one region of each such group and removes the others from the library, then rewrites
+the photo's sidecar regions from the library (not the image files) and records the photo's new file date, so
+the file scanner does not read the pair in again. Every photo gets a change-log entry with a copy of its
+sidecar from before.
 
 Reported, not changed: the same person in two clearly separate places on one photo (usually a misnamed face),
 and rectangles that are empty or fall outside the image.
@@ -34,7 +33,7 @@ log = logging.getLogger("iopix.faces.facequality")
 NEAR = 3          # pixels: regions of one person this close on every coordinate are the same face
 MARGIN = 5        # pixels a rectangle may stick out of the image before it counts as outside
 FILE_DONE = "Duplicate face regions removed from the image file"
-progress = jobs.Progress("facequality", files=False, removed=0, photos=0, errors=0, started=None, finished=None, backup=None)
+progress = jobs.Progress("facequality", files=False, removed=0, photos=0, errors=0, started=None, finished=None)
 _lock = threading.Lock()
 
 
@@ -61,7 +60,7 @@ def _groups(rects: list) -> list:
 
 
 def scan() -> dict:
-    """Every face region in digiKam's database (or the library with sync off), checked."""
+    """Every face region in the library, checked."""
     with libdb.reader() as con:
         tags = libdb.tag_tree(con)
         special = {r[0] for r in con.execute("SELECT tagid FROM TagProperties WHERE property IN ('unknownPerson', 'ignoredPerson', 'unconfirmedPerson')")}
@@ -74,7 +73,7 @@ def scan() -> dict:
     for img, tag, prop, val, w, h, orient in rows:
         if prop == "tagRegion" and tag not in special:
             faces_of.setdefault(img, [0, 0])[0] += 1
-        elif prop == "autodetectedFace":  # an unknown face, or one digiKam suggests a name for
+        elif prop == "autodetectedFace":  # an unknown face, or one with a suggested name
             faces_of.setdefault(img, [0, 0])[1] += 1
         r = _rect(val)
         up_w, up_h = ((h, w) if (orient or 1) in (5, 6, 7, 8) else (w, h))
@@ -268,7 +267,7 @@ def accepted_ids(check: str) -> dict:
 
 
 def ignore_unnamed(photos: list) -> dict:
-    """Mark every unnamed face on these photos as not a face to name (digiKam's Ignored), through the normal
+    """Mark every unnamed face on these photos as not a face to name (Ignored), through the normal
     face operations (change log, undo). Returns {ignored, failed}."""
     from iopix.faces import facemgr  # lazy: faces.facemgr -> faces.facequality would be an import cycle
     with libdb.reader() as con:
@@ -469,7 +468,7 @@ def fix_near_duplicates(after=None) -> int:
         todo.setdefault(n["photo"], []).append(n)
     if not todo:
         return 0
-    progress.start(len(todo), files=False, removed=0, photos=0, errors=0, backup=None)
+    progress.start(len(todo), files=False, removed=0, photos=0, errors=0)
 
     def job():
         try:

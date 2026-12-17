@@ -25,7 +25,7 @@ from iopix.library.db import chunked
 
 
 def _rebuild_soon():
-    """The index catches up in the background: the answer goes out as soon as the files and digiKam's rows are
+    """The index catches up in the background: the answer goes out as soon as the files and the library's rows are
     done (a rebuild takes seconds on a large library), and the page shows the change at once on its own."""
     threading.Thread(target=events.after_write, name="rebuild-after-write", daemon=True).start()
 
@@ -55,7 +55,7 @@ async def api_photos_transform(request: Request):
 @router.post("/api/photos/adjust", dependencies=[access.editor_write])
 async def api_photo_adjust(request: Request):
     """Body {id, exposure, contrast, saturation, warmth, angle, autolevel}: save an adjusted copy as a new version
-    (name_v1.jpg beside it, linked as digiKam links versions); the original is not changed."""
+    (name_v1.jpg beside it, linked to it as a version); the original is not changed."""
     if not edits.available():
         raise HTTPException(403, "Editing is turned off (EDITING=0 or no exiftool)")
     body = await json_body(request)
@@ -91,7 +91,7 @@ async def api_photos_crop(request: Request):
 
 @router.post("/api/photos/trash", dependencies=[access.editor_write])
 async def api_photos_trash(request: Request):
-    """Body {ids}: move the photos to the trash of their album root, digiKam's way (.dtrash); restorable."""
+    """Body {ids}: move the photos to the trash of their library folder; restorable."""
     body = await json_body(request)
     ids = [int(i) for i in body.get("ids") or []][:20000]
     if not ids:
@@ -230,7 +230,7 @@ async def api_photos_rename(request: Request):
 
 @router.post("/api/folders/{album_id}/properties", dependencies=[access.editor_write])
 async def api_folder_properties(album_id: int, request: Request):
-    """Body {caption?, date?, category?, icon?}: digiKam's folder properties (Albums caption, date, collection, icon)."""
+    """Body {caption?, date?, category?, icon?}: the folder's properties (Albums caption, date, collection, icon)."""
     body = await json_body(request)
     try:
         r = await run_in_threadpool(folders.set_properties, album_id, {k: body[k] for k in ("caption", "date", "category", "icon") if k in body})
@@ -306,11 +306,11 @@ async def api_photos_delete(request: Request):
 
 @router.get("/api/folders", dependencies=[access.public])
 def api_folders():
-    """Every digiKam folder as a tree, empty ones included, with the viewer's item counts where it has them."""
+    """Every folder as a tree, empty ones included, with the item counts where the index has them."""
     try:
         rows = folders.list_all()
     except Exception as e:
-        raise HTTPException(503, f"Could not read digiKam's folder list: {e}")
+        raise HTTPException(503, f"Could not read the folder list: {e}")
     con = db()
     try:
         counts = {r[0]: (r[1], r[2]) for r in con.execute("SELECT id, n, n_all FROM albums")}
@@ -323,7 +323,7 @@ def api_folders():
 
 @router.post("/api/folders", dependencies=[access.editor_write])
 async def api_folder_create(request: Request):
-    """Body: {parent: folder id, name}. A new digiKam folder: the directory and its Albums row (digiKam closed)."""
+    """Body: {parent: folder id, name}. A new folder: the directory and its Albums row."""
     if not (edits.available()):
         raise HTTPException(403, "Creating folders is turned off (EDITING=0)")
     body = await json_body(request)
@@ -483,8 +483,7 @@ async def share_target(request: Request):
 
 @router.post("/api/folders/{album_id}/upload", dependencies=[access.editor_write])
 async def api_folder_upload(album_id: int, request: Request):
-    """Multipart: one or more `files`. Each is stored in the folder and registered in digiKam's
-    database for digiKam to scan fully on its next run."""
+    """Multipart: one or more `files`. Each is stored in the folder and added to the library with its metadata."""
     if not (edits.available()):
         raise HTTPException(403, "Uploads are turned off (EDITING=0)")
     form = await request.form()

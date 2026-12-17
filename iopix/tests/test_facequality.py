@@ -49,7 +49,7 @@ def test_near_duplicates_are_found_and_removed(client, lib):
     left = _regions(lib, pid, tag)
     assert val in left and dup not in left and far in left, left
     assert not [n for n in facequality.scan()["near"] if n["photo"] == pid]
-    # the sidecar says what the database says, and digiKam's file date follows it
+    # the sidecar says what the library says, and the row's file date follows it
     ic = index.open_index(); path = ic.execute("SELECT path FROM photos WHERE id = ?", (pid,)).fetchone()[0]; ic.close()
     side = open(path + ".xmp", encoding="utf-8").read()
     assert side.count("mwg-rs:Name") or side.count("<mwg-rs:Name>"), "regions written"
@@ -87,7 +87,7 @@ def test_image_files_with_the_duplicates_are_rewritten_too(client, lib):
     ic = index.open_index(); path = ic.execute("SELECT path FROM photos WHERE id = ?", (pid,)).fetchone()[0]; ic.close()
     if not edits.can_write_file(path):
         pytest.skip("not a JPEG")
-    assert facemgr.write_regions_many([pid], files=True, sidecars=False)[pid] == "written"  # the file now carries the pair, as digiKam wrote it
+    assert facemgr.write_regions_many([pid], files=True, sidecars=False)[pid] == "written"  # the file now carries the pair
     mwg, mp = facequality._file_regions([path])[path]
     assert facequality._has_duplicates(mwg, mp)
     assert facequality.fix_near_duplicates() >= 1

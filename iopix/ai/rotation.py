@@ -9,7 +9,7 @@ on the same answer (a photo on its side reads as upright once turned back). Only
 under Manage › Wrongly rotated and in the info panel, each with the turn that would right it.
 
 Nothing is changed until the user clicks Rotate, which is the ordinary lossless rotate (lossless.py: jpegtran
-for JPEGs, the orientation flag for the rest, file and digiKam row updated, undo in the edit log). The
+for JPEGs, the orientation flag for the rest, file and library row updated, undo in the edit log). The
 classifier is kept in data/models/rotation-<search model>.npz and learnt again when the search model changes;
 the findings are in the viewer database (pix_ai_rotation) and a dismissed one stays dismissed (pix_quality_accepted,
 check "rotation") until the file changes.

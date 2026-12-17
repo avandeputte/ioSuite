@@ -1,4 +1,4 @@
-"""What the code review of 14 November 2026 settled for the digiKam writers (these need the test library, like the
+"""What the code review of 14 November 2026 settled for the library's writers (these need the test library, like the
 rest of the library tests): a background trash names who did it, a half-failed move goes back, "restore original"
 waits for the rotates and crops from that entry on to be undone, and the scanner rereads a file the viewer changed."""
 import os
@@ -90,7 +90,7 @@ def test_restore_original_waits_for_the_rotates_from_there_on(client, lib):
 
 
 def test_the_scanner_rereads_a_file_the_viewer_changed(client, lib):
-    """A rotate leaves the row without its stamp ("look at this file again"); without digiKam the scanner does that."""
+    """A rotate leaves the row without its stamp ("look at this file again"), and the scanner does."""
     need_tool("jpegtran", lossless.jpegtran())
     pid, path, _face, _dims = _face_jpeg(lib)
     assert client.post("/api/photos/transform", json={"ids": [pid], "op": "left"}).status_code == 200

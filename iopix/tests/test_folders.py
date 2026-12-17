@@ -1,6 +1,5 @@
-"""digiKam folders: a new folder is a directory plus the Albums row digiKam's New Album adds;
-an upload puts the file in the folder and registers it for digiKam's full scan (null
-modificationDate) with the basics the viewer shows meanwhile. Writes go to the scratch copy."""
+"""Folders: a new folder is a directory plus its Albums row; an upload puts the file in the folder
+and adds it to the library with every row filled from its metadata. Writes go to the scratch copy."""
 import time
 
 from iopix.library import db as libdb
@@ -20,7 +19,7 @@ def test_folder_list_includes_empty_folders_and_the_tree(client):
     r = client.get("/api/folders").json()
     assert r["folders"] and "canManage" in r
     tops = [f for f in r["folders"] if f["pid"] is None]
-    assert tops, "folders whose parent digiKam does not know are top-level"
+    assert tops, "folders whose parent the library does not know are top-level"
     assert all(f["pid"] is not None for f in r["folders"] if f not in tops)
 
 
@@ -64,7 +63,7 @@ def _wait_gone(client, path, timeout=10):
 
 
 def _create_and_upload(client, lib, root, base, disk):
-    # names digiKam would not accept either
+    # names no folder may have
     for bad in ("", "../x", "a/b", ".hidden"):
         assert client.post("/api/folders", json={"parent": root, "name": bad}).status_code == 400, bad
     r = client.post("/api/folders", json={"parent": root, "name": "zz-upload-test"})
@@ -74,13 +73,13 @@ def _create_and_upload(client, lib, root, base, disk):
     con = library()
     row = con.execute("SELECT albumRoot, relativePath, date, modificationDate FROM Albums WHERE id = ?", (fid,)).fetchone()
     con.close()
-    assert row[1] == base + "/zz-upload-test" and row[2] == time.strftime("%Y-%m-%d") and row[3] is None, "digiKam scans a folder without a modification date"
+    assert row[1] == base + "/zz-upload-test" and row[2] == time.strftime("%Y-%m-%d") and row[3] is None, "a new folder has its date and no modification date"
     assert client.post("/api/folders", json={"parent": root, "name": "zz-upload-test"}).status_code == 400, "exists"
     assert any(f["id"] == fid and f["nAll"] == 0 for f in client.get("/api/folders").json()["folders"]), "listed while still empty"
     # a sub-folder
     r = client.post("/api/folders", json={"parent": fid, "name": "sub"})
     assert r.status_code == 200 and r.json()["path"] == base + "/zz-upload-test/sub"
-    # upload a JPEG from the library and a file digiKam would ignore
+    # upload a JPEG from the library and a file that is not a photo
     src = next(p for p in (lib["root"]).rglob("*") if p.suffix.lower() in (".jpg", ".jpeg") and "zz-upload" not in str(p))
     data = src.read_bytes()
     con = library()
@@ -100,8 +99,8 @@ def _create_and_upload(client, lib, root, base, disk):
     img = con.execute("SELECT album, name, status, category, modificationDate, fileSize, uniqueHash FROM Images WHERE id = ?", (iid,)).fetchone()
     info = con.execute("SELECT rating, creationDate, orientation, width, height, format, colorDepth, colorModel FROM ImageInformation WHERE imageid = ?", (iid,)).fetchone()
     con.close()
-    assert img[:4] == (fid, "New Photo.JPG", 1, 1) and img[4] and img[5] == len(data) and img[6], "scanned at once as digiKam would: time, size and digiKam's hash"
-    assert info[0] == src_rating and info[1] and info[1][4] == "-" and info[3] > 0 and info[4] > 0 and info[5] == "JPG" and info[6:] == (8, 5)  # the file it is a copy of lends its rating (CoreDB::copyImageAttributes); YCbCr for a JPEG, as digiKam records it
+    assert img[:4] == (fid, "New Photo.JPG", 1, 1) and img[4] and img[5] == len(data) and img[6], "read at once: time, size and fingerprint"
+    assert info[0] == src_rating and info[1] and info[1][4] == "-" and info[3] > 0 and info[4] > 0 and info[5] == "JPG" and info[6:] == (8, 5)  # the file it is a copy of lends its rating; YCbCr for a JPEG
     # the viewer shows the folder and the photos as soon as the index catches up
     assert _wait_meta_album(client, base + "/zz-upload-test")
     end = time.time() + 8
@@ -116,7 +115,7 @@ def _create_and_upload(client, lib, root, base, disk):
     assert client.get("/api/folders/999999/upload").status_code in (404, 405)
 
 
-def test_folder_properties_are_digikams_album_fields(client, lib):
+def test_folder_properties_are_the_album_rows_fields(client, lib):
     folders = client.get("/api/folders").json()["folders"]
     f = next(x for x in folders if x["rel"] != "/" and x["nAll"])
     pid = client.get(f"/api/photos?album={f['id']}").json()["id"][-1]

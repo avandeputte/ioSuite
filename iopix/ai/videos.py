@@ -11,7 +11,7 @@
             downloaded from Settings › AI (models.py, choice "speech_model"); without one this part is skipped.
 
 One background job ("videos", jobs.py) does the three for every video not yet done, or done with an older file or
-model; the results live in the viewer database (pix_video_info). Nothing is written to any video or to digiKam.
+model; the results live in the viewer database (pix_video_info). Nothing is written to any video or its metadata.
 The job's bookkeeping (progress, the start rule, reset) is the shared ScanJob (scanjob.py); this module keeps the
 to-do query, the loop over the videos and the stamp rule (the file's stamp, and VERSION with the speech model's
 name as the detail, in pix_ai_scans).

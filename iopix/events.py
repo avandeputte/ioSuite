@@ -26,8 +26,8 @@ def fire(event: str):
 
 
 def after_write():
-    """The viewer wrote into digiKam's database (or the library tables): listeners rebuild the index now rather
-    than wait for the change to be noticed."""
+    """ioPix wrote into the library: listeners rebuild the index now rather than wait for the change to be
+    noticed."""
     fire("after_write")
 
 

@@ -1,5 +1,5 @@
-"""Face detection: existing face regions, from digiKam or any tool, are honoured even when the detector's
-rectangle differs; only faces nothing marked become new unknown regions in digiKam's database."""
+"""Face detection: existing face regions, whatever marked them, are honoured even when the detector's
+rectangle differs; only faces nothing marked become new unknown regions in the library."""
 from pathlib import Path
 
 import pytest
@@ -15,17 +15,17 @@ MODELS = Path("/private/tmp/claude-501/-Users-alex-Pictures/cd6ab508-dd1f-4df1-9
 
 
 def test_same_face_tolerates_different_rectangles():
-    digikam = (1000, 400, 180, 220)               # a loose box around the head
-    assert facedetect.same_face((1040, 450, 100, 120), digikam)   # the detector's tight box inside it
-    assert facedetect.same_face((1100, 380, 160, 200), digikam)   # shifted: centres still inside each other
-    assert not facedetect.same_face((1600, 420, 100, 120), digikam)  # someone else
+    marked = (1000, 400, 180, 220)               # a loose box around the head
+    assert facedetect.same_face((1040, 450, 100, 120), marked)   # the detector's tight box inside it
+    assert facedetect.same_face((1100, 380, 160, 200), marked)   # shifted: centres still inside each other
+    assert not facedetect.same_face((1600, 420, 100, 120), marked)  # someone else
     found = [(1040, 450, 100, 120, 0.9), (1600, 420, 100, 120, 0.9)]
-    assert facedetect.new_faces(found, [digikam]) == [found[1]]
+    assert facedetect.new_faces(found, [marked]) == [found[1]]
 
 
 @pytest.mark.parametrize("detector", ["yunet", "scrfd", "retinaface"])
-def test_detector_finds_the_faces_digikam_marked(client, lib, monkeypatch, detector):
-    """Each of the three detectors, decoded by the viewer's own code, finds most of the faces digiKam marked,
+def test_detector_finds_the_faces_already_marked(client, lib, monkeypatch, detector):
+    """Each of the three detectors, decoded by the viewer's own code, finds most of the faces already marked,
     and returns five landmarks per face inside its box."""
     if facedetect.np is None or not (MODELS / models.REGISTRY[detector]["file"]).exists():
         pytest.skip(f"{detector} model not available here")

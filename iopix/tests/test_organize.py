@@ -1,4 +1,4 @@
-"""Trash, move and rename: digiKam's own .dtrash layout and database states, rows keep their ids, files and
+"""Trash, move and rename: the trash's layout and the rows' states, rows keep their ids, files and
 sidecars travel together, and every step is in the change log with a way back."""
 import json
 import os
@@ -26,7 +26,7 @@ def _path(pid):
         ic.close()
 
 
-def test_trash_restore_and_empty_follow_digikam(client, lib):
+def test_trash_restore_and_empty(client, lib):
     pid = lib["ids"][40]
     path = _path(pid)
     side = path + ".xmp"
@@ -36,7 +36,7 @@ def test_trash_restore_and_empty_follow_digikam(client, lib):
     assert not os.path.exists(path) and not os.path.exists(side)
     root = Path(lib["root"])
     recs = list((root / ".dtrash" / "info").glob("*.dtrashinfo"))
-    assert recs, "digiKam's trash record"
+    assert recs, "the trash record"
     rec = json.loads(recs[0].read_text())
     assert rec["path"] == path and rec["imageid"] == str(pid) and rec["deletiontimestamp"][:4].isdigit()
     assert (root / ".dtrash" / "files" / (recs[0].stem + "." + os.path.basename(path).split(".", 1)[1])).exists()
@@ -248,7 +248,7 @@ def test_trash_takes_a_photo_whose_file_is_gone_out_of_the_library(client, lib, 
 
 
 def test_trash_finds_a_file_whose_name_the_folder_spells_with_decomposed_accents(client, lib):
-    """digiKam's row says "café.jpg" (é as one character), the folder holds a Mac's "café.jpg" (e plus an accent):
+    """The row says "café.jpg" (é as one character), the folder holds a Mac's "café.jpg" (e plus an accent):
     on Linux those are two names; the file is found, moved to the trash, and comes back under its own spelling."""
     import shutil, unicodedata
     pid = lib["ids"][42]

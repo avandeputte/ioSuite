@@ -13,8 +13,8 @@ looks only at new and changed files; the detail of a damaged one is a small JSON
 
 The repair adds the missing end marker to the file. The file is copied first (lossless.copy_before: the true
 original once, plus a copy from just before this change), the change is in the edit log, and Undo puts the copy
-back. digiKam's row gets the new file size with its modification date cleared, so digiKam (and iopix's own
-scanner) read the file again, as after any edit of the file.
+back. The photo's row takes the file's new size and fingerprint, with its stamp cleared, so the file scanner
+reads the file again, as after any edit of the file.
 """
 import json
 import logging
@@ -334,7 +334,7 @@ def repair(ids: list) -> dict:
     """Add the missing end marker to these photos' JPEGs (only where the check found the picture complete).
     {repaired: [ids], failed: [{id, error}]}."""
 
-    def one(con, pid, after):  # digiKam's rows change too: the batch is refused while it runs, before any file is touched
+    def one(con, pid, after):  # the library's rows change too, in the batch's transaction
         p = lossless.photo(int(pid))
         lossless.check(p)
         r = check_file(p["path"])

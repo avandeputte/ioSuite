@@ -1,5 +1,5 @@
 """The metadata editor: every field listed, XMP edits in the sidecar, EXIF edits only with file writing on, the
-database read again afterwards; and versions: an adjusted copy beside an untouched original, linked as digiKam links them."""
+database read again afterwards; and versions: an adjusted copy beside an untouched original, linked to it as a version."""
 import os
 from pathlib import Path
 

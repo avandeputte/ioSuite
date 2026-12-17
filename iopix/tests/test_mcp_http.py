@@ -151,7 +151,7 @@ def _as(role):
 
 
 def test_rewrite_sidecars_tool(client, lib):
-    """rewrite_sidecars takes an admin and rewrites the given photos' sidecars from digiKam's database."""
+    """rewrite_sidecars takes an admin and rewrites the given photos' sidecars from the library."""
     import pytest as _pytest
     from mcp.server.mcpserver.exceptions import ToolError
     from iopix.mcp import admin

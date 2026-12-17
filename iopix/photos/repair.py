@@ -5,7 +5,7 @@ The case it was written for: an iPhone Live Photo movie that a tool rewrote badl
 broken one at the start renamed "hoov" and the real "moov" at the end. Browsers and ffmpeg cannot play it. Each
 candidate fix (the stray header blanked out, or the other one) is tried on a copy, remuxed with ffmpeg (-c copy) and
 decoded in full; the first that plays cleanly replaces the file. The original is kept in file-backups first (the
-change log's "Restore original file" puts it back), and digiKam's row is updated (size, fingerprint, duration).
+change log's "Restore original file" puts it back), and the photo's row is updated (size, fingerprint, duration).
 """
 import os
 import shutil

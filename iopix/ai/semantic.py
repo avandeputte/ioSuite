@@ -524,25 +524,3 @@ def remove_ids(ids: list):
             else:  # not loaded (search off, or not used yet): the file is pruned as it is, load() checks it later
                 _write(eng.file, eids[keep], vecs[keep], rev)
 
-
-def remap_ids(remap: dict):
-    """digiKam renumbered photos (index.sync_photo_ids): move their embeddings to the new ids in every
-    engine's file, so nothing is recomputed. Ids that now belong to another photo are dropped first."""
-    if not _HAVE or not remap:
-        return
-    for eng in semantic.engines.values():
-        with eng.lock:
-            if not eng.file.exists():
-                continue
-            loaded = eng.ids is not None
-            ids, vecs, rev = (eng.ids, eng.vecs, eng.revision) if loaded else _read(eng.file)
-            targets = np.array(sorted(set(remap.values()) - set(remap)), np.int32)
-            keep = ~np.isin(ids, targets) if len(targets) else np.ones(len(ids), bool)
-            ids, vecs = ids[keep], vecs[keep]
-            lut = {int(k): int(v) for k, v in remap.items()}
-            ids = np.array([lut.get(int(i), int(i)) for i in ids], np.int32)
-            if loaded:
-                eng.ids, eng.vecs = ids, vecs
-                eng._save()
-            else:
-                _write(eng.file, ids, vecs, rev)

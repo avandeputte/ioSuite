@@ -1,5 +1,5 @@
 """Every date stored for a photo, in the file and its sidecar, set against the date its folder is named for: which
-of them agree with the folder and which with the date digiKam uses. Read-only (exiftool reads, nothing is written).
+of them agree with the folder and which with the date the library holds. Read-only (exiftool reads, nothing is written).
 
 For the "date does not match the folder" check: is it only the one date that is off, or do the file's other dates
 (EXIF DateTimeOriginal, CreateDate, XMP, IPTC, QuickTime, GPS, the file's own modification time) disagree as well?

@@ -1,4 +1,4 @@
-"""ioPix: a web front end for a digiKam photo library, one of the apps `iosuite serve` runs."""
+"""ioPix: a photo library for the family, on the web; one of the apps `iosuite serve` runs."""
 from iosuite_shared import __version__, app as _app
 
 __all__ = ["__version__"]

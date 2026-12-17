@@ -1,5 +1,5 @@
-"""Face work queue: an embedding per face digiKam has not named (its "Unknown" faces and its
-own suggestions), so the Faces page shows look-alikes together and they can be named or
+"""Face work queue: an embedding per face that has no name (the "Unknown" faces and the
+stored suggestions), so the Faces page shows look-alikes together and they can be named or
 ignored in one go, plus a few embeddings per named person (their most recent confirmed
 faces, the prototypes) so each group and face can carry a "looks like" suggestion with a
 one-click name. The suggestion is the viewer's own and is never written anywhere until

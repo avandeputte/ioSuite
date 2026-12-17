@@ -14,7 +14,7 @@ to place it, tried in this order:
 
 Every suggestion carries how far it may be off (the distance between the photos it came from, or the
 spread of the group), and is written nowhere: Use writes it as a GPS edit with that accuracy, like any
-location edit (sidecar, file if enabled, digiKam on the next apply).
+location edit (library, sidecar, file if enabled).
 """
 import logging
 import math

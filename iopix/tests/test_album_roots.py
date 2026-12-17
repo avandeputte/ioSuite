@@ -1,4 +1,4 @@
-"""Album roots: digiKam's recorded path can be mapped to where the folder is mounted here,
+"""Library folders: the recorded path can be mapped to where the folder is mounted here,
 per root, from Settings; the single-root PHOTOS_ROOT default still applies otherwise."""
 
 from iopix import config

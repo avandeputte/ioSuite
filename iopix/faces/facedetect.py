@@ -9,11 +9,11 @@ Each returns boxes with a score and the five landmarks (eyes, nose, mouth corner
 uses to align a face before embedding it.
 
 Every face found is compared with the face regions the photo already has, of any kind and from any
-tool (named, unknown, suggested or ignored, digiKam's or the viewer's): a detection that overlaps an
+tool (named, unknown, suggested or ignored): a detection that overlaps an
 existing region is the same face, even when the two rectangles differ in size or position, and is left
-alone. Only faces nothing else marked become new regions, written the way digiKam writes a face it
-found but could not name (an "Unknown" region), so they show up under People › Unnamed faces, get a
-"looks like" suggestion from face grouping, and can be named there or in digiKam.
+alone. Only faces nothing else marked become new regions, written as faces found but not named
+(an "Unknown" region), so they show up under People › Unnamed faces, get a
+"looks like" suggestion from face grouping, and can be named there.
 
 Nothing runs on its own: the library job starts only from Settings › AI, a folder or a photo. Each photo
 checked is remembered (pix_ai_scans, job facedetect) so a library run picks up only new and changed photos; a run
@@ -208,7 +208,7 @@ def detect_image(img, landmarks: bool = False) -> list:
 
 
 def detect_photo(path: str, full_w: int, full_h: int) -> list:
-    """Faces in a photo file, in upright full-resolution pixels (digiKam's region coordinates)."""
+    """Faces in a photo file, in upright full-resolution pixels (the library's region coordinates)."""
     img, _ = thumbs.open_oriented(path, 2400, 2400)
     if not full_w or not full_h or full_w <= 8 or full_h <= 8:  # the index's placeholder size: the file says
         full_w, full_h = thumbs.true_size(path) or (img.width, img.height)
@@ -296,7 +296,7 @@ def reset():
 
 # ---- running
 def _write(found: dict) -> int:
-    """{photo: [(x, y, w, h)]} new unknown faces into digiKam's database, one transaction per batch."""
+    """{photo: [(x, y, w, h)]} new unknown faces into the library, one transaction per batch."""
     from iopix.faces import facemgr  # lazy: faces.facemgr -> data.index -> ai.analysis -> ai.looks -> faces.facedetect would be an import cycle
     ops = [{"op": "detected", "image": pid, "rect": list(r[:4])} for pid, rects in found.items() for r in rects]
     if not ops:

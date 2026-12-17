@@ -122,7 +122,7 @@ def face_quality() -> dict:
 def rename_folder(folder: str, new_name: str) -> dict:
     """Rename a folder (its last path segment) on disk and in the library, exactly as the Folders page does:
     subfolders and sidecars follow, backups move with it. folder: its id or path (e.g. "2022/20221008 Soccer").
-    digiKam must be closed. Admins only."""
+    Admins only."""
     need_admin()
     con = db()
     try:

@@ -6,7 +6,7 @@ numbers. A number read on a person whose face is named teaches which player wear
 season's or a game's photos) and in that year. A number read on a person without a named face, from behind
 or too small for a face, then suggests the player: "probably Sam (number 10, as in 14 photos of this folder)".
 
-The suggestion adds the person's tag to the photo when the user clicks it (no face region: digiKam's own
+The suggestion adds the person's tag to the photo when the user clicks it (no face region: the
 "person in this photo without a face" tag), and is written nowhere before that. Numbers are kept in the
 viewer database (pix_ai_jerseys, keyed by the person box) and searchable as "jersey:10".
 
