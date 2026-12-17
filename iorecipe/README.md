@@ -94,9 +94,10 @@ the recipe as the page words it. Nothing is sent to an AI service; there is none
 
 - The runtime is [llama.cpp](https://github.com/ggml-org/llama.cpp) (through `llama-cpp-python`). It is an optional set of
   packages, compiled on the server, which takes a few minutes and needs a C++ compiler and `cmake`:
-  `iosuite install --extras iorecipe-ai`. The published container image is without it.
+  `iosuite install --extras local-ai`. The published container image is without it.
 - The model is Qwen2.5 1.5B Instruct (Apache 2.0), one file of about 1 GB, fetched once from Hugging Face into
-  ioRecipe's data folder (`iorecipe/models` in the machine's `DATA_DIR`) when the app first starts with the runtime.
+  the suite's data folder (`models` in the machine's `DATA_DIR`) when the app first starts with the runtime. It is
+  the suite's one model: the start page's inbox reads mail with the same file.
 - A page takes a minute or so of the server's processor, in a process of its own, and about 2 GB of memory while it
   is read. Lines the model gives that are not on the page are dropped.
 - The setting `AI` turns it off (`iosuite set iorecipe AI 0`). `AI_MODEL` names another GGUF model (a file on the server, or its web

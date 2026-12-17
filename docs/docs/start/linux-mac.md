@@ -57,7 +57,7 @@ That is a complete suite on a blank Debian or Ubuntu server, MariaDB included. T
 | `--address URL` | the suite's address |
 | `--set APP.NAME=VALUE` | any setting: `--set iopix.PHOTOS_ROOT=/srv/photos`, `--set suite.TZ=Europe/Brussels` |
 | `--host ADDR`, `--port N`, `--sync-port N`, `--mcp-port N` | where it listens |
-| `--extras LIST` | optional sets of Python packages: `iopix-ai`, `iorecipe-ai` |
+| `--extras LIST` | optional sets of Python packages: `iopix-ai`, `local-ai` |
 | `--user USER`, `--service`, `--no-service` | the service's account; a systemd service or not |
 
 Passwords never go on the command line: `IOSUITE_DB_PASSWORD` (the suite's login), `DB_ADMIN_PASSWORD` (the MariaDB
