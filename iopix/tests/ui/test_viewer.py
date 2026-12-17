@@ -334,7 +334,7 @@ def test_person_without_a_face_box_has_a_menu_to_take_them_off(page, server, lib
     page.locator(".facemenu .fmi", has_text="take").click()
     page.wait_for_function(f"![...document.querySelectorAll('.lb-info .facerow')].some((r) => r.innerText.includes({_json.dumps(name)}))", timeout=5000)
     _eventually(lambda: not any(t["id"] == person for t in call(f"/api/photo/{img}")["tags"]))
-    assert not any(t["id"] == person for t in call(f"/api/photo/{img}")["tags"]), "taken off in digiKam's database too"
+    assert not any(t["id"] == person for t in call(f"/api/photo/{img}")["tags"]), "taken off in the library too"
 
 def test_only_the_town_is_known_saves_an_approximate_location(page, server, lib):
     """Set location › Only the town is known: no altitude, a radius, saved as the position's accuracy; the info panel
