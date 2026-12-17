@@ -156,7 +156,9 @@ def test_import_run_takes_a_pattern(client, lib, tmp_path):
         con.close()
     finally:  # leave the scratch library as the other tests know it: no extra photo, no Uploads folder
         import os
-        assert client.post("/api/photos/delete", json={"ids": [a["id"] for a in added], "confirm": True}).status_code == 200
+        gone = [a["id"] for a in added]
+        assert client.post("/api/photos/trash", json={"ids": gone}).json()["trashed"] == gone
+        assert client.post("/api/trash/empty", json={"ids": gone}).json()["deleted"] == len(gone)
         dk = library(lib)
         rels = [r[0] for r in dk.execute("SELECT path FROM pix_folders WHERE path = '/Uploads' OR path LIKE '/Uploads/%'")]
         dk.execute("DELETE FROM pix_folders WHERE path = '/Uploads' OR path LIKE '/Uploads/%'"); dk.commit(); dk.close()

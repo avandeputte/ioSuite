@@ -61,6 +61,16 @@ def test_a_library_of_ones_own_in_the_browser(page, server, browser, lib, own_li
         vi.wait_for_selector("#grid .tile", timeout=15000)
         assert vi.evaluate("import('/static/js/grid.js').then((g) => g.G.data.count)") == 1, "the page asks for the library the switch shows"
         assert own not in vi.request.get(server + "/api/photos").json()["id"]
+        # a link copied here says which library it is of: a new tab (the family's, as every new tab) opens it in Mine
+        link = vi.evaluate("(id) => import('/static/js/core.js').then((c) => c.linkTo(new URL('#/photos?p=' + id, document.baseURI).href))", own)
+        assert link.endswith(f"#/photos?p={own}&lib=mine")
+        tab = ctx.new_page()
+        tab.goto(link)
+        tab.wait_for_function("document.body.classList.contains('mine')", timeout=15000)
+        tab.wait_for_selector("#lightbox:not([hidden])", timeout=15000)
+        assert tab.evaluate("location.hash") == f"#/photos?p={own}", "the mark is read once and taken off the address"
+        assert tab.evaluate("import('/static/js/lightbox.js').then((l) => l.LB.src.id[l.LB.i])") == own
+        tab.close()
         # offered to the family: a viewer may not give
         vi.evaluate("(id) => Promise.all([import('/static/js/grid.js'), import('/static/js/actions.js')]).then(([g, a]) => { g.G.sel.add(id); a.updateSelBar(); })", own)
         vi.locator("#selbar button[title='Offer to the family']").click()

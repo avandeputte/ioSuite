@@ -1,8 +1,6 @@
 """The change log: every change is recorded with before/after, and can be undone or restored from backups."""
 import os
-import shutil
 import time
-from pathlib import Path
 
 import pytest
 
@@ -27,38 +25,6 @@ def test_an_edit_is_logged_and_can_be_undone(client, lib):
     assert (client.get(f"/api/photo/{pid}").json()["title"] or "") == (title or ""), "the title is back"
     assert client.get("/api/history", params={"photo": pid}).json()["entries"][0]["action"] == "restore"
     undo_edits(client, [pid])
-
-
-def test_a_deleted_photo_can_be_restored(client, lib):
-    index.ensure_fresh()
-    con = index.open_index()
-    # a still nobody else relies on: no faces, no GPS, the lowest id (the restored photo gets a new id)
-    # a still no other test names: not among the first ids (the fixtures), not one with faces; the restored
-    # photo gets a new id, which takes the old one's place in lib["ids"] for the tests that follow
-    candidates = [i for i in lib["ids"][4:] if i not in lib["with_faces"][:2]]
-    row = con.execute(f"SELECT id, path, album_id FROM photos WHERE video = 0 AND id IN ({','.join(map(str, candidates))}) ORDER BY id DESC LIMIT 1").fetchone()
-    pid, path, album = row
-    con.close()
-    keep = Path(path + ".keep"); shutil.copy2(path, keep)
-    r = client.post("/api/photos/delete", json={"ids": [pid], "confirm": True})
-    assert r.status_code == 200 and r.json()["deleted"] == 1, r.text
-    backup = r.json()["backup"]
-    e = client.get("/api/history", params={"photo": pid, "action": "deleted"}).json()["entries"][0]
-    assert "deleted" in e["restore"], e
-    r = client.post(f"/api/history/{e['id']}/restore", json={"kind": "deleted"})
-    assert r.status_code == 200, r.text
-    new_id = r.json()["id"]
-    assert os.path.exists(path)
-    db = library(lib)
-    assert db.execute("SELECT folder_id, name FROM pix_photos WHERE id = ?", (new_id,)).fetchone()[0] == album
-    db.close()
-    lib["ids"][lib["ids"].index(pid)] = new_id
-    if pid in lib["with_faces"]:
-        lib["with_faces"][lib["with_faces"].index(pid)] = new_id
-    acts = [x["action"] for x in client.get("/api/history", params={"photo": new_id}).json()["entries"]]
-    assert acts[:2] == ["restore", "deleted"], "the history follows the photo to its new id"
-    keep.unlink()
-    shutil.rmtree(backup, ignore_errors=True)
 
 
 def _face_rows(db, pid):

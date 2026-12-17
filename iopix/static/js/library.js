@@ -20,7 +20,7 @@ export function drawLibrarySwitch() {
 }
 /** Show the other library. The page loads again from its first page: nothing drawn or remembered for one library
  *  (the photos, the tags, a selection, an open dialog) stays on screen for the other. */
-export function showLibrary(mine) {
+function showLibrary(mine) {
   if (LIB.mine === !!mine) return;
   setLibrary(mine);
   history.replaceState(null, '', '#/explore');

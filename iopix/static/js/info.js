@@ -12,7 +12,7 @@ import { LB, TRANSFORMS, closeLightbox, details, editMenu, filterFromLightbox, o
 import { faceMenu, faceOp, faceRegions, personPicker, removeUnnamedFaces, setTagIcon, startDrawFace, tagOnlyMenu, toggleFaces } from './faces.js';
 
 /** The info panel's Actions menu: everything that can be done with this photo, in one place. */
-export function photoActions(anchor, d) {
+function photoActions(anchor, d) {
   const editing = S.EDITING, manage = editing;
   const dateBox = () => { const box = LB.el.info.querySelector('.dateedit')?.parentElement; if (box) { box.hidden = false; box.scrollIntoView({ block: 'nearest' }); box.querySelector('input')?.focus(); } };
   popMenu(anchor, [

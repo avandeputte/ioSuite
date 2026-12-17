@@ -62,7 +62,8 @@ _tries = {}  # photo -> how often its sidecar rewrite failed
 
 
 def _retry(images):
-    """Put photos whose sidecar could not be written back on the queue, a few times, a minute apart."""
+    """Put photos whose sidecar could not be written back on the queue, a few times, a minute apart. One that still
+    fails after that stays in the kept queue (pix_face_sidecar_queue) and is tried again at the next start."""
     again = [i for i in images if _tries.get(i, 0) < RETRIES]
     for i in images:
         _tries[i] = _tries.get(i, 0) + 1

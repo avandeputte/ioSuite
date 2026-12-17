@@ -38,6 +38,13 @@ def _album_rights(user) -> dict:
     return {"canShareAlbums": bool(users.can_write(user)), "canPrivateAlbums": bool(user and user.get("id") is not None and users.is_member(user))}
 
 
+def _no_sharing() -> str:
+    """Why an album cannot be shared here, in the words of the library the request is for."""
+    if libraries.current.get() != libraries.FAMILY:
+        return "An album of your own library is yours alone; a shared album is made in the family's library"
+    return "Only editors and admins can share an album; make it private instead"
+
+
 def _can_change_album(a: dict, user) -> bool:
     if a["shared"]:
         return bool(users.can_write(user))
@@ -79,7 +86,7 @@ async def api_ualbum_create(request: Request):
         rights = _album_rights(user)
         shared = bool(body["shared"]) if "shared" in body else rights["canShareAlbums"]
         if shared and not rights["canShareAlbums"]:
-            raise HTTPException(403, "Only editors and admins can create shared albums; make it private instead")
+            raise HTTPException(403, _no_sharing())
         if not shared and not rights["canPrivateAlbums"]:
             raise HTTPException(403, "Sign in to keep private albums")
         album_id = appstate.create_album(name, user.get("id") if user else None, shared)
@@ -105,7 +112,7 @@ async def api_ualbum_update(album_id: int, request: Request):
             raise HTTPException(403, "Only editors and admins can change a shared album")
         if "shared" in body and bool(body["shared"]) != a["shared"]:
             if bool(body["shared"]) and not _album_rights(user)["canShareAlbums"]:
-                raise HTTPException(403, "Only editors and admins can share an album, and only one of the family's library")
+                raise HTTPException(403, _no_sharing())
             if not bool(body["shared"]) and not (user and user.get("id") is not None):
                 raise HTTPException(403, "Sign in to keep private albums")
             appstate.set_album_sharing(album_id, bool(body["shared"]), None if body["shared"] else user["id"])

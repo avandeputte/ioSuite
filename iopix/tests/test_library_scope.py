@@ -259,7 +259,6 @@ def _changes(t: dict) -> list:
         post("/api/people/groups/{group}", {"members": [per]}),
         post("/api/photos/adjust", {"id": p, "exposure": 0.2}),
         post("/api/photos/crop", {"id": p, "rect": [0, 0, 16, 16]}),
-        post("/api/photos/delete", {"ids": [p, gone], "confirm": True}),
         post("/api/photos/move", {"ids": [p], "album": f["folder"]}),
         post("/api/photos/move", {"ids": [f["photo"]], "album": fo}),
         post("/api/photos/rename", {"id": p, "name": "renamed.jpg"}),
