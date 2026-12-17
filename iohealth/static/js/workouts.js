@@ -1,4 +1,4 @@
-import { DAY, MINUTE_INCRS, activityColor, activityName, cssVar, csvButton, csvNum, daysAgo, distParts, downloadCSV, empty, fmtCompact, fmtDate, fmtDateTime, fmtDist, fmtDuration, fmtElev, fmtHM, fmtLocal, fmtNum, fmtPace, fmtSpeed, fmtTime, h, hideTip, imperial, isoDate, onCleanup, paceSports, pages, prettyUnit, refreshStatus, resetPage, s, scaleFor, setParams, showTip, typeLabel, typeList, weekdayFmt } from './core.js';
+import { DAY, MINUTE_INCRS, activityColor, activityName, cssVar, csvButton, csvNum, daysAgo, distParts, downloadCSV, empty, fmtCompact, fmtDate, fmtDateTime, fmtDist, fmtDuration, fmtElev, fmtHM, fmtLocal, fmtNum, fmtPace, fmtSpeed, fmtTime, h, hideTip, imperial, isoDate, onCleanup, paceSports, pages, refreshStatus, resetPage, s, setParams, shown, showTip, typeLabel, typeList, weekdayFmt } from './core.js';
 import { api, pageTitle, settings } from './shell.js';
 import { card, chart, observeWidth, seg, stackedBars, stat } from './charts.js';
 import { mondayOf, weeklyChart, workoutTable } from './dashboard.js';
@@ -291,8 +291,8 @@ pages.workout = async (main, id) => {
   // All statistics
   if (w.statistics?.length) {
     grid.append(card('All statistics', h('table', {}, h('thead', {}, h('tr', {}, ...['Type', 'Average', 'Min', 'Max', 'Total'].map((x, i) => h('th', { class: i ? 'r' : '' }, x)))),
-      h('tbody', {}, w.statistics.map(st => h('tr', {}, h('td', {}, typeLabel(st.type), h('span', { class: 'muted small' }, ' ' + prettyUnit(st.unit))),
-        ...['average', 'minimum', 'maximum', 'sum'].map(k => h('td', { class: 'r num' }, st[k] == null ? '' : fmtCompact(st[k] * scaleFor(st.unit))))))))));
+      h('tbody', {}, w.statistics.map(st => [st, shown(st.unit)]).map(([st, sh]) => h('tr', {}, h('td', {}, typeLabel(st.type), h('span', { class: 'muted small' }, ' ' + sh.unit)),
+        ...['average', 'minimum', 'maximum', 'sum'].map(k => h('td', { class: 'r num' }, st[k] == null ? '' : fmtCompact(sh.v(st[k]))))))))));
   }
   if (grid.children.length) main.append(grid);
 };

@@ -1,4 +1,4 @@
-import { $, COMMON_TYPES, cssVar, csvButton, csvNum, daysAgo, downloadCSV, empty, fmtCompact, fmtDate, fmtNum, h, hideTip, isoDate, loading, pages, prettyUnit, s, scaleFor, sectionOn, setParams, showError, showTip, today, typeDec, typeLabel, typeList } from './core.js';
+import { $, COMMON_TYPES, cssVar, csvButton, csvNum, daysAgo, downloadCSV, empty, fmtCompact, fmtDate, fmtNum, h, hideTip, isoDate, loading, pages, s, sectionOn, setParams, showError, showTip, shown, today, typeDec, typeLabel, typeList } from './core.js';
 import { api, pageTitle, settings } from './shell.js';
 import { card, seg, stat } from './charts.js';
 
@@ -23,9 +23,9 @@ export async function dailyValues(key, from, to) {
     return { values: out, unit: 'min' };
   }
   const sr = await api('series', { type: key, from, to, bucket: 'day' });
-  const k = scaleFor(sr.unit);
-  for (const p of sr.points) out.set(isoDate(new Date(p.t * 1000)), p.v * k);
-  return { values: out, unit: sr.unit === '%' ? '%' : prettyUnit(sr.unit) };
+  const sh = shown(sr.unit);
+  for (const p of sr.points) out.set(isoDate(new Date(p.t * 1000)), sh.v(p.v));
+  return { values: out, unit: sh.unit };
 }
 
 export function nextDay(d, n = 1) { const x = new Date(d + 'T12:00'); x.setDate(x.getDate() + n); return isoDate(x); }
@@ -129,7 +129,7 @@ pages.correlations = async (main, _, params) => {
         : `${pairs.length} days show ${strength(r)}${Math.abs(r) >= 0.1 ? (r > 0 ? ': when ' + corrLabel(state.x).toLowerCase() + ' is higher, ' + corrLabel(state.y).toLowerCase() + ' tends to be higher too.' : ': when ' + corrLabel(state.x).toLowerCase() + ' is higher, ' + corrLabel(state.y).toLowerCase() + ' tends to be lower.') : '.'}`;
       out.replaceChildren(card(null,
         h('div', { class: 'row spread' }, h('h2', { style: { margin: 0 } }, `${corrLabel(state.x)} and ${corrLabel(state.y)}`),
-          csvButton(() => downloadCSV(`iohealth-${state.x}-vs-${state.y}`, ['date', state.x + (state.lag ? '_day_before' : ''), state.y], pairs.map(p => [p[0], csvNum(p[1]), csvNum(p[2])])))),
+          csvButton(() => downloadCSV(`iohealth-${state.x}-vs-${state.y}`, ['date', state.x + (state.lag ? '_day_before' : '') + (X.unit ? ` (${X.unit})` : ''), state.y + (Y.unit ? ` (${Y.unit})` : '')], pairs.map(p => [p[0], csvNum(p[1]), csvNum(p[2])])))),
         h('div', { class: 'stats', style: { margin: '12px 0' } }, stat('Correlation (r)', fmtNum(r, 2)), stat('Rank correlation', fmtNum(rho?.r, 2)),
           stat('Explains', r == null ? '—' : fmtNum(r * r * 100, 0) + '%', 'of the variation'), stat('Days', fmtNum(pairs.length)),
           fit ? stat(`Per 1 ${X.unit || 'unit'} more`, (fit.slope > 0 ? '+' : '') + fmtNum(fit.slope, Math.max(yDec, 2)), Y.unit) : null),
