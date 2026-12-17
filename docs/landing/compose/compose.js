@@ -250,8 +250,7 @@
     out.push(["suite.PUBLIC_URL", a.web], ["suite.SYNC_URL", sec ? a.sync : ""], ["suite.MCP_URL", sec ? a.mcp : ""],
              ["suite.COOKIE_DOMAIN", named(s).length ? zone(s) : ""]);
     named(s).forEach(function (app) { out.push([app.key + ".PUBLIC_URL", a.own[app.key]]); });
-    if (s.apps.iopix) out.push(["iopix.PHOTOS_ROOT", "/library/photos"], ["iopix.DIGIKAM_CHECK", "none"],  // a container cannot see whether digiKam is open
-                               ["iopix.AUTO_MODELS", s.iopix.ai ? MODELS : ""]);
+    if (s.apps.iopix) out.push(["iopix.PHOTOS_ROOT", "/library/photos"], ["iopix.AUTO_MODELS", s.iopix.ai ? MODELS : ""]);
     if (s.apps.iobackup) out.push(["iobackup.BACKUP_DIR", "/backups"]);
     return out.filter(function (kv) { return kv[1]; });
   }

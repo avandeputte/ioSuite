@@ -87,11 +87,11 @@ text = "today's steps, the rings and last night's sleep."
 [iopix]
 eyebrow = "photos"
 headline = "Your photo library, in every browser."
-lede = "Browse, search, map and edit a library of photos from any browser, with search by what is in the photos, faces and places, worked out <strong>on your own server</strong>. A web companion for digiKam, or a library of its own without it."
-chips = ["Content and face search", "A map of every photo", "Edits digiKam reads", "iPhone, iPad, Mac and Apple TV", "MCP"]
+lede = "Browse, search, map and edit a library of photos from any browser, with search by what is in the photos, faces and places, worked out <strong>on your own server</strong>. Point it at a folder of photos and it keeps the library itself."
+chips = ["Content and face search", "A map of every photo", "Edits in standard XMP", "iPhone, iPad, Mac and Apple TV", "MCP"]
 hero = "iopix-explore.jpg"
 hero_alt = "ioPix Explore: library totals, photos from this day in past years and a shuffle of older ones"
-alone = "ioPix needs the photos (a folder, read-only unless you turn on editing), a MariaDB or MySQL database for what it builds, and the Shared ioSuite database for its accounts. digiKam is optional."
+alone = "ioPix needs the photos (a folder, read-only unless you turn on editing), a MariaDB or MySQL database for what it builds, and the Shared ioSuite database for its accounts."
 appstore = "https://apple.co/3XBqfTQ"
 
 [[iopix.highlights]]
@@ -102,7 +102,7 @@ alt = "ioPix Explore page"
 
 [[iopix.highlights]]
 title = "Faces, tags and the story of each photo"
-text = "The viewer's info panel holds the rating, the caption, the named faces, the tags, the place and the camera. Edit any of them, written to sidecars or into the files the way digiKam writes them, with an edit log and undo."
+text = "The viewer's info panel holds the rating, the caption, the named faces, the tags, the place and the camera. Edit any of them: each change is kept in the library and written to an XMP sidecar, or into the file, where other programs read it, with an edit log and undo."
 img = "iopix-viewer.jpg"
 alt = "The ioPix viewer with its info panel"
 
@@ -122,8 +122,8 @@ text = "Name the faces in your photos; with ioContact, a person can be a contact
 title = "Edit, with undo"
 text = "Ratings, titles, captions, tags, dates, locations and faces, with an edit log and undo for every change."
 [[iopix.features]]
-title = "With digiKam, or without"
-text = "A web companion for a digiKam library, or point it at a folder of photos and it keeps the library itself."
+title = "Your files stay yours"
+text = "Point it at a folder of photos: the files stay where they are, and every edit is also written beside them as a standard XMP sidecar that other photo programs read."
 [[iopix.features]]
 title = "Native apps"
 text = "Apps for iPhone, iPad, Mac and Apple TV (the iPhone and iPad app is on the App Store), Send to ioPix from the share sheet, and a menu bar uploader on the Mac."

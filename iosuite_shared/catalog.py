@@ -174,7 +174,7 @@ def validate(apps: list[dict]) -> list[dict]:
             if rule.get("limit") not in lim or not (rule.get("path") or rule.get("type")) or set(rule) - {"path", "type", "limit"}:
                 raise ValueError(f"{k}/{MANIFEST}: a body rule is a path or a type (or both) and one of its limits: {rule}")
         for q in m.get("ask") or []:
-            if q.get("name") not in names or not q.get("question") or any(n not in names for n in q.get("also") or {}):
+            if q.get("name") not in names or not q.get("question"):
                 raise ValueError(f"{k}/{MANIFEST}: ask needs the name of one of its settings and a question: {q}")
     return sorted(apps, key=lambda m: (m["order"], m["key"]))
 

@@ -21,7 +21,7 @@ settings in the Shared ioSuite database, whether one app uses them or all of the
 
 | You want | Run |
 | --- | --- |
-| A web app for your photos (with digiKam, or without) | [ioPix](../apps/iopix.md) |
+| A web app for your photos | [ioPix](../apps/iopix.md) |
 | Notes and clipboard snippets on your Mac and iPhone | [ioNote](../apps/ionote.md) and the Mac / iPhone app |
 | A family calendar on every phone | [ioCalendar](../apps/iocalendar.md) |
 | Shared task lists, in Apple Reminders too | [ioTask](../apps/iotask.md) |

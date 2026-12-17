@@ -362,7 +362,7 @@ export async function locationDialog(ids, current, after) {
       : h('div', { class: 'muted', style: 'padding:6px 8px' }, 'No photo with a location was taken within 6 hours of this one.'), landmark);
   };
   const back = modal(ids.length > 1 ? `Set location for ${nf.format(ids.length)} photos` : 'Set location',
-    h('p', { class: 'muted' }, ids.length > 1 ? `The same position goes to all ${nf.format(ids.length)} selected photos, replacing any they already have. ` : '', 'Click the map or drag the pin, or type coordinates. Saved to the sidecar (and file, if on) and shown in digiKam after its database is updated.'),
+    h('p', { class: 'muted' }, ids.length > 1 ? `The same position goes to all ${nf.format(ids.length)} selected photos, replacing any they already have. ` : '', 'Click the map or drag the pin, or type coordinates. Saved in the library and to the sidecar (and file, if on).'),
     h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px' }, search,
       h('button', { class: 'pillbtn', title: 'Places of the photos taken around the same time, or a landmark Google recognizes', onclick: suggest }, icon('spark'), 'Suggest location')), results, sugBox,
     h('label', { style: 'display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer;flex-wrap:wrap' }, townOnly, h('b', null, 'Only the town is known'),

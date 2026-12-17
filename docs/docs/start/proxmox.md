@@ -11,12 +11,10 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/avandeputte/iosuite/main
 ```
 
 The script follows the layout of the Proxmox VE community scripts. It asks the framework's usual questions (the
-container's id, storage, resources, network), then two that only the host can answer:
+container's id, storage, resources, network), then one that only the host can answer:
 
 - **a folder of photos on the host**, for ioPix: it is bind-mounted into the container at `/mnt/photos`. Leave it empty
   when you don't install ioPix or have no photos on this host.
-- **the folder with digiKam's `digikam4.db`**, if you use digiKam with its SQLite database: mounted at
-  `/mnt/digikamDB`. Empty for no digiKam; a digiKam database on a MySQL server is set in Settings afterwards.
 
 It creates an unprivileged Debian 13 container (2 CPUs, 2 GB of memory and 12 GB of disk; 4 CPUs, 4 GB and 24 GB when
 photos are mounted) and then runs **the suite's own installer inside it, on your terminal**: the apps to run, the
@@ -38,11 +36,11 @@ community script, or `sh /opt/iosuite/update.sh`.
 
 ## Without questions
 
-The installer's options go in `IOSUITE_INSTALL`, the two folders in `IOSUITE_PHOTOS` and `IOSUITE_DIGIKAM`, and the
+The installer's options go in `IOSUITE_INSTALL`, the photos folder in `IOSUITE_PHOTOS`, and the
 passwords in the environment; the framework's own answers have their usual `var_*` variables.
 
 ```sh
-IOSUITE_PHOTOS=/mnt/photos IOSUITE_DIGIKAM="" ADMIN_PASSWORD=… \
+IOSUITE_PHOTOS=/mnt/photos ADMIN_PASSWORD=… \
 IOSUITE_INSTALL="--yes --mariadb --admin alex" \
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/avandeputte/iosuite/main/proxmox/ct/iosuite.sh)"
 ```

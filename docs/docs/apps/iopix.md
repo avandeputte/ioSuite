@@ -4,9 +4,8 @@ description: ioPix, the photo app of the ioThing suite.
 
 # ioPix <small>photos</small>
 
-A web app for a photo library, for browsing, searching and managing photos from any browser. It works as a web
-companion for a [digiKam](https://www.digikam.org) library, or without digiKam: point it at a folder of photos and it
-keeps the library itself.
+A web app for a photo library, for browsing, searching and managing photos from any browser. Point it at a folder of
+photos and it keeps the library itself.
 
 [The ioPix page on the website, with more screenshots →](https://iosuite.iothing.net/ioPix/)
 { .md-button }
@@ -23,8 +22,8 @@ keeps the library itself.
   tags, location); a map of every geotagged photo; places worked out offline from GPS positions.
 - **Search** by what is in the photos (content search), by text in them, by objects and faces, with models that run on
   your own server. Each feature is optional and downloads its model when you turn it on.
-- **Edit** ratings, titles, captions, tags, dates, locations and faces, written to sidecars or into the files, the way
-  digiKam writes them, with an edit log and undo for every change.
+- **Edit** ratings, titles, captions, tags, dates, locations and faces: each change is kept in the library and written
+  to an XMP sidecar, or into the file, where other programs read it, with an edit log and undo for every change.
 - **People**: name the faces in your photos; with ioContact, a person can be a contact's photo.
 
 ![The ioPix viewer with its info panel](../img/iopix-viewer.jpg)
@@ -32,7 +31,7 @@ keeps the library itself.
 ## On its own
 
 ioPix is a complete photo app. It needs the photos (a folder, read-only unless you turn on editing), a MariaDB or MySQL
-database for what it builds, and the Shared ioSuite database for its accounts. digiKam is optional.
+database for what it builds, and the Shared ioSuite database for its accounts.
 
 ## With the other apps
 
@@ -56,4 +55,4 @@ iosuite install --add iopix
 | MCP | `/pix/mcp` at the address for MCP ([AI assistants](../run/assistants.md)) |
 | Source | [iosuite/iopix](https://github.com/avandeputte/iosuite/tree/main/iopix) |
 
-The installer asks for the photos folder and, when you use digiKam, the folder of its database; the Proxmox script bind-mounts both into the container. ioPix can run in a [copy of its own](../start/several-apps.md), so that a scan of a large library never slows the other apps. See the [ioPix README](https://github.com/avandeputte/iosuite/tree/main/iopix) for digiKam on SQLite or MariaDB, the AI models and the album roots.
+The installer asks for the photos folder; the Proxmox script bind-mounts it into the container. ioPix can run in a [copy of its own](../start/several-apps.md), so that a scan of a large library never slows the other apps. See the [ioPix README](https://github.com/avandeputte/iosuite/tree/main/iopix) for the AI models and the library's folders.

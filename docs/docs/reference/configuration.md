@@ -138,7 +138,7 @@ here. The whole suite's:
 | `OCR_LANGUAGES` | the languages that text is in (`eng+nld+fra`), each needing its `tesseract-ocr-<lang>` package; empty: every language installed, English first |
 
 Every app has `PUBLIC_URL`, `SYNC_URL` and `MCP_URL` of its own (an address of its own beside its folder:
-`https://calendar.example.com`), `DATA_DIR` and `DB_NAME`, and then what only it needs: the photos folder, digiKam
+`https://calendar.example.com`), `DATA_DIR` and `DB_NAME`, and then what only it needs: the photos folder
 and the models for ioPix, the LDAP port for ioContact, the backup folder for ioBackup, the household's currency for
 ioMoney, the public holidays for ioCalendar. The screen lists them with what each is for.
 

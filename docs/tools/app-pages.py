@@ -221,7 +221,7 @@ def page(key, a, apps, order):
         <a href="{REPO}/tree/main/{key}" rel="noopener">{e(name)} on GitHub</a>
         <a href="{REPO}/blob/main/docs/CREDITS.md" rel="noopener">Photo credits</a>
       </div>
-      <p>Free and open source software, licensed under the GNU GPL v3 or later. An independent project. Apple Health, HealthKit and iPhone are trademarks of Apple Inc.; digiKam, Proxmox, Docker, MariaDB, MySQL, Monarch Money, Homebox, Mealie and Cloudflare are trademarks of their owners.</p>
+      <p>Free and open source software, licensed under the GNU GPL v3 or later. An independent project. Apple Health, HealthKit and iPhone are trademarks of Apple Inc.; Proxmox, Docker, MariaDB, MySQL, Monarch Money, Homebox, Mealie and Cloudflare are trademarks of their owners.</p>
     </div>
   </footer>
 </main>
