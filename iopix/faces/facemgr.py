@@ -546,5 +546,6 @@ def write_regions_many(images: list, files: bool = None, sidecars: bool = True) 
         failed = {owner[t] for t in edits.run_exiftool(jobs)} if jobs else set()
     for image in paths:
         out[image] = "failed" if image in failed else "written"
-    writes.stamp_files([(i, p) for i, p in paths.items() if i not in failed])  # ioPix's own write: nothing for the file scanner to read again
+    into = {i for t, i in owner.items() if not t.endswith(".xmp")}
+    writes.stamp_files([(i, p) for i, p in paths.items() if i not in failed], into)  # ioPix's own write: nothing for the file scanner to read again
     return out

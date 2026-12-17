@@ -376,7 +376,8 @@ def apply(photos: list, changes: dict, per_photo: dict = None) -> dict:
         failed += [{"id": i, "error": "saved, but the image file could not be written", "saved": True} for i in file_bad]
         if ok:
             written = {owner[t] for t in owner if t.endswith(".xmp")} - bad
-            writes.stamp_files([(p["id"], p["path"]) for p in present if p["id"] in written])  # ioPix's own write: nothing for the file scanner to read again
+            into = {owner[t] for t in owner if not t.endswith(".xmp")} - set(file_bad)
+            writes.stamp_files([(p["id"], p["path"]) for p in present if p["id"] in written | into], into)  # ioPix's own write: nothing for the file scanner to read again
             recheck(ok)
     _log_edits(ok, photos, mine, before, snaps, in_files)
     if ok:  # the index takes the change in before the caller answers; a large run is left to the look that follows
@@ -453,7 +454,8 @@ def rewrite_tags(photos: list) -> list:
                 jobs.append((p["path"], write_args({}, paths, True)))
                 owner[p["path"]] = p["id"]
         bad = [owner[t] for t in run_exiftool(jobs)]
-        writes.stamp_files([(p["id"], p["path"]) for p in photos if p["id"] in owner.values() and p["id"] not in bad])
+        into = {i for t, i in owner.items() if not t.endswith(".xmp")}
+        writes.stamp_files([(p["id"], p["path"]) for p in photos if p["id"] in owner.values() and p["id"] not in bad], into)
         return bad
 
 

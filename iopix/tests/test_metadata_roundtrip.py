@@ -184,3 +184,34 @@ def test_an_approximate_position_keeps_its_accuracy_everywhere(client, lib):
         assert "GPSHPositioningError" not in _read(p["path"] + ".xmp", "-XMP-exif:GPSHPositioningError"), "an exact position is not approximate"
     finally:
         client.post("/api/edit", json={"ids": [p["id"]], "changes": {"gps": None}})
+
+
+def test_a_file_iopix_writes_into_takes_its_new_fingerprint_at_once(client, lib):
+    """With "Write metadata into image files" on, an edit changes the image file itself. Its row takes the file's new
+    size and fingerprint with that edit, not at the scanner's next pass: an upload of the same file a moment later is
+    a copy of a photo in the library."""
+    import os
+    from iopix.photos import scanner
+    p = _photo(lib)
+
+    def row():
+        con = library(lib)
+        try:
+            return con.execute("SELECT uniqueHash, fileSize FROM Images WHERE id = ?", (p["id"],)).fetchone()
+        finally:
+            con.close()
+
+    def on_disk():
+        return scanner.unique_hash(p["path"], scanner.hash_version()), os.path.getsize(p["path"])
+
+    was = client.get(f"/api/photo/{p['id']}").json()["caption"]
+    assert client.post("/api/settings", json={"write_files": True}).status_code == 200
+    try:
+        r = client.post("/api/edit", json={"ids": [p["id"]], "changes": {"caption": "Written into the file itself, with a long enough text to change its size"}})
+        assert r.status_code == 200 and r.json()["edited"] == 1, r.text
+        assert "Written into the file itself" in _read(p["path"], "-XMP-dc:Description")["Description"], "the file was written into"
+        assert tuple(row()) == on_disk(), "the row describes the file as it is now"
+    finally:
+        client.post("/api/edit", json={"ids": [p["id"]], "changes": {"caption": was}})
+        client.post("/api/settings", json={"write_files": False})
+    assert tuple(row()) == on_disk(), "and again after the caption was put back"

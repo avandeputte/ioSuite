@@ -507,6 +507,8 @@ def sync(photo_ids: list, source: str, targets: list, fields: list = None) -> di
         failed = {owner[t] for t in edits.run_exiftool(jobs)}
         skipped += [{"id": i, "reason": "exiftool could not write this file"} for i in failed]
         done += [i for i in dict.fromkeys(owner.values()) if i not in failed]
+        into = {i for t, i in owner.items() if not t.endswith(".xmp")}
+        writes.stamp_files([(p["id"], p["path"]) for p in photos if p["id"] in owner.values() and p["id"] not in failed], into)  # ioPix's own write: nothing for the file scanner to read again
     done = sorted(set(done))
     recheck(done)
     labels = {"db": "the library", "sidecar": "the sidecar", "file": "the image file"}
