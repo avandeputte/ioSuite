@@ -69,6 +69,7 @@ jobs:
         with:
           name: ${{ matrix.file }}-${{ env.WALL_VERSION }}
           path: devices/tab5-wall/out/
+          retention-days: 7   # each run is ~7 MB and counts toward the account's Actions storage; the release keeps main's
 
   release:
     needs: build
