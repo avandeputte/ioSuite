@@ -10,6 +10,10 @@ its spoken answer can be fetched (through this server too: the browser never tal
 - spoken: it starts at `stt`. The sound is 16-bit mono PCM (little-endian), sent as binary messages that each begin with
   the byte Home Assistant names in `run-start` (stt_binary_handler_id); a message of that byte alone ends the sound;
 - the answer aloud: the pipeline ends at `tts` instead of `intent`, and `tts-end` names the sound's address.
+- spoken after a wake word, with the wake word in the sound (a device that listens by itself: `wake`): the pipeline
+  first runs `stt` alone, and goes on from `intent` with the words after the wake word only when the wake word is
+  among the words. A wake word's model mistakes talk that sounds alike for it; the words tell, before anything is
+  asked of Home Assistant or done by it.
 
 Home Assistant decides nothing per person here: Assist reaches whatever is exposed to Assist in Home Assistant, as the
 token's user. An admin may switch the whole thing off (Settings › Home Assistant).
@@ -141,36 +145,79 @@ def pcm(data: bytes, rate: int) -> tuple[bytes, int]:
     return data, rate
 
 
+WAKE = re.compile(r"[a-z]+( [a-z]+){0,3}")   # a wake phrase: up to four words
+WAKE_WORD = 4                                # letters its last word has at least: that word is looked for
+_WORD = re.compile(r"[^\W\d_]+")
+
+
+def _alike(a: str, b: str) -> bool:
+    """The same word but for one letter (changed, missing or added): "jervis", "javis", "jarvus" for "jarvis". Not
+    more: "davis" and "harris" are two away, and they are other people."""
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i + 1:] == b[i + 1:] if len(a) == len(b) else a[i:] == b[i + 1:]
+
+
+def after_wake(heard: str, wake: str) -> str | None:
+    """What was said after the wake word, or None when the words heard do not have it. The wake phrase's last word is
+    what is looked for ("jarvis" of "hey jarvis"), as speech-to-text may write it: with a letter off, or in two
+    words ("jar vis"); "Jarvis's" and "Jarvis," are it too."""
+    key = wake.split()[-1]
+    words = [(m.group().lower(), m.end()) for m in _WORD.finditer(heard)]
+    for i, (w, end) in enumerate(words):
+        if w == "s" and i:   # the s of "Jarvis's"
+            continue
+        if _alike(w, key):
+            cut = end
+        elif i + 1 < len(words) and _alike(w + words[i + 1][0], key):
+            cut = words[i + 1][1]
+        else:
+            continue
+        return re.sub(r"^('s\b|’s\b)?[\s,.!?;:…–—-]*", "", heard[cut:]).strip()
+    return None
+
+
 def ask(text: str = "", audio: bytes | None = None, rate: int = 16000, conversation: str = "", speak: bool = False,
-        pipeline: str = "") -> dict:
+        pipeline: str = "", wake: str = "") -> dict:
     """One question to Assist → {heard, said, conversation, more, audio}. heard: the question as Home Assistant took
     it (what it made of the sound, when spoken); said: its answer; conversation: what to send back with a follow-up;
     more: Home Assistant asked something and waits for the answer; audio: the name of the spoken answer (fetched with
-    `say`), or "" when not asked for or there is no voice."""
+    `say`), or "" when not asked for or there is no voice.
+
+    wake (with sound): the wake phrase the sound begins with, as a device heard it ("hey jarvis"). The answer then
+    has `wake` too: False when the words heard do not have the wake word, and nothing was asked (said is ""); True
+    when they do, and heard is what came after it."""
     ha = _ha()
     text = " ".join(str(text or "").split())[:MAX_TEXT]
+    wake = " ".join(str(wake or "").lower().split())
+    if wake and (audio is None or not WAKE.fullmatch(wake) or len(wake.split()[-1]) < WAKE_WORD):
+        raise ha.HAError("wake: the wake phrase the sound begins with, in letters, its last word of four or more", 400)
     if audio is None and not text:
         raise ha.HAError("Ask something first", 400)
     if audio is not None:
         if len(audio) > MAX_AUDIO:
             raise ha.HAError("That was too long: a sentence or two at a time", 413)
         audio, rate = pcm(audio, int(rate or 16000))
-    run = {"id": 1, "type": "assist_pipeline/run", "start_stage": "stt" if audio is not None else "intent",
-           "end_stage": "tts" if speak else "intent", "timeout": TIMEOUT,
-           "input": {"sample_rate": rate} if audio is not None else {"text": text}}
-    if pipeline:
-        run["pipeline"] = pipeline
-    if conversation:
-        run["conversation_id"] = str(conversation)[:64]
+    base = {"type": "assist_pipeline/run", "timeout": TIMEOUT} | ({"pipeline": pipeline} if pipeline else {})
+    last = "tts" if speak else "intent"
 
-    def go(ws):
-        ws.send(json.dumps(run))
-        until = time.monotonic() + TIMEOUT
-        out = {"heard": text, "said": "", "conversation": str(conversation or ""), "more": False, "audio": ""}
-        sent = audio is None
+    def run(ws, rid: int, out: dict, until: float, first: str, end: str, words: str = "") -> None:
+        """One run of the pipeline, from `first` (stt: the sound; intent: the words) to `end`; what it gave, into out."""
+        m = base | {"id": rid, "start_stage": first, "end_stage": end, "input": {"sample_rate": rate} if first == "stt" else {"text": words}}
+        if out["conversation"]:
+            m["conversation_id"] = out["conversation"][:64]
+        ws.send(json.dumps(m))
+        sent = first != "stt"
         while True:
             m = _recv(ws, until)
-            if m.get("id") != 1:
+            if m.get("id") != rid:
                 continue
             if m.get("type") == "result":
                 if not m.get("success"):
@@ -205,10 +252,31 @@ def ask(text: str = "", audio: bytes | None = None, rate: int = 16000, conversat
                 if code == "stt-no-text-recognized":
                     raise ha.HAError(_WHY[code], 422)
                 if out["said"]:   # the answer is there, only its voice failed
-                    return out
+                    return
                 raise ha.HAError(_WHY.get(code) or f"Home Assistant: {data.get('message') or code or 'an error'}")
             elif kind == "run-end":
-                return out
+                return
+
+    def go(ws):
+        until = time.monotonic() + TIMEOUT
+        out = {"heard": text, "said": "", "conversation": str(conversation or ""), "more": False, "audio": ""}
+        if audio is None:
+            run(ws, 1, out, until, "intent", last, text)
+        elif not wake:
+            run(ws, 1, out, until, "stt", last)
+        else:
+            # the words first, and only those after the wake word are asked: what merely sounded like it to the
+            # device's wake word model is neither answered nor done
+            run(ws, 1, out, until, "stt", "stt")
+            rest = after_wake(out["heard"], wake)
+            if rest is None:
+                return out | {"wake": False}
+            if not rest:
+                raise ha.HAError(_WHY["stt-no-text-recognized"], 422)
+            out["heard"] = rest[:MAX_TEXT]
+            run(ws, 2, out, until, "intent", last, out["heard"])
+            out["wake"] = True
+        return out
     return _session(go)
 
 

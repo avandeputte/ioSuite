@@ -244,7 +244,9 @@ this day, last night's sleep…).
   what is typed there ("turn off the kitchen lights": Enter asks). The server is the bridge: it runs the question
   through Home Assistant's Assist pipeline over its websocket with the one token (`POST /api/ha/assist` for words,
   `POST /api/ha/assist/audio` for 16-bit mono sound, raw or a WAV file), so anything that can post sound here can ask,
-  the wall display's firmware in time too. Assist reaches whatever is exposed to Assist in Home Assistant, not only
+  the wall display's firmware in time too. A device that listens for a wake word by itself sends the sound from the
+  wake word on and names it (`?wake=hey jarvis`): the words are made first, and only when the wake word is among
+  them is what came after it asked, so talk that only sounded like the wake word is neither answered nor acted on. Assist reaches whatever is exposed to Assist in Home Assistant, not only
   the entities picked for the card. Settings › Home page: on or off, which assistant answers, answers aloud or not.
   The microphone needs https (or localhost).
 - **Bookmarks**: one tree of folders and links, as a browser keeps them, on a page of its own

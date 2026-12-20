@@ -574,7 +574,7 @@ class _FakeWs:
         if isinstance(m, bytes):
             assert m[:1] == b"\x07"   # every message of sound starts with the handler's byte
             if len(m) == 1:
-                self.out += self.script(self.sent[-1], self.audio)[1:]
+                self.out += [{**e, "id": self.sent[-1]["id"]} for e in self.script(self.sent[-1], self.audio)[1:]]
             self.audio += m[1:]
             return
         m = json.loads(m)
@@ -584,7 +584,7 @@ class _FakeWs:
                 "pipelines": [{"id": "01abc", "name": "Home Assistant", "language": "en"}, {"id": "02def", "name": "Jarvis", "language": "en"}],
                 "preferred_pipeline": "01abc"}})
         else:
-            events = self.script(m, None)
+            events = [{**e, "id": m["id"]} for e in self.script(m, None)]
             self.out += events if m["start_stage"] == "intent" else events[:1]
 
     def recv(self, timeout=None):
@@ -608,6 +608,8 @@ def _pipeline(heard="turn off the kitchen lights", said="Turned off the light", 
             ev += [_ev("stt-start"), _ev("stt-end", {"stt_output": {"text": heard}})] if heard else []
         if error:
             return ev + [_ev("error", {"code": error, "message": "it failed"})]
+        if run["end_stage"] == "stt":
+            return ev + [_ev("run-end")]
         ev += [_ev("intent-start"), _ev("intent-end", {"intent_output": {"conversation_id": "conv1", "continue_conversation": more,
                "response": {"speech": {"plain": {"speech": said}}, "response_type": "action_done"}}})]
         if run["end_stage"] == "tts":
@@ -667,6 +669,41 @@ def test_assist_spoken(client, monkeypatch):
     assert client.post("/api/ha/assist/audio", content=b"\x00" * 100).status_code == 400
     assert client.post("/api/ha/assist/audio?rate=12345", content=sound).status_code == 400
     assert client.post("/api/ha/assist/audio", content=b"\x00" * 1_600_000).status_code == 413
+
+
+def test_assist_after_a_wake_word(client, monkeypatch):
+    """A device that listens for a wake word by itself sends the sound from the wake word on and names it: the words
+    are made first, and only with the wake word among them is anything asked, of what came after it."""
+    from iostart.homeassistant import assist
+    sound = b"\x00\x01" * 8000
+    made = _assist(client, monkeypatch, _pipeline(heard="Hey Jarvis, turn off the kitchen lights."))
+    d = client.post("/api/ha/assist/audio?wake=hey%20jarvis&speak=1", content=sound).json()
+    assert d["wake"] is True and d["heard"] == "turn off the kitchen lights." and d["said"] == "Turned off the light" and d["audio"].endswith(".mp3")
+    stt, intent = made[0].sent
+    assert (stt["start_stage"], stt["end_stage"]) == ("stt", "stt") and "conversation_id" not in stt
+    assert (intent["start_stage"], intent["end_stage"]) == ("intent", "tts") and intent["input"] == {"text": "turn off the kitchen lights."}
+    assert intent["conversation_id"] == "conv1" and intent["id"] != stt["id"]
+    # talk the device took for the wake word: nothing is asked of Home Assistant
+    made = _assist(client, monkeypatch, _pipeline(heard="and then Travis said the service was late"))
+    d = client.post("/api/ha/assist/audio?wake=hey%20jarvis&speak=1", content=sound).json()
+    assert d["wake"] is False and d["said"] == "" and d["audio"] == "" and d["more"] is False
+    assert [m["end_stage"] for m in made[0].sent] == ["stt"]
+    # the wake word and nothing after it: no words
+    made = _assist(client, monkeypatch, _pipeline(heard="Hey, Jarvis."))
+    assert client.post("/api/ha/assist/audio?wake=hey%20jarvis", content=sound).status_code == 422
+    assert len(made[0].sent) == 1
+    # without a wake phrase, as before; a wake phrase is letters, its last word long enough to tell, and goes with sound
+    made = _assist(client, monkeypatch)
+    assert "wake" not in client.post("/api/ha/assist/audio", content=sound).json() and len(made[0].sent) == 1
+    for bad in ("hey%20j4rvis", "ok", "a%20b%20c%20d%20jarvis", "hey%20jo"):
+        assert client.post(f"/api/ha/assist/audio?wake={bad}", content=sound).status_code == 400, bad
+    # the word as speech-to-text may write it
+    for heard, rest in (("Hey Jarvis what's the weather", "what's the weather"), ("hey jervis, lights on", "lights on"),
+                        ("Okay so. Hey, Javis! Set a timer", "Set a timer"), ("Hey Jar vis stop", "stop"), ("JARVIS: stop", "stop"),
+                        ("Hey Jarvis's lights on", "lights on"), ("hey jarvus", ""), ("a jarvis", "")):
+        assert assist.after_wake(heard, "hey jarvis") == rest, heard
+    for heard in ("Hey Travis, what's the weather", "the service is in the garage", "Davis and Harris are here", "hey", "", "jar of jam"):
+        assert assist.after_wake(heard, "hey jarvis") is None, heard
 
 
 def test_assist_errors_and_switch(client, monkeypatch):
