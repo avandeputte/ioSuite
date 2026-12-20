@@ -4,7 +4,7 @@ import os
 import shutil
 import subprocess
 
-from helpers import need_tool
+from helpers import need_tool, library
 from iopix.photos import repair, edits
 
 FF = shutil.which("ffmpeg")
@@ -34,29 +34,28 @@ def test_rewrap_fixes_a_stray_header(tmp_path):
 
 
 def test_repairing_a_library_video_in_place(client, lib):
-    import sqlite3
-    from iopix.digikam import dbsync
+    from iopix.library import writes
     vid = lib["videos"][0]
-    path = dict(dbsync.photo_paths([vid]))[vid]
+    path = dict(writes.photo_paths([vid]))[vid]
     keep = path + ".keep"
     shutil.copy2(path, keep)
     try:
         _broken(path)
-        r = repair.video(vid, require_digikam_closed=False)
+        r = repair.video(vid)
         assert r["fixed_by"] and repair._decodes(FF, path), r
         assert edits.file_backup_path(path).exists(), "the damaged original is kept"
-        con = sqlite3.connect(lib["db"])
-        assert con.execute("SELECT fileSize FROM Images WHERE id = ?", (vid,)).fetchone()[0] == os.path.getsize(path)
+        con = library(lib)
+        assert con.execute("SELECT file_size FROM pix_photos WHERE id = ?", (vid,)).fetchone()[0] == os.path.getsize(path)
         con.close()
-        assert repair.video(vid, require_digikam_closed=False)["fixed_by"] is None, "a video that plays is left alone"
+        assert repair.video(vid)["fixed_by"] is None, "a video that plays is left alone"
     finally:
         shutil.copy2(keep, path)
         os.remove(keep)
         from iopix.photos import scanner
-        from iopix.digikam import dkdb
-        st = dkdb.file_stamp(path)
-        con = sqlite3.connect(lib["db"])
-        con.execute("UPDATE Images SET uniqueHash = ?, fileSize = ?, modificationDate = ? WHERE id = ?",
-                    (scanner.unique_hash(path, scanner.hash_version()), st[1], st[0], vid))
+        from iopix.library import db as libdb
+        st = libdb.file_stamp(path)
+        con = library(lib)
+        con.execute("UPDATE pix_photos SET fingerprint = ?, file_size = ?, file_time = ? WHERE id = ?",
+                    (scanner.fingerprint(path), st[1], st[0], vid))
         con.commit(); con.close()
         edits.file_backup_path(path).unlink(missing_ok=True)

@@ -1,4 +1,4 @@
-"""Face detection on request: a photo, a folder or the whole library.
+"""Face detection: new photos as they arrive, and on request a photo, a folder or the whole library.
 
 Three detectors, chosen in Settings › AI (the setting face_detector), all run with
 onnxruntime on a 640 px letterboxed copy of the picture:
@@ -9,16 +9,18 @@ Each returns boxes with a score and the five landmarks (eyes, nose, mouth corner
 uses to align a face before embedding it.
 
 Every face found is compared with the face regions the photo already has, of any kind and from any
-tool (named, unknown, suggested or ignored, digiKam's or the viewer's): a detection that overlaps an
+tool (named, unknown, suggested or ignored): a detection that overlaps an
 existing region is the same face, even when the two rectangles differ in size or position, and is left
-alone. Only faces nothing else marked become new regions, written the way digiKam writes a face it
-found but could not name (an "Unknown" region), so they show up under People › Unnamed faces, get a
-"looks like" suggestion from face grouping, and can be named there or in digiKam.
+alone. Only faces nothing else marked become new regions, written as faces found but not named
+(an "Unknown" region), so they show up under People › Unnamed faces, get a
+"looks like" suggestion from face grouping, and can be named there.
 
-Nothing runs on its own: the library job starts only from Settings › AI, a folder or a photo. Each photo
-checked is remembered (pix_ai_scans, job facedetect) so a library run picks up only new and changed photos; a run
-on one photo or one folder always looks again. A face removed after a run is not brought back by the
-next library run, since that photo is not looked at again unless it changes.
+The library run starts by itself whenever photos arrived or changed (auto(), unless Settings › AI turns that
+off), and from Settings › AI, a folder or a photo. Each photo checked is remembered (pix_ai_scans, job facedetect)
+so a library run picks up only new and changed photos; a run on one photo or one folder always looks again. A
+face removed after a run is not brought back by the next library run, since that photo is not looked at again
+unless it changes. Face grouping follows a run: it compares the new faces with the named people and stores a
+suggestion where one person clearly matches (facevecs.propose).
 """
 import json
 import logging
@@ -28,8 +30,8 @@ import time
 
 from iopix.ai import analysis, models
 from iopix.data import index, appdb
-from iopix import jobs, thumbs
-from iopix.digikam.dkdb import chunked, in_chunks
+from iopix import config, events, jobs, libraries, thumbs
+from iopix.library.db import chunked, in_chunks
 
 try:
     import numpy as np
@@ -42,14 +44,22 @@ SCORES = {"yunet": 0.85, "scrfd": 0.5, "retinaface": 0.6}  # YuNet's own default
 NMS_IOU = 0.3
 MIN_FACE = 28        # pixels at full resolution: smaller detections are mostly noise
 OVERLAP = 0.3        # a detection covering this much of an existing region (or the other way round) is that face
+SHOW_EVERY = 90      # seconds: during a long run the pages take in the faces found so far this often
 progress = jobs.Progress("facedetect", added=0, photos_with_new=0, errors=0, started=None, scope=None)
 _lock = threading.Lock()
 _session = None
 _session_path = None
+_again = {"asked": False}  # photos arrived while a run was going: one more look at the library when it ends
+on_found = None  # set by the runtime: what follows an automatic run that added faces, called with the libraries that got some (their pages show them, face grouping compares them)
 
 
 def chosen() -> str:
     return models.chosen("face_detector")
+
+
+def auto_on() -> bool:
+    """Settings › AI: faces are found in new photos, and likely names suggested, without anyone asking (on unless turned off)."""
+    return config.ANALYSIS and config.live_flag("AUTO_FACES", True)
 
 
 def model_path():
@@ -208,7 +218,7 @@ def detect_image(img, landmarks: bool = False) -> list:
 
 
 def detect_photo(path: str, full_w: int, full_h: int) -> list:
-    """Faces in a photo file, in upright full-resolution pixels (digiKam's region coordinates)."""
+    """Faces in a photo file, in upright full-resolution pixels (the library's region coordinates)."""
     img, _ = thumbs.open_oriented(path, 2400, 2400)
     if not full_w or not full_h or full_w <= 8 or full_h <= 8:  # the index's placeholder size: the file says
         full_w, full_h = thumbs.true_size(path) or (img.width, img.height)
@@ -244,6 +254,9 @@ def new_faces(found: list, existing: list) -> list:
 
 # ---- which photos, what they already have
 def select_photos(ids: list = None, album: int = None) -> list:
+    """The current library's still photos (those named, a folder's, or all of them, newest first), each row saying
+    whose library it is of: the run happens later, in the queue, and writes each photo's faces to its own library."""
+    lib = libraries.current.get()
     con = index.open_index()
     con.row_factory = sqlite3.Row
     try:
@@ -254,9 +267,18 @@ def select_photos(ids: list = None, album: int = None) -> list:
             rows = con.execute(sql + " AND p.album_id IN (SELECT album FROM album_closure WHERE anc = ?) ORDER BY p.ts DESC", (int(album),)).fetchall()
         else:
             rows = con.execute(sql + " ORDER BY p.ts DESC").fetchall()
-        return [dict(r) for r in rows]
+        return [{**dict(r), "library": lib} for r in rows]
     finally:
         con.close()
+
+
+def waiting() -> list:
+    """In every library: the photos that are new or changed since they were last looked at."""
+    seen, out = _scanned(), []
+    for lib in libraries.known():
+        with libraries.use(lib):
+            out += [p for p in select_photos() if seen.get(p["id"]) != analysis.stamp(p)]
+    return out
 
 
 def _existing(ids: list) -> dict:
@@ -296,7 +318,7 @@ def reset():
 
 # ---- running
 def _write(found: dict) -> int:
-    """{photo: [(x, y, w, h)]} new unknown faces into digiKam's database, one transaction per batch."""
+    """{photo: [(x, y, w, h)]} new unknown faces into the library, one transaction per batch."""
     from iopix.faces import facemgr  # lazy: faces.facemgr -> data.index -> ai.analysis -> ai.looks -> faces.facedetect would be an import cycle
     ops = [{"op": "detected", "image": pid, "rect": list(r[:4])} for pid, rects in found.items() for r in rects]
     if not ops:
@@ -319,10 +341,24 @@ def _record(rows: list):
 
 
 def detect(photos: list, gen: int = None, on_batch=None) -> dict:
-    """Look for faces in these photos (rows from select_photos), write the new ones, remember the photos."""
+    """Look for faces in these photos (rows from select_photos), write the new ones, remember the photos. The photos
+    may be of several libraries (the automatic look goes through all of them): each library's are done as that
+    library's work. `libraries` in the answer: the ones that got new faces."""
+    total = {"checked": 0, "found": 0, "added": 0, "photos_with_new": 0, "errors": 0, "libraries": set()}
+    for lib, theirs in libraries.grouped(photos):
+        with libraries.use(lib):
+            if _detect(theirs, gen, on_batch, total):
+                total["libraries"].add(lib)
+    if total["added"]:
+        log.info("face detection: %d new faces in %d of %d photos", total["added"], total["photos_with_new"], total["checked"])
+    return total
+
+
+def _detect(photos: list, gen: int, on_batch, total: dict) -> int:
+    """detect() for the photos of the current library; how many faces it added there."""
     from concurrent.futures import ThreadPoolExecutor
-    total = {"checked": 0, "found": 0, "added": 0, "photos_with_new": 0, "errors": 0}
     n = max(1, jobs.threads() // 2)
+    here = 0
     for chunk in chunked(photos, 48):
         if gen is not None and progress.cancelled(gen):
             break
@@ -352,40 +388,73 @@ def detect(photos: list, gen: int = None, on_batch=None) -> dict:
         total["checked"] += len(rows)
         total["added"] += added
         total["photos_with_new"] += len(new)
+        here += added
         if on_batch:
             on_batch(len(batch), added, len(new), total["errors"])
-    if total["added"]:
-        log.info("face detection: %d new faces in %d of %d photos", total["added"], total["photos_with_new"], total["checked"])
-    return total
+    return here
 
 
 def start(ids: list = None, album: int = None, redo: bool = False, after=None) -> int:
     """The background job for a folder or the whole library (or a large selection). Returns how many
-    photos it will look at; the library run skips photos looked at since they last changed."""
+    photos it will look at; the library run skips photos looked at since they last changed. `after` is called
+    when the run ends, if it added faces, with the libraries that got some."""
     photos = select_photos(ids, album)
     if ids is None and album is None and not redo:
         seen = _scanned()
         photos = [p for p in photos if seen.get(p["id"]) != analysis.stamp(p)]
-    scope = "photos" if ids is not None else "folder" if album is not None else "library"
+    return _launch(photos, "photos" if ids is not None else "folder" if album is not None else "library", after)
+
+
+def auto() -> bool:
+    """The library changed: look at the photos that are new or changed since they were last looked at, unless
+    Settings › AI turned that off or no detector is installed. Which photos those are is worked out by the job
+    itself, when its turn comes; nothing to look at leaves the last run's report as it is. A run already going
+    is followed by one more look, for what arrived meanwhile. True when a look was queued."""
+    if not auto_on() or not available():
+        return False
+    if progress["running"] or jobs.is_queued("facedetect"):
+        _again["asked"] = True
+        return False
+
+    def job():
+        photos = waiting()
+        if photos:
+            _run(photos, progress.start(len(photos), added=0, photos_with_new=0, errors=0, scope="library"), "library", on_found)
+    jobs.submit("facedetect", job)
+    return True
+
+
+def _launch(photos: list, scope: str, after) -> int:
     gen = progress.start(len(photos), running=bool(photos), added=0, photos_with_new=0, errors=0, scope=scope)
-    if not photos:
-        return 0
+    if photos:
+        jobs.submit("facedetect", lambda: _run(photos, gen, scope, after))
+    return len(photos)
+
+
+def _run(photos: list, gen: int, scope: str, after):
+    """One run, as the queue's job: detect, report, and what follows (after: when faces were added)."""
+    shown = {"at": time.time(), "added": 0}
+    total = {}
 
     def on_batch(n, added, with_new, errors):
         progress.step(n)
         progress["added"] += added
         progress["photos_with_new"] += with_new
         progress["errors"] = errors
+        if progress["added"] > shown["added"] and time.time() - shown["at"] > SHOW_EVERY:
+            shown.update(at=time.time(), added=progress["added"])
+            events.after_photo_write()  # the faces found so far, on the pages now rather than when a long run ends (called inside the library being looked at)
 
-    def job():
-        try:
-            detect(photos, gen, on_batch)
-        except Exception as e:
-            log.warning("face detection stopped: %s", e, exc_info=True)
-            progress.fail(e)
-        finally:
-            progress.finish(gen)
-            if after:
-                after()
-    jobs.submit("facedetect", job)
-    return len(photos)
+    try:
+        total = detect(photos, gen, on_batch)
+    except Exception as e:
+        log.warning("face detection stopped: %s", e, exc_info=True)
+        progress.fail(e)
+    finally:
+        mine = not progress.cancelled(gen)  # (a newer run took over otherwise: it reports, and ends with this same look)
+        progress.finish(gen)
+        if after and (total.get("added") or (mine and progress["added"])):
+            after(sorted(total.get("libraries", ())))
+        if mine and (_again["asked"] or scope != "library"):  # a folder or a selection was looked at: the library's new photos still wait
+            _again["asked"] = False
+            auto()

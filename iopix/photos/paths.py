@@ -1,4 +1,4 @@
-"""Where a photo's companions live: its sidecar (digiKam's two naming schemes) and the viewer's backup copies of
+"""Where a photo's companions live: its sidecar (photo.jpg.xmp, or photo.xmp found beside it) and the backup copies of
 the sidecar and of the file. A leaf module: edits, scanner, metaedit, versions, importer and the rest import it
 without pulling the whole editing machinery (and its imports) in."""
 import os
@@ -12,8 +12,8 @@ FILE_BACKUP_DIR = config.DATA_DIR / "file-backups"  # originals of image files b
 
 
 def rel(path: str) -> Path:
-    """Where a library file sits below PHOTOS_ROOT (or below the filesystem root, for
-    files outside it): the layout both backup folders mirror."""
+    """Where a file's backups sit inside a backup folder: below the configured photos folder for a file in it (the
+    layout both backup folders mirror), below the filesystem root for any other (a second library folder)."""
     try:
         return Path(path).resolve().relative_to(config.PHOTOS_ROOT)
     except ValueError:
@@ -22,7 +22,7 @@ def rel(path: str) -> Path:
 
 def on_disk(path: str):
     """Where this file really is: the path itself, or the same name spelled in the folder with its accents composed
-    the other way (NFC/NFD: a Mac writes "é" as e plus an accent, digiKam and most programs as one character; Linux
+    the other way (NFC/NFD: a Mac writes "é" as e plus an accent, most programs as one character; Linux
     keeps the two apart, macOS does not); None when neither is there."""
     if os.path.exists(path):
         return path
@@ -48,18 +48,8 @@ def file_backup_path(photo_path: str) -> Path:
 
 
 def sidecar_candidates(photo_path: str) -> tuple:
-    """(photo.jpg.xmp, photo.xmp): digiKam's default sidecar name, and its "compatible file name" option."""
+    """(photo.jpg.xmp, photo.xmp): the name ioPix gives a sidecar, and the one other programs often use."""
     return photo_path + ".xmp", os.path.splitext(photo_path)[0] + ".xmp"
-
-
-def compat_naming() -> bool:
-    """Write new sidecars as photo.xmp (digiKam's "compatible file name" setting): SIDECAR_COMPAT=1 or the setting."""
-    if config.sidecar_compat_env():
-        return True
-    try:
-        return config.live_flag("SIDECAR_COMPAT")
-    except Exception:
-        return False
 
 
 def compat_owner(photo_path: str) -> bool:
@@ -96,10 +86,10 @@ def sidecar_beside(sidecar, photo, new_photo) -> str:
 
 def sidecar_path(photo_path: str) -> str:
     """The sidecar this photo uses: the one that exists (photo.jpg.xmp first, then photo.xmp when it is this
-    photo's alone), else the name a new one gets (compatible naming when that setting is on)."""
+    photo's alone), else the name a new one gets: photo.jpg.xmp."""
     a, b = sidecar_candidates(photo_path)
     if os.path.isfile(a):
         return a
     if os.path.isfile(b) and compat_owner(photo_path):
         return b
-    return b if compat_naming() else a
+    return a

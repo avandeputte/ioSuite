@@ -24,7 +24,7 @@ try:
 except Exception:  # HEIC files will fall back to a placeholder
     pillow_heif = None
 
-from iopix import config, jobs
+from iopix import config, jobs, libraries
 from iopix.photos import edits
 from iopix.ai import smartcrop
 
@@ -281,8 +281,15 @@ class Prewarmer:
         self.running = False
         self.started = self.last = None   # unix times: job start, last finished item (progress visibility)
         self.current = {}                 # thread name -> path being worked on right now
+        self.whose = {}                   # thread name -> the library that file is of
         self.started_on = {}              # thread name -> when it started on that file (the slow-file warning)
         self._gen = 0
+
+    def working_on(self, n: int = 3) -> list:
+        """The files being worked on right now, for the status of the library asked from: the family's files and
+        that library's own, never the name of a file somebody else keeps to themselves."""
+        here = (libraries.FAMILY, libraries.current.get())
+        return [path for name, path in list(self.current.items()) if self.whose.get(name, libraries.FAMILY) in here][:n]
 
     def start(self, photos: list[dict]):
         self._gen += 1
@@ -298,6 +305,7 @@ class Prewarmer:
         def work(p):
             if gen == self._gen:
                 name = threading.current_thread().name
+                self.whose[name] = p.get("library", libraries.FAMILY)
                 self.current[name] = p["path"]
                 self.started_on[name] = t0 = time.time()
                 try:
@@ -306,6 +314,7 @@ class Prewarmer:
                     log.warning("thumbnail: %s: %s", p["path"], e)
                 finally:
                     self.current.pop(name, None)
+                    self.whose.pop(name, None)
                     self.started_on.pop(name, None)
                     if time.time() - t0 > 60:
                         log.warning("thumbnail: %s took %.0f s", p["path"], time.time() - t0)
@@ -367,7 +376,7 @@ def forget(photo_id: int):
 
 def true_size(path: str):
     """(width, height) of the picture as it is shown, from the file itself (the index has a placeholder 4x3 when
-    digiKam does not know the size); None when it cannot be read."""
+    the library does not know the size); None when it cannot be read."""
     try:
         with Image.open(path) as im:
             w, h = im.size

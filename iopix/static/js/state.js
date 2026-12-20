@@ -12,13 +12,18 @@ import { M, removeMap, showMap } from './map.js';
 import { renderFilters, toggleFilters } from './filters.js';
 import { LB, syncLightbox } from './lightbox.js';
 import { pollStatus } from './main.js';
+import { showOffers } from './library.js';
 
 /** Mutable state every module reads and writes (one object, so modules can assign it; ES module bindings cannot be
  *  assigned from outside). Each group of fields has one writer; the rest only read:
  *  - the session (users.js loadUser, after a sign-in or sign-out): USER, IS_ADMIN, USERS_EXIST, REQUIRE_LOGIN, VIA_PROXY;
+ *  - the libraries (main.js pollStatus): OWN_LIBRARY (the Family / Mine switch is offered), FAMILY_EDITING (this person
+ *    may change the family's library: gives photos to it, where others offer them), OFFERS (how many offers the Offers
+ *    page has for this person). Which library the tab shows is core.js LIB, sent with every request; EDITING is about it;
  *  - the server's status (main.js pollStatus, from /api/status and /api/meta): META, tagById, albumById, SEM, APP_STAMP,
- *    APP_VERSION, APP_COMMIT, APP_NAME, LOSSLESS, EDITING, WRITE_FILES, CAN_MANAGE, FACE_DETECT, SYNC_OFF, NO_DK, AUTO_DB,
- *    DIGIKAM_CHECK, PENDING, BOOTED, RELOAD_PENDING, STALE_VIEW, liveRedraw, quietUntil, pollTimer;
+ *    APP_VERSION, APP_COMMIT, APP_NAME, LOSSLESS, EDITING, WRITE_FILES, FACE_DETECT, BOOTED, RELOAD_PENDING,
+ *    STALE_VIEW, liveRedraw, staleKey, quietUntil, pollTimer, behindPolls, changeSeen (the count of the last change by a
+ *    page, an app or a tool that this page took note of);
  *  - the route and what is drawn (state.js onRoute and go): route, viewKey, drawnKey, lastHash, keepView, facetToken, placeRows;
  *  - editing helpers loaded on first use (editing.js): TEMPLATES, RECENT_TAGS, CONCEPTS (loadConcepts below), dragTag, manageTags;
  *  - the maps (map.js): MAPS, mapsLoaded, leafletP, clusterP; the search box (search.js): sgItems, sgSel, scrollRaf.
@@ -45,19 +50,17 @@ export const S = {
   USERS_EXIST: false,
   REQUIRE_LOGIN: false,
   BOOTED: false,
-  DIGIKAM_CHECK: 'pgrep',
   APP_VERSION: '',
   APP_COMMIT: '',
   APP_NAME: 'ioPix',
   LOSSLESS: null,
   EDITING: false,
+  OWN_LIBRARY: false,
+  FAMILY_EDITING: false,
+  OFFERS: 0,
   WRITE_FILES: false,
-  CAN_MANAGE: false,
   FACE_DETECT: false,
-  SYNC_OFF: false,
-  NO_DK: false,  // no digiKam database at all: the library lives only in iopix's own database
   manageTags: false,
-  PENDING: 0,
   pollTimer: 0,
   keepView: false,
   sgItems: [],
@@ -73,10 +76,12 @@ export const S = {
   placeRows: [],
   lastHash: null,  // the hash onRoute last drew (a link click fires popstate and hashchange for the same hash)
   liveRedraw: null,  // a list page the library changed under, waiting to be redrawn (main.js)
+  staleKey: null,  // the list page (its viewKey) a job or the file scanner changed the library under: drawn again at the next occasion
+  behindPolls: 0,  // how often in a row the page looked again shortly because the index was still taking a change in
   quietUntil: 0,  // until then (a minute after a move to the trash) the library's catching up redraws no page: the page already shows it
 };
 
-/** A person's badge picture; the version key busts the cache when digiKam's tag icon changes. */
+/** A person's badge picture; the version key busts the cache when the tag's icon changes. */
 export const faceUrl = (tagId) => `face/${tagId}?v=${S.tagById.get(tagId)?.icon || 0}`;
 // an account's avatar: the linked person's face badge from People, else the first letter
 export const avatarOf = (u, big) => u.person ? h('img', { class: 'avatar' + (big ? ' big' : ''), src: faceUrl(u.person), alt: '' }) : h('span', { class: 'avatar' + (big ? ' big' : '') }, u.name[0].toUpperCase());
@@ -100,10 +105,10 @@ export const NAV_MANAGE = [
 // occasional clean-up work, not browsing.
 // hash S.route name -> page renderer (function declarations are hoisted, so this can sit above them)
 export const VIEW_FNS = { photos: showPhotos, explore: showExplore, people: showPeople, places: showPlaces, folders: showFolders, albums: showAlbums, tags: showTags, map: showMap, duplicates: showDuplicates,
-  detected: showDetected, events: showEvents, history: showHistory, settings: showSettings, tools: showTools, consistency: showConsistency, quality: showQuality, trash: showTrash, import: showImport, faces: showFaces, datesuggest: showDateSuggest, placesuggest: showPlaceSuggest, jerseys: showJerseys, clothing: showClothing, rotation: showRotation, damaged: showDamaged };
+  detected: showDetected, events: showEvents, history: showHistory, settings: showSettings, tools: showTools, consistency: showConsistency, quality: showQuality, trash: showTrash, import: showImport, offers: showOffers, faces: showFaces, datesuggest: showDateSuggest, placesuggest: showPlaceSuggest, jerseys: showJerseys, clothing: showClothing, rotation: showRotation, damaged: showDamaged };
 const VIEWS = Object.keys(VIEW_FNS);
 const PARAM_VIEWS = ['places', 'faces', 'history', 'import'];  // views whose own query parameters (not photo filters) pick what they show
-// favorites and app albums (stored by the app, not in digiKam)
+// favorites and app albums
 export const ST = { rev: -1, fav: new Set(), albums: [], searches: [] };
 
 
@@ -158,7 +163,7 @@ export async function loadSuite() {
 }
 /** The sidebar's mark: a button that opens the menu where there are other apps, with the name beside it as the link
  *  to Explore; alone, mark and name are one link. */
-export function drawBrand() {
+function drawBrand() {
   frame.closeSuite();
   const old = document.querySelector('#nav .navhead .brand');
   if (!old) return;
@@ -254,10 +259,11 @@ export function onRoute() {
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.v === cur));
   $('#nav .navmore')?.classList.toggle('on', MORE_VIEWS.includes(cur));
   renderChips();
-  if (key !== S.viewKey) {
+  if (key !== S.viewKey || key === S.staleKey) {
     // the page on screen drawn again (after an edit, a library update, closing the viewer on a list that changed
     // meanwhile): it keeps its place, the selection and the focus, and the photos grid keeps the same photo at the same height
     const again = key === S.drawnKey;
+    S.staleKey = null;
     const quiet = S.keepView || again;
     S.viewKey = key; S.drawnKey = key;
     const kept = again && S.route.view !== 'photos' ? { nodes: [...main.childNodes], top: main.scrollTop } : null;

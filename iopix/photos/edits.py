@@ -1,57 +1,50 @@
-"""Metadata editing, written to digiKam's XMP sidecar files (and, when the
-owner turns that setting on, into JPEG/PNG/TIFF/WebP files as well, like
-digiKam's "sidecar and file" mode).
+"""Metadata editing. The library holds a photo's metadata; every change is saved there first, at once, and
+then copied to the photo's XMP sidecar file (and, when the owner turns that setting on, into JPEG/PNG/TIFF/WebP
+files as well), so the folders carry it on their own.
 
 An edit:
-  1. backs up whatever is about to be rewritten, once, before the viewer's
-     first change to it: sidecars into data/sidecar-backups and image files
-     into data/file-backups, both mirroring the album folders;
-  2. rewrites it with one exiftool run, setting the same fields digiKam writes;
-  3. is remembered in the viewer's own database (appdb.py) so the viewer shows the
-     new values right away. digiKam sees them after "Reread Metadata From File", or after
-     "Apply to digiKam database" (dbsync) writes them into its database; once
-     the database agrees the remembered edit is dropped automatically.
+  1. is written into the library in one transaction, and the search index follows in place;
+  2. backs up whatever is about to be rewritten, once, before the first change to it: sidecars into
+     data/sidecar-backups and image files into data/file-backups, both mirroring the photo folders;
+  3. rewrites sidecar and file with one exiftool run. A sidecar that could not be written does not undo the
+     edit: the photo is reported, and the consistency report lists it until the sidecar is written again.
 
-Editable: rating, pick label, color label, title, caption, date taken, GPS
-position, metadata template and keyword tags. Face regions are written by
-facemgr, through the same exiftool choke point (`run_exiftool`), which is the
-only place files are rewritten and therefore where every backup is taken.
+Editable: rating, title, caption, date taken, GPS position, metadata template and keyword tags. Face regions
+are written by facemgr, through the same exiftool choke point (`run_exiftool`), which is the only place files
+are rewritten and therefore where every backup is taken.
 """
 import os
 import shutil
 import subprocess
 import tempfile
-import time
-from pathlib import Path
+import threading
 
-from iopix import config
-from iopix.digikam import dkdb
+from iopix import config, events, libraries
+from iopix.library import db as libdb, writes
 from iopix.data import index
-from iopix.digikam.dkdb import chunked, in_chunks
+from iopix.library.db import chunked, in_chunks
 from iopix.photos import consistency, dateprecision, pixelguard
-# the pending store, the backups and the path helpers were split out of this module; callers keep
-# using their edits.* names (facemgr takes edits.lock, routes edits.pending_count, importer edits.SKELETON...)
+# the backups and the path helpers were split out of this module; callers keep using their edits.* names
 from iopix.photos.paths import BACKUP_DIR, FILE_BACKUP_DIR, rel, backup_path, file_backup_path, sidecar_path
 from iopix.photos.backups import MIN_FREE_BYTES, SKELETON, backup_original, move_backups, ensure_backup, prepare
-from iopix.photos.pending import (lock, signature, signature_of, save_pending, pending, pending_one, pending_stamps, drop_pending_tag, pending_count,
-                                newest_pending, forget, remap_pending_tags, drop_pending_fields, resolved)
 
 __all__ = [  # this module's own API, then the names callers still reach through edits.* after the split
-    "EXIFTOOL", "TEMPLATE_FIELDS", "COLOR_TEXT", "MS_RATING", "INFILE_EXT", "exiftool_cmd", "available", "init",
-    "acdsee_categories", "write_args", "digikam_tag_paths", "run_exiftool", "writes_files", "can_write_file", "effective_tags",
-    "apply", "recheck", "rewrite_tags", "db_state", "revert",
+    "EXIFTOOL", "TEMPLATE_FIELDS", "MS_RATING", "INFILE_EXT", "exiftool_cmd", "available", "lock",
+    "acdsee_categories", "write_args", "run_exiftool", "writes_files", "can_write_file",
+    "apply", "recheck", "rewrite_tags", "library_state",
     "BACKUP_DIR", "FILE_BACKUP_DIR", "rel", "backup_path", "file_backup_path", "sidecar_path",
     "MIN_FREE_BYTES", "SKELETON", "backup_original", "move_backups", "ensure_backup", "prepare",
-    "lock", "signature", "signature_of", "save_pending", "pending", "pending_one", "pending_stamps", "drop_pending_tag", "pending_count", "newest_pending",
-    "forget", "remap_pending_tags", "drop_pending_fields", "resolved",
 ]
+
+# Re-entrant: apply() holds it from the library write to the sidecar write, and run_exiftool() takes it too, so
+# two exiftool processes never rewrite the same file at once
+lock = threading.RLock()
 
 
 
 def _find_exiftool():
     env = config.EXIFTOOL
-    # any exiftool works (apt/brew/pip); digiKam's bundled copy is only a convenient fallback on a Mac
-    for cand in (env, shutil.which("exiftool"), "/Applications/digiKam.org/digikam.app/Contents/bin/exiftool"):
+    for cand in (env, shutil.which("exiftool")):
         if cand and os.path.isfile(cand):
             return cand
     return None
@@ -73,19 +66,13 @@ def available() -> bool:
     return bool(EXIFTOOL) and config.EDITING
 
 
-def init():
-    pass  # the edits table is part of the schema appdb.ensure_schema keeps (state.init)
-
-
 # --------------------------------------------------------------------------
-# What gets written. This mirrors digiKam 9.1 (DMetadata::setItemRating,
-# setItemPickLabel, setItemColorLabel, setItemTitles, setItemComments,
-# setItemTagsPath and setACDSeeTagsPath, with digiKam's default namespace
-# list): every namespace digiKam writes is written, with the same values.
+# What gets written: each value goes into every XMP field (and, in files, every EXIF and IPTC field) that photo
+# programs commonly read it from, so the photo says the same thing wherever it is opened.
 # --------------------------------------------------------------------------
 
-# Metadata template fields (digiKam's Template): property name in ImageCopyright -> XMP tag,
-# in-file tag(s). dc:creator is a list, dc:rights a language alternative.
+# Metadata template fields: property name in pix_photo_credits -> XMP tag, in-file tag(s).
+# dc:creator is a list, dc:rights a language alternative.
 TEMPLATE_FIELDS = {
     "creator": ("XMP-dc:Creator", ["IFD0:Artist", "IPTC:By-line", "XMP-tiff:Artist"]),
     "copyrightNotice": ("XMP-dc:Rights", ["IFD0:Copyright", "IPTC:CopyrightNotice", "XMP-tiff:Copyright"]),
@@ -103,14 +90,13 @@ TEMPLATE_FIELDS = {
     "creatorContactInfo.email": ("XMP-iptcCore:CreatorWorkEmail", []),
     "creatorContactInfo.webUrl": ("XMP-iptcCore:CreatorWorkURL", []),
 }
-COLOR_TEXT = ["NoColor", "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Gray", "Black", "White"]
 MS_RATING = [0, 1, 25, 50, 75, 99]
-# Formats digiKam (Exiv2) can write metadata into; everything else is sidecar-only there too.
+# Formats metadata is written into; everything else has a sidecar only.
 INFILE_EXT = {".jpg", ".jpeg", ".jpe", ".png", ".tif", ".tiff", ".webp"}
 
 
 def acdsee_categories(tag_paths: list) -> str:
-    """Port of DMetadata::setACDSeeTagsPath."""
+    """The tag paths as ACDSee's nested <Categories> XML: a parent holds its children, the assigned one is marked."""
     cat = '<Category Assigned="%d">'
     xml = []
     for path in tag_paths:
@@ -153,45 +139,34 @@ def _dedupe(items: list) -> list:
 
 def write_args(ch: dict, tag_paths, in_file: bool) -> list:
     """exiftool arguments for the changed components. `tag_paths` is the photo's
-    complete tag list after the change (digiKam always writes the full list),
+    complete tag list after the change (the full list is always written),
     or None when tags are not being changed. `in_file` adds the EXIF, IPTC and
-    JPEG-comment fields digiKam writes into image files."""
+    JPEG-comment fields image files carry."""
     a = []
     if "rating" in ch:
         r = max(0, min(5, int(ch["rating"])))
         a += _set("XMP-xmp:Rating", r) + _set("XMP-acdsee:Rating", r) + _set("XMP-microsoft:RatingPercent", MS_RATING[r])
         if in_file:
             a += _set("IFD0:Rating", r) + _set("IFD0:RatingPercent", MS_RATING[r])
-    if "pick" in ch:
-        p = int(ch["pick"])
-        a += _set("XMP-digiKam:PickLabel", p if p > 0 else "")
-        a += _set("XMP-xmpDM:Pick", {3: 1, 1: -1}.get(p, ""))
-        a += _set("XMP-xmpDM:Good", {3: "True", 1: "False"}.get(p, ""))
-    if "color" in ch:
-        c = int(ch["color"])
-        a += _set("XMP-digiKam:ColorLabel", c) + _set("XMP-xmp:Label", COLOR_TEXT[c]) + _set("XMP-photoshop:Urgency", c)
     if "title" in ch:
         t = ch["title"] or ""
         a += _set("XMP-dc:Title-x-default", t) + _set("XMP-acdsee:Caption", t)  # x-default only: other languages stay
         if in_file:
             a += _set("IPTC:ObjectName", t[:64] if t.isprintable() else "")
-            a += _set("IFD0:XPTitle", "")  # digiKam removes it unless it writes through exiftool
+            a += _set("IFD0:XPTitle", "")  # Windows' own copy would keep the old title
     if "caption" in ch:
         c = ch["caption"] or ""
-        a += _set("XMP-digiKam:CaptionsAuthorNames", "")
-        a += _set("XMP-digiKam:CaptionsDateTimeStamps", ch.get("caption_date", "") if c else "")
-        # the x-default entry only: a caption in another language stays, as digiKam keeps it
+        # the x-default entry only: a caption in another language stays
         a += (_set("XMP-dc:Description-x-default", c) + _set("XMP-exif:UserComment-x-default", c) + _set("XMP-tiff:ImageDescription-x-default", c)
               + _set("XMP-acdsee:Notes", c) + _set("XMP-acdsee:Author", ""))
         if in_file:
             a += (_set("File:Comment", c) + _set("IFD0:ImageDescription", c) + _set("ExifIFD:UserComment", c)
                   + _set("IFD0:XPComment", "") + _set("IPTC:Caption-Abstract", c[:2000]))
-    if "taken" in ch:  # MetaEngine::setImageDateTime(dt, setDateTimeDigitized=False), as MetadataHub calls it
+    if "taken" in ch:  # the date taken; the date digitized stays
         t = ch["taken"]  # "YYYY-MM-DDTHH:MM:SS"
         x = t.replace("-", ":", 2).replace("T", " ")  # exiftool's form
         a += (_set("XMP-exif:DateTimeOriginal", t) + ([] if "date_precision" in ch else _set("XMP-photoshop:DateCreated", t)) + _set("XMP-tiff:DateTime", t)
               + _set("XMP-xmp:CreateDate", t) + _set("XMP-xmp:ModifyDate", t) + _set("XMP-xmp:MetadataDate", t))
-        # (digiKam's Exiv2 also writes Xmp.video dates; exiftool has no such namespace, and the dates above carry it)
         if in_file:
             a += (_set("IFD0:ModifyDate", x) + _set("ExifIFD:DateTimeOriginal", x)
                   + _set("IPTC:DateCreated", x[:10]) + _set("IPTC:TimeCreated", x[11:19] + "+00:00"))
@@ -199,12 +174,12 @@ def write_args(ch: dict, tag_paths, in_file: bool) -> list:
         v = dateprecision.xmp_date(ch["date_precision"], ch.get("taken"))
         if v is not None:
             a += _set("XMP-photoshop:DateCreated", v)
-    if "gps" in ch:  # MetaEngine::setGPSInfo / removeGPSInfo
+    if "gps" in ch:
         g = ch["gps"]
         if g:
             lat, lon = float(g["lat"]), float(g["lon"])
             la, lo = f"{abs(lat):.8f} {'N' if lat >= 0 else 'S'}", f"{abs(lon):.8f} {'E' if lon >= 0 else 'W'}"
-            # a new position replaces the old one whole (heading, GPS time, precision...), as digiKam's database does
+            # a new position replaces the old one whole (heading, GPS time, precision...), as the library's row does
             a += ["-XMP-exif:GPS*="] + (["-GPS:all="] if in_file else [])
             a += _set("XMP-exif:GPSLatitude", la) + _set("XMP-exif:GPSLongitude", lo)
             if g.get("alt") is not None:
@@ -227,7 +202,7 @@ def write_args(ch: dict, tag_paths, in_file: bool) -> list:
             a += ["-XMP-exif:GPS*="]
             if in_file:
                 a += ["-GPS:all="]
-    if "template" in ch:  # DMetadata::setMetadataTemplate; an empty value removes the field
+    if "template" in ch:  # an empty value removes the field
         for prop, (xmp, infile) in TEMPLATE_FIELDS.items():
             if prop not in ch["template"]:
                 continue
@@ -240,7 +215,7 @@ def write_args(ch: dict, tag_paths, in_file: bool) -> list:
         paths = _dedupe(tag_paths)
         leaves = _dedupe([p.rsplit("/", 1)[-1] for p in paths])
         bars = [p.replace("/", "|") for p in paths]
-        a += (_set("XMP-digiKam:TagsList", paths) + _set("XMP-microsoft:LastKeywordXMP", paths)
+        a += (_set("XMP-microsoft:LastKeywordXMP", paths)
               + _set("XMP-lr:HierarchicalSubject", bars) + _set("XMP-mediapro:CatalogSets", bars)
               + _set("XMP-acdsee:Categories", acdsee_categories(paths)) + _set("XMP-dc:Subject", leaves))
         if in_file:
@@ -248,28 +223,6 @@ def write_args(ch: dict, tag_paths, in_file: bool) -> list:
     if in_file and any(x.startswith("-IPTC:") for x in a):
         a.append("-IPTC:CodedCharacterSet=UTF8")
     return a
-
-
-def digikam_tag_paths(photo_ids: list) -> dict:
-    """{photo id: [tag paths]} straight from digiKam's database (read-only):
-    every assigned tag digiKam itself would write, i.e. all but its internal ones.
-    From the viewer's copy of the library when digiKam's database cannot be read."""
-    if not dkdb.sync_enabled() or index.offline["since"]:
-        return index.mirror_tag_paths(photo_ids)
-    try:
-        src = dkdb.connect(write=False)
-    except index.SOURCE_ERRORS:
-        return index.mirror_tag_paths(photo_ids)
-    try:
-        tags = dkdb.tag_tree(src)
-        internal = {r[0] for r in src.execute("SELECT tagid FROM TagProperties WHERE property = 'internalTag'")}
-        out = {}
-        for iid, tid in in_chunks(src, "SELECT imageid, tagid FROM ImageTags WHERE imageid IN ({ids})", map(int, photo_ids)):
-            if tid in tags and tid not in internal:
-                out.setdefault(iid, []).append(dkdb.tag_path(tags, tid))
-        return {iid: out.get(iid, []) for iid in (int(x) for x in photo_ids)}
-    finally:
-        src.close()
 
 
 def _cstr(arg: str) -> str:
@@ -338,9 +291,6 @@ def _run_exiftool(jobs: list, undone: list = None) -> list:
         if undone is not None:
             undone.extend(damaged)
         jobs = [j for j in jobs if j[0] not in damaged]
-    for target, _ in jobs:
-        if target.endswith(".xmp"):
-            _keep_exiv2_namespace(target)
     if res.returncode == 0:
         return skipped
     err = res.stderr or ""
@@ -348,27 +298,8 @@ def _run_exiftool(jobs: list, undone: list = None) -> list:
     return skipped + (failed or [t for t, _ in jobs])
 
 
-def _keep_exiv2_namespace(sidecar: str):
-    """exiftool "corrects" the MicrosoftPhoto namespace URI by dropping its trailing
-    slash, but Exiv2 (and so digiKam) knows that namespace with the slash. Put it back
-    so digiKam keeps reading MicrosoftPhoto fields from sidecars the viewer wrote."""
-    try:
-        with open(sidecar, encoding="utf-8") as f:
-            text = f.read()
-        fixed = text.replace("xmlns:MicrosoftPhoto='http://ns.microsoft.com/photo/1.0'",
-                             "xmlns:MicrosoftPhoto='http://ns.microsoft.com/photo/1.0/'")
-        if fixed != text:
-            tmp = sidecar + ".viewer-tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(fixed)
-            shutil.copystat(sidecar, tmp)
-            os.replace(tmp, sidecar)
-    except (OSError, UnicodeError):
-        pass
-
-
 def writes_files() -> bool:
-    """User setting: also write into the image files, like digiKam's 'sidecar and file' mode."""
+    """User setting: also write into the image files."""
     return config.live_flag("WRITE_FILES")
 
 
@@ -376,51 +307,26 @@ def can_write_file(path: str) -> bool:
     return os.path.splitext(path)[1].lower() in INFILE_EXT and os.access(path, os.W_OK)
 
 
-def _merge(old: dict, ch: dict) -> dict:
-    out = dict(old)
-    for k in ("rating", "pick", "color", "title", "caption", "caption_date", "taken", "gps", "date_precision"):
-        if k in ch:
-            out[k] = ch[k]
-    if "template" in ch:
-        out["template"] = {**out.get("template", {}), **ch["template"]}
-    add, rem = set(out.get("add_tags", [])), set(out.get("remove_tags", []))
-    for t in ch.get("add_tags", []):
-        add.add(t)
-        rem.discard(t)
-    for t in ch.get("remove_tags", []):
-        rem.add(t)
-        add.discard(t)
-    out["add_tags"], out["remove_tags"] = sorted(add), sorted(rem)
-    return out
-
-
-def effective_tags(db_paths: list, edit: dict) -> list:
-    rem = set(edit.get("remove_tags", []))
-    return [t for t in db_paths if t not in rem] + [t for t in edit.get("add_tags", []) if t not in db_paths]
-
-
 def apply(photos: list, changes: dict, per_photo: dict = None) -> dict:
-    """photos: [{id, path}]. Writes the changes to each photo's sidecar and, if
-    the user turned that on, into the image file as well. per_photo: {id: changes}
-    overriding `changes` for that photo (used for date shifts)."""
+    """photos: [{id, path}]. Saves the changes in the library, then writes them to each photo's sidecar and, if the
+    user turned that on, into the image file as well. per_photo: {id: changes} overriding `changes` for that photo
+    (used for date shifts). A photo in `failed` with "saved" set has the change in the library; only its sidecar
+    or file could not be written."""
     if not available():
         raise RuntimeError("Editing is not available (exiftool not found or EDITING=0)")
     changes = dict(changes)
     per_photo = dict(per_photo or {})
     shift = changes.pop("shift", None)
-    if "caption" in changes:
-        changes["caption_date"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     in_files = writes_files()
-    ok, failed = [], []
-    before = _current_values([p["id"] for p in photos])  # for the change log: what each field was
-    snaps = {}
+    failed, snaps = [], {}
+    from iopix.photos import history  # lazy: photos.history -> photos.edits would be an import cycle
     with lock:
-        old = pending()
-        if shift:  # each photo's own date moved, from its latest value (a pending one, else digiKam's), under the lock
+        before = _current_values([p["id"] for p in photos])  # for the change log: what each field was
+        if shift:  # each photo's own date moved, from the one the library holds now, under the lock
             from datetime import datetime, timedelta
-            fresh = db_state([p["id"] for p in photos if "taken" not in old.get(p["id"], {})])
+            now = library_state([p["id"] for p in photos])
             for p in photos:
-                base = old.get(p["id"], {}).get("taken") or (fresh.get(p["id"]) or {}).get("taken")
+                base = (now.get(p["id"]) or {}).get("taken")
                 if not base:
                     continue  # no date to shift: left out
                 try:
@@ -431,20 +337,28 @@ def apply(photos: list, changes: dict, per_photo: dict = None) -> dict:
             if not photos:
                 return {"edited": 0, "failed": [], "files": in_files}
         mine = {p["id"]: {**changes, **per_photo.get(p["id"], {})} for p in photos}
-        merged = {pid: _merge(old.get(pid, {}), ch) for pid, ch in mine.items()}
-        tags_changed = bool(changes.get("add_tags") or changes.get("remove_tags"))
-        db_tags = digikam_tag_paths([p["id"] for p in photos]) if tags_changed else {}
-        jobs, owner = [], {}
+        present = []
         for p in photos:
+            if os.path.isfile(p["path"]):
+                present.append(p)
+            else:
+                failed.append({"id": p["id"], "error": str(FileNotFoundError(p["path"]))})
+        res = writes.apply_edits({p["id"]: mine[p["id"]] for p in present})
+        failed += [{"id": s["id"], "error": s["reason"]} for s in res["skipped"]]
+        ok = res["applied"]
+        saved = set(ok)
+        tags_changed = bool(changes.get("add_tags") or changes.get("remove_tags"))
+        tags = index.tag_paths(ok) if tags_changed and ok else {}  # each photo's whole tag list, as the library holds it now
+        jobs, owner = [], {}
+        for p in present:
+            if p["id"] not in saved:
+                continue
             try:
-                if not os.path.isfile(p["path"]):
-                    raise FileNotFoundError(p["path"])
                 side = prepare(p["path"])
             except OSError as e:
-                failed.append({"id": p["id"], "error": str(e)})
+                failed.append({"id": p["id"], "error": f"saved, but the sidecar could not be written: {e}", "saved": True})
                 continue
-            paths = effective_tags(db_tags.get(p["id"], []), merged[p["id"]]) if tags_changed else None
-            from iopix.photos import history  # lazy: photos.history -> photos.edits would be an import cycle
+            paths = tags.get(p["id"], []) if tags_changed else None
             snaps[p["id"]] = history.snapshot(p["id"], side)
             jobs.append((side, write_args(mine[p["id"]], paths, False)))
             owner[side] = p["id"]
@@ -452,40 +366,40 @@ def apply(photos: list, changes: dict, per_photo: dict = None) -> dict:
                 jobs.append((p["path"], write_args(mine[p["id"]], paths, True)))
                 owner[p["path"]] = p["id"]
         bad_targets = set(run_exiftool(jobs))
-        # the sidecar is the copy digiKam reads; when only the image file could not be written, the edit stands
-        # (and is reported), instead of leaving a changed sidecar behind an edit called failed
         bad = {owner[t] for t in bad_targets if t.endswith(".xmp")}
         file_bad = [owner[t] for t in bad_targets if not t.endswith(".xmp") and owner[t] not in bad]
-        failed += [{"id": i, "error": "exiftool could not write this file"} for i in bad]
-        failed += [{"id": i, "error": "saved in the sidecar, but the image file could not be written", "sidecar": True} for i in file_bad]
-        ok = [i for i in dict.fromkeys(owner.values()) if i not in bad]
+        failed += [{"id": i, "error": "saved, but the sidecar could not be written", "saved": True} for i in bad]
+        failed += [{"id": i, "error": "saved, but the image file could not be written", "saved": True} for i in file_bad]
         if ok:
-            save_pending([(pid, merged[pid]) for pid in ok])
+            written = {owner[t] for t in owner if t.endswith(".xmp")} - bad
+            into = {owner[t] for t in owner if not t.endswith(".xmp")} - set(file_bad)
+            writes.stamp_files([(p["id"], p["path"]) for p in present if p["id"] in written | into], into)  # ioPix's own write: nothing for the file scanner to read again
             recheck(ok)
     _log_edits(ok, photos, mine, before, snaps, in_files)
+    if ok:  # the index takes the change in before the caller answers; a large run is left to the look that follows
+        (events.after_photo_write if len(ok) <= index.PATCH_MAX else events.kick)()
     return {"edited": len(ok), "failed": failed, "files": in_files}
 
 
 def _current_values(ids: list) -> dict:
-    """{photo: {rating, title, caption, taken, gps, pick, color, tags, date_precision}} as the viewer shows them now."""
+    """{photo: {rating, title, caption, taken, gps, tags, date_precision}} as the index shows them now."""
     out = {}
-    if not ids or not config.INDEX_DB.exists():
+    if not ids or not libraries.index_path().exists():
         return out
     con = index.open_index()
     try:
         for part in chunked(ids, 500):
             chunk = ",".join(str(int(x)) for x in part)
-            for pid, rating, title, caption, taken, lat, lon, alt, pick, color in con.execute(
-                    f"SELECT id, rating, title, caption, taken, lat, lon, alt, pick, color FROM photos WHERE id IN ({chunk})"):
+            for pid, rating, title, caption, taken, lat, lon, alt, dprec in con.execute(
+                    f"SELECT id, rating, title, caption, taken, lat, lon, alt, dprec FROM photos WHERE id IN ({chunk})"):
                 out[pid] = {"rating": max(rating or 0, 0), "title": title or "", "caption": caption or "", "taken": taken,
-                            "gps": {"lat": lat, "lon": lon, "alt": alt} if lat is not None else None, "pick": pick, "color": color, "tags": []}
+                            "gps": {"lat": lat, "lon": lon, "alt": alt} if lat is not None else None, "tags": [],
+                            "date_precision": dateprecision.NAMES.get(dprec, "exact")}
             for pid, full in con.execute(f"SELECT pt.photo_id, t.full FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id IN ({chunk})"):
                 if pid in out:
                     out[pid]["tags"].append(full)
     finally:
         con.close()
-    for v in out.values():
-        v["date_precision"] = dateprecision.of_paths(v["tags"]) or "exact"
     return out
 
 
@@ -497,14 +411,14 @@ def _log_edits(ok: list, photos: list, mine: dict, before: dict, snaps: dict, in
         ch, b = mine[pid], before.get(pid, {})
         undo = {}
         for f, v in ch.items():
-            if f in ("rating", "pick", "color", "title", "caption", "taken", "gps", "date_precision") and f in b:
+            if f in ("rating", "title", "caption", "taken", "gps", "date_precision") and f in b:
                 undo[f] = b[f]
         if ch.get("add_tags"):
             undo["remove_tags"] = [t for t in ch["add_tags"] if t not in b.get("tags", [])]
         if ch.get("remove_tags"):
             undo["add_tags"] = [t for t in ch["remove_tags"] if t in b.get("tags", [])]
         rows.append({"photo_id": pid, "action": "edit", "summary": history.describe_edit(b, ch),
-                     "details": {"before": {k: b.get(k) for k in ch if k in b}, "after": {k: v for k, v in ch.items() if k != "caption_date"},
+                     "details": {"before": {k: b.get(k) for k in ch if k in b}, "after": dict(ch),
                                  "written_to": "sidecar and file" if in_files else "sidecar"},
                      "undo": undo or None, "sidecar": snaps.get(pid), "path": paths.get(pid)})
     history.record(rows)
@@ -519,106 +433,37 @@ def recheck(ids: list):
 
 
 def rewrite_tags(photos: list) -> list:
-    """Write each photo's complete, current tag list (from digiKam's database plus
-    pending viewer edits) to its sidecar, and to the file if enabled. Used after a
-    tag was renamed, moved or deleted. Returns the ids that failed."""
+    """Write each photo's complete, current tag list (as the library holds it) to its sidecar, and to the file if
+    enabled. Used after a tag was renamed, moved or deleted. Returns the ids that failed."""
     in_files = writes_files()
-    with lock:  # pending edits and digiKam's tags read and written as one step: an edit made meanwhile is not lost
-        old = pending()
-        db_tags = digikam_tag_paths([p["id"] for p in photos])
+    with lock:  # the tags read and the sidecars written as one step: an edit made meanwhile is not lost
+        tags = index.tag_paths([p["id"] for p in photos])
         jobs, owner = [], {}
         for p in photos:
             side = sidecar_path(p["path"])
-            paths = effective_tags(db_tags.get(p["id"], []), old.get(p["id"], {}))
+            paths = tags.get(p["id"], [])
             if os.path.isfile(side):
                 jobs.append((side, write_args({}, paths, False)))
                 owner[side] = p["id"]
             if in_files and os.path.isfile(p["path"]) and can_write_file(p["path"]):
                 jobs.append((p["path"], write_args({}, paths, True)))
                 owner[p["path"]] = p["id"]
-        return [owner[t] for t in run_exiftool(jobs)]
+        bad = [owner[t] for t in run_exiftool(jobs)]
+        into = {i for t, i in owner.items() if not t.endswith(".xmp")}
+        writes.stamp_files([(p["id"], p["path"]) for p in photos if p["id"] in owner.values() and p["id"] not in bad], into)
+        return bad
 
 
-def db_state(photo_ids: list) -> dict:
-    """{id: {rating, pick, color, title, caption, tags, taken, gps}} as digiKam's database holds them (read-only): what
-    a sidecar and file say once the viewer's own edits are taken back. gps is {lat, lon, alt} or None."""
+def library_state(photo_ids: list) -> dict:
+    """{id: {rating, title, caption, tags, taken, gps}} as the library holds them. gps is {lat, lon, alt} or None."""
     vals = consistency.db_values([int(i) for i in photo_ids])
     for v in vals.values():
         v["gps"] = None
-    try:
-        src = dkdb.connect(write=False)
-    except Exception:
-        return vals
+    src = libdb.connect()
     try:  # the position at full precision (db_values rounds it for comparing)
-        for pid, lat, lon, alt in in_chunks(src, "SELECT imageid, latitudeNumber, longitudeNumber, altitude FROM ImagePositions WHERE imageid IN ({ids})", map(int, photo_ids)):
+        for pid, lat, lon, alt in in_chunks(src, "SELECT photo_id, latitude, longitude, altitude FROM pix_photo_positions WHERE photo_id IN ({ids})", map(int, photo_ids)):
             if pid in vals and lat is not None and lon is not None:
                 vals[pid]["gps"] = {"lat": float(lat), "lon": float(lon), "alt": float(alt) if alt is not None else None}
     finally:
         src.close()
     return vals
-
-
-def _db_copyright(pid: int) -> dict:
-    """{property: value} of the photo's ImageCopyright rows in digiKam's database."""
-    try:
-        src = dkdb.connect(write=False)
-    except Exception:
-        return {}
-    try:
-        return {p: v or "" for p, v in src.execute("SELECT property, value FROM ImageCopyright WHERE imageid = ?", (int(pid),))}
-    finally:
-        src.close()
-
-
-def revert(photos: list) -> dict:
-    """Take back the viewer's edits that digiKam's database does not have yet: the sidecar (and the image file, when
-    the viewer wrote into it) get digiKam's values again for every field the edit changed, and the face regions and
-    tag list are rewritten from the database, so face changes made since (which are in the database) stay."""
-    done, failed = [], []
-    from iopix.faces import facemgr  # lazy: faces.facemgr -> photos.edits would be an import cycle
-    with lock:
-        edits = pending()
-        db = db_state([p["id"] for p in photos])
-        in_files = writes_files()
-        for p in photos:
-            pid, side = p["id"], sidecar_path(p["path"])
-            backup = backup_path(p["path"])
-            created = Path(str(backup) + ".created")
-            e = edits.get(pid)
-            if e is None and not backup.exists() and not created.exists():
-                continue
-            d = db.get(pid, {})
-            ch = {k: d.get(k) for k in ("rating", "pick", "color", "title", "caption") if k in (e or {})}
-            if e and "taken" in e and d.get("taken"):
-                ch["taken"] = d["taken"]
-            if e and "gps" in e:
-                ch["gps"] = d.get("gps")
-            if e and e.get("template"):
-                ch["template"] = {k: _db_copyright(pid).get(k, "") for k in e["template"]}
-            try:
-                jobs = []
-                if created.exists() and not backup.exists():
-                    if os.path.exists(side):
-                        os.remove(side)  # the viewer made it; digiKam never had one
-                    created.unlink()
-                elif ch and os.path.exists(side):
-                    jobs.append((side, write_args(ch, None, False)))
-                if ch and in_files and os.path.isfile(p["path"]) and can_write_file(p["path"]):
-                    jobs.append((p["path"], write_args(ch, None, True)))
-                if jobs and run_exiftool(jobs):
-                    raise OSError("exiftool could not write the earlier values back")
-                if jobs:  # the sidecar is as digiKam had it again; otherwise the pre-viewer copy is kept
-                    backup.unlink(missing_ok=True)
-                done.append(pid)
-            except OSError as e_:  # the edit stays remembered, so it can be retried
-                failed.append({"id": pid, "error": str(e_)})
-        forget(done)
-    # tags and faces: the database's, now that the edits are forgotten (one exiftool run for all)
-    paths = {p["id"]: p["path"] for p in photos}
-    keep = [pid for pid in done if pid in paths and os.path.exists(sidecar_path(paths[pid]))]
-    if keep:
-        facemgr.write_regions_many(keep)
-    from iopix.photos import history  # lazy: photos.history -> photos.edits would be an import cycle
-    history.record([{"photo_id": pid, "action": "revert", "summary": "Viewer edits undone: the sidecar (and file) say what digiKam's database says again",
-                     "path": paths.get(pid)} for pid in done])
-    return {"reverted": len(done), "failed": failed}

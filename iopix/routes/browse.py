@@ -17,10 +17,9 @@ from fastapi.responses import JSONResponse
 from fastapi.responses import Response
 
 from iopix.ai import analysis, concepts, moments
-from iopix import access, config, iocontact, users
-from iopix.photos import edits
+from iopix import access, config, iocontact, libraries, users
 from iopix.data import index, state as appstate, surfaced
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import in_chunks
 from iopix.ai.semantic import enabled as semantic_enabled, semantic
 from iopix.data.query import SORTS, timeline
 from iosuite_shared.http import jresp
@@ -31,7 +30,7 @@ from iopix.ai import clothing, dateclues, jerseys, rotation, videos
 from iopix.geo import placeguess
 from iopix.photos import dateprecision, versions
 from iopix.routes.faces import api_people_groups
-from iopix.data.index import REJECT_REASONS, parse_dt
+from iopix.data.index import REJECT_REASONS
 
 router = APIRouter()
 
@@ -130,14 +129,14 @@ def api_then_and_now(n: int = 3, person: int = None):
     try:
         rows = con.execute(
             "SELECT f.tag_id, t.name, min(p.ts), max(p.ts), count(*) FROM faces f JOIN photos p ON p.id = f.photo_id JOIN tags t ON t.id = f.tag_id "
-            "WHERE f.kind = 'confirmed' AND t.person = 1 AND p.video = 0 AND p.pick != 1 AND (p.dprec IS NULL OR p.dprec < 3) GROUP BY f.tag_id HAVING max(p.ts) - min(p.ts) >= ? "
+            "WHERE f.kind = 'confirmed' AND t.person = 1 AND p.video = 0 AND (p.dprec IS NULL OR p.dprec < 3) GROUP BY f.tag_id HAVING max(p.ts) - min(p.ts) >= ? "
             + ("AND f.tag_id = ? " if person else "") + "ORDER BY random() LIMIT ?", [3 * 365 * 86400] + ([int(person)] if person else []) + [max(1, min(int(n), 12))]).fetchall()
         pairs = []
         for tag, name, t0, t1, cnt in rows:
             ends = []
             for order in ("ASC", "DESC"):
                 r = con.execute("SELECT f.photo_id, p.ts, f.x, f.y, f.w, f.h FROM faces f JOIN photos p ON p.id = f.photo_id "
-                                f"WHERE f.tag_id = ? AND f.kind = 'confirmed' AND p.video = 0 AND p.pick != 1 AND (p.dprec IS NULL OR p.dprec < 3) "
+                                f"WHERE f.tag_id = ? AND f.kind = 'confirmed' AND p.video = 0 AND (p.dprec IS NULL OR p.dprec < 3) "
                                 f"ORDER BY p.ts {order}, f.w * f.h DESC LIMIT 1", (tag,)).fetchone()
                 ends.append({"photo": r[0], "ts": r[1], "rect": [r[2], r[3], r[4], r[5]]})
             pairs.append({"tag": tag, "name": name, "then": ends[0], "now": ends[1], "years": round((t1 - t0) / (365.25 * 86400), 1), "photos": cnt})
@@ -168,7 +167,7 @@ def api_photos(request: Request):
         # live index without a new version, and a browser that kept the old answer must not be told it is still good
         # the answer is fixed by the index version and the cache key: their hash is its ETag (304 while unchanged)
         etag = 'W/"' + hashlib.blake2b(f"{state['version']}|{key}".encode(), digest_size=12).hexdigest() + '"'
-        headers = {"Cache-Control": "private, no-cache", "ETag": etag, "Vary": "Accept-Encoding, Cookie"}
+        headers = {"Cache-Control": "private, no-cache", "ETag": etag, "Vary": "Accept-Encoding, Cookie, X-Library"}
         if etag in [t.strip() for t in request.headers.get("if-none-match", "").split(",")]:
             return Response(status_code=304, headers=headers)
         body = photos_cached(state["version"], key)
@@ -181,17 +180,17 @@ def api_photos(request: Request):
 
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=8)  # a version is one library's: the family's and the libraries of the people looking at theirs
 def _meta(version: str) -> dict:
     con = db()
     try:
         q = con.execute
         covers = {r[0]: r[1] for r in q(
-            "SELECT c.anc, p.id, max(p.rating * 1e11 + p.ts - (p.pick = 1) * 1e13) FROM tag_closure c "
+            "SELECT c.anc, p.id, max(p.rating * 1e11 + p.ts) FROM tag_closure c "
             "JOIN photo_tags pt ON pt.tag_id = c.tag JOIN photos p ON p.id = pt.photo_id "
             "WHERE p.video = 0 GROUP BY c.anc")}
         covers.update(tag_covers)
-        # a thumbnail chosen in digiKam (or here) beats the automatic pick
+        # a thumbnail someone chose beats the automatic pick
         covers.update({r[0]: r[1] for r in q("SELECT id, icon FROM tags WHERE icon IS NOT NULL")})
         # whose face to show for a people tag: its own, or its most-photographed member's
         faces = {r[0]: r[1] for r in q(
@@ -199,7 +198,7 @@ def _meta(version: str) -> dict:
             "GROUP BY tag_id) f ON f.tag_id = c.tag GROUP BY c.anc")}
         own = {r[0] for r in q("SELECT DISTINCT tag_id FROM faces")}
         tags = [{"id": r["id"], "pid": r["pid"], "name": r["name"], "full": r["full"], "person": r["person"],
-                 "n": r["n"], "nAll": r["n_all"], "cover": covers.get(r["id"]), "icon": r["icon"],
+                 "n": r["n"], "nAll": r["n_all"], "cover": covers.get(r["id"]), "icon": r["icon"], "own": r["own"],
                  "face": r["id"] if r["id"] in own else (faces.get(r["id"]) if r["full"].split("/")[0] == "People" else None)}
                 for r in q("SELECT * FROM tags ORDER BY name COLLATE NOCASE")]
         albums = [{"id": r["id"], "pid": r["pid"], "path": r["path"], "name": r["name"], "caption": r["caption"],
@@ -216,12 +215,10 @@ def _meta(version: str) -> dict:
             "cameras": counts("camera", "camera IS NOT NULL"), "lenses": counts("lens", "lens IS NOT NULL"),
             "formats": counts("fmt"), "creators": counts("creator", "creator IS NOT NULL"),
             "years": sorted(counts("year"), reverse=True), "ratings": counts("rating"),
-            "picks": counts("pick"), "colors": counts("color"),
             "total": tot[0], "videos": tot[1] or 0, "geotagged": tot[2] or 0,
             "tsMin": tot[3], "tsMax": tot[4], "bytes": tot[5] or 0,
-            "colorNames": index.COLORS,
             "places": [[r[0], r[1], r[2], r[3], r[4]] for r in q(
-                "SELECT place, region, country, count(*), id, max(ts - (pick = 1) * 1e11 - video * 1e11) FROM photos "
+                "SELECT place, region, country, count(*), id, max(ts - video * 1e11) FROM photos "
                 "WHERE place IS NOT NULL GROUP BY place, region, country ORDER BY 4 DESC")],
             "countries": counts("country", "country IS NOT NULL"),
         }
@@ -243,7 +240,7 @@ def api_facets(request: Request):
     who = f".u{(request.state.user or {}).get('id')}" if mine else ""
     rev = f".{appstate.rev}" if mine else ""  # only those depend on the viewer's own tables
     try:  # keyed by the index file's own time too: a rebuilt (or, in tests, patched) index is never answered from before
-        stamp = int(os.stat(config.INDEX_DB).st_mtime_ns) if config.INDEX_DB.exists() else 0
+        stamp = int(os.stat(libraries.index_path()).st_mtime_ns) if libraries.index_path().exists() else 0
         return jresp(request, _facets_cached(f"{state['version']}:{stamp}", f"{rev}{who}|{q}"))
     except sqlite3.OperationalError as e:
         raise HTTPException(400, f"Bad query: {e}")
@@ -285,7 +282,7 @@ def _facets_cached(version: str, key: str) -> dict:  # `version` is only part of
             "iso": [rng[6], rng[7]], "aperture": [rng[8], rng[9]], "focal": [rng[10], rng[11]],
             "tags": tag_counts, "years": sorted(counts("year", 300), reverse=True),
             "cameras": counts("camera"), "lenses": counts("lens"), "formats": counts("fmt"),
-            "ratings": counts("rating"), "picks": counts("pick"), "colors": counts("color"),
+            "ratings": counts("rating"),
             "albums": counts("album_id", 400), "creators": counts("creator"),
             "objects": _object_counts(q), "npeople": [c for c in counts("npeople") if c[0] is not None],
             "extras": {**{k: rng[12 + i] for i, (k, _c) in enumerate(extras)},
@@ -307,7 +304,7 @@ def _object_counts(q) -> list:
     return [[k, v] for k, v in c.most_common(80)]
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=8)
 def _events(version: str) -> list:  # `version` is only the cache key: computed once per index build
     con = db()
     try:
@@ -364,34 +361,6 @@ def api_map(request: Request):
                            "lon": [round(r[2], 5) for r in rows]})
 
 
-def _overlay_pending(con, d: dict):
-    """An edit just made (written to the sidecar, remembered until digiKam's database has it) shows in the answer at
-    once, as the index shows it after its next rebuild a moment later; so the answer (and its ETag) changes as soon as
-    the edit is accepted. Doing it again once the index has it changes nothing."""
-    e = edits.pending_one(d["id"])
-    if not e:
-        return
-    d["edited"] = 1
-    for k in ("rating", "pick", "color"):
-        if k in e:
-            d[k] = e[k]
-    for k in ("title", "caption"):
-        if k in e:
-            d[k] = e[k] or None
-    if e.get("taken"):
-        d["taken"] = e["taken"]
-        dt = parse_dt(e["taken"])
-        if dt:
-            d["ts"] = dt[0]
-    if "gps" in e:
-        g = e["gps"]
-        d["lat"], d["lon"], d["alt"] = (g["lat"], g["lon"], g.get("alt")) if g else (None, None, None)
-    rem, add = set(e.get("remove_tags") or []), [t for t in e.get("add_tags") or [] if t not in {x["full"] for x in d["tags"]}]
-    d["tags"] = [t for t in d["tags"] if t["full"] not in rem]
-    if add:
-        d["tags"] += [dict(r) for r in in_chunks(con, "SELECT id, name, full, person FROM tags WHERE full IN ({ids})", add)]
-
-
 def _quality(d: dict):
     """The photo quality summary of one photo for the info panel and the apps (None before it is measured):
     aesthetic 1-10 and its rank among the library's photos, focus rank, faces judged for closed eyes and how
@@ -429,9 +398,7 @@ def api_photo(photo_id: int, request: Request):
         d["faces_other"] = [dict(r) for r in con.execute(
             "SELECT f.tag_id AS tag, f.kind, f.x, f.y, f.w, f.h, (SELECT name FROM tags t WHERE t.id = f.tag_id) AS name "
             "FROM faces f WHERE f.photo_id = ? AND f.kind != 'confirmed' ORDER BY f.x", (photo_id,))]
-        _overlay_pending(con, d)
-        d["datePrecision"] = dateprecision.of_paths([t["full"] for t in d["tags"]])  # None: the date is exact
-        d["dprec"] = dateprecision.LEVELS.get(d["datePrecision"])
+        d["datePrecision"] = dateprecision.NAMES.get(d.get("dprec"))  # None: the date is exact
         d.pop("hash", None)
         if hide_path:
             d.pop("path", None)
@@ -442,9 +409,9 @@ def api_photo(photo_id: int, request: Request):
         d["similar"] = semantic_enabled()
         d["concepts"] = concepts.for_photo(photo_id) if semantic_enabled() else []
         d["boxes"] = analysis.boxes(photo_id)
-        d["versions"] = versions.versions_of(photo_id)  # digiKam's version family (ImageRelations), when there is one
+        d["versions"] = versions.versions_of(photo_id)  # the photo's version family, when there is one
         d["quality"] = _quality(d)
-        writer = users.can_write(request.state.user)  # the suggestions below are for editors; asked once
+        writer = access.keeps(request.state.user)  # the suggestions below are for whoever keeps the library; asked once
         if d.get("dprec") == 3 and writer:  # a year suggestion from the library's clues (dateclues.py), editors only
             hit = dateclues.suggestions([photo_id])["items"]
             d["dateSuggestion"] = hit[0] if hit else None
@@ -490,7 +457,8 @@ def api_concepts(request: Request):
 
 @router.get("/api/duplicates", dependencies=[access.public])
 def api_duplicates(request: Request):
-    """Groups of files with identical content (same digiKam file hash and size)."""
+    """Groups of files with one size and one fingerprint: copies of one file, as far as a fingerprint tells
+    (POST /api/duplicates/keep compares them in full before any goes to the trash)."""
     con = db()
     try:
         rows = con.execute(

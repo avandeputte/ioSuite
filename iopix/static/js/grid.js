@@ -1,10 +1,11 @@
 /** The timeline grid: layout, virtual rendering, selection by click and keyboard. */
-import { $, BREAK_PHONE, MONTHS, PREF, api, date, dfDay, dfMonth, fill, fmtDur, fmtKnown, fmtRange, h, icon, main, nf, plural, post, store } from './core.js';
+import { $, BREAK_PHONE, LIB, MONTHS, PREF, api, date, dfDay, dfMonth, fill, fmtDur, fmtKnown, fmtRange, h, icon, main, nf, plural, post, store } from './core.js';
 import { S, ST, applyFilter, filterParams, loadState, onRoute, savedSearchFor, toast, toastError } from './state.js';
 import { crumbs, photoCrumbs } from './search.js';
 import { clearSelection, promptDialog, selectRange, toggleSelect, updateSelBar } from './actions.js';
 import { downloadDialog } from './download.js';
 import { LB, dropIndexes, openLightbox, sizeFrame, syncLightbox } from './lightbox.js';
+import { emptyMine } from './library.js';
 
 const SIZES = { S: [120, 80], M: [190, 110], L: [280, 170] };
 // grid state: sel = selected photo ids; items = laid-out rows/headers; rendered = row index -> element currently in the DOM
@@ -55,7 +56,7 @@ export async function showPhotos(fp) {
     } else openLightbox(G.data, i, true);
   };
   if (!n) {
-    grid.append(h('div', { class: 'empty' }, 'No photos match this search.'));
+    grid.append(LIB.mine && !S.META.total ? emptyMine() : h('div', { class: 'empty' }, 'No photos match this search.'));
     syncLightbox();
     return;
   }

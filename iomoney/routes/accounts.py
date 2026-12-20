@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from iosuite_shared.http import json_body
 from iosuite_shared.errors import Invalid
 
-from iomoney import access, forecast, model, payoff
+from iomoney import access, forecast, model, payoff, valueimport
 from iomoney.routes.common import _u
 
 router = APIRouter()
@@ -140,6 +140,26 @@ async def add_value(aid: int, request: Request):
     a = model.account(u, aid)
     await run_in_threadpool(model.add_valuation, u, a, b)
     return model.account_public(model.account(u, aid), u)
+
+
+@router.put("/api/accounts/{aid}/values/{day}", dependencies=[access.signed_in])
+async def change_value(aid: int, day: str, request: Request):
+    """{value, day?, note?}: change the value kept for that day (its amount, its day or its note)."""
+    u = _u(request)
+    b = await json_body(request)
+    a = model.account(u, aid)
+    await run_in_threadpool(model.edit_valuation, u, a, day, b)
+    return model.account_public(model.account(u, aid), u)
+
+
+@router.post("/api/accounts/{aid}/values/import", dependencies=[access.signed_in])
+async def import_values(aid: int, request: Request):
+    """Past values from a list of days and amounts (pasted from a spreadsheet, or a CSV file): {text, preview?,
+    dateOrder? (mdy, dmy, ymd), replace? (a day kept already takes the new amount)}. Says what it holds: total, new,
+    same, differs, repeated, clashes, problems, from, to, the first rows; added and replaced once kept."""
+    u = _u(request)
+    b = await json_body(request)
+    return await run_in_threadpool(lambda: valueimport.run(u, model.account(u, aid), b))
 
 
 @router.delete("/api/accounts/{aid}/values/{day}", dependencies=[access.signed_in])

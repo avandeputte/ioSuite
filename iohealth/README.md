@@ -9,11 +9,10 @@ The same app serves the web app. Accounts are the suite's shared ones (the same 
 [ioContact](../iocontact/)): every person in the household signs in with their own name
 and sees only their own health data.
 
-The iPhone app that uploads the data is in its own repository,
-[iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) (Health data only exists on the iPhone), as ioNote and
-ioPix keep theirs in [ionote-apps](https://github.com/avandeputte/iosuite-apps/tree/main/ionote) and iopix-apps.
+The app for iPhone and iPad that uploads the data, and shows it, is in the apps' repository,
+[iosuite-apps/iohealth](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth) (only an iPhone sends Health data).
 
-<a href="https://apps.apple.com/app/iohealthsync/id6832069715"><img src="../iosuite_shared/static/public/app-store-badge.svg" alt="Download ioHealthSync on the App Store" height="40"></a>
+<a href="https://apps.apple.com/app/id6832069715"><img src="../iosuite_shared/static/public/app-store-badge.svg" alt="Download ioHealth on the App Store" height="40"></a>
 
 ```
 ┌──────────────┐   HTTPS (REST, gzip NDJSON)   ┌───────────────┐        ┌──────────┐
@@ -49,7 +48,7 @@ under More.
 | **Records** | fastest running efforts from the GPS routes, best days, health bests, ring streaks, and bests per activity |
 | **Medicines** | your medicines (name, dose, what for, a note, the times of day and the days of the week, or *when needed*; a start and an end; *stopped* keeps the history) and your allergies (the reaction, how bad). The day's doses to tick **Taken** or **Skip** (any day back, with ‹ ›), a *Took one* button for those taken when needed, and the last 30 days as a strip per medicine with the share taken. Only you see them |
 | **Emergency card** | a wallet-size card (85.6 × 54 mm a side, both sides next to each other to cut out and fold): name, date of birth (from the phone), blood type, allergies (the severe ones first), conditions, organ donation, then the medicines marked *On my emergency card*, your doctors and the people to call (picked from **ioContact**: name and first phone number) and your health insurance (ticked from your papers in **ioDocs**: insurer, number, the first details). Both apps are asked as you, so the card only shows what you see there; a contact or paper you no longer see is left off and marked. *Print the card* prints only the card |
-| **Settings** | in tabs, as in ioContact and ioCalendar (`#/settings/<tab>`; each tab loads only what it shows). *Account*: your name, email and password (iosuite_shared's panel, the same in every io app). *Display*: theme (light, dark or system, kept with your account), units (automatic from your region, kilometres or miles), and which pages and metrics to show (turn off Sleep, Glucose or any metric you don't use and it disappears from the menu, the dashboard, Metrics and Records). *Health*: glucose unit and target range, maximum heart rate (default 220 − age from your date of birth). *Goals and alerts*: **goals** (any metric, at least or at most: 10,000 steps a day, weight at most 75 kg, 7.5 h of sleep…) and the thresholds for dashboard alerts. For suite admins: *People* (people and their role in every app, the family, app passwords, sign-in at the proxy), *Apps* (where each app answers, who may use it, whether an AI assistant may, and every setting), *Servers* (the version and updates, the certificate, the log) and *Keys* (the keys and tokens), the suite's admin panel, the same as on the start page and in every io app (iosuite_shared's `/api/suite-admin/ui.js`) |
+| **Settings** | in tabs, as in ioContact and ioCalendar (`#/settings/<tab>`; each tab loads only what it shows). *Account*: your name, email and password (iosuite_shared's panel, the same in every io app). *Display*: theme (light, dark or system, kept with your account), units (automatic from your region, metric or imperial: every distance, height, weight, temperature and speed on every page, its charts, exports and goals, in km, cm, kg, °C and km/h or in mi, in, lb, °F and mph, as in the app), and which pages and metrics to show (turn off Sleep, Glucose or any metric you don't use and it disappears from the menu, the dashboard, Metrics and Records). *Health*: glucose unit and target range, maximum heart rate (default 220 − age from your date of birth). *Goals and alerts*: **goals** (any metric, at least or at most: 10,000 steps a day, weight at most 75 kg, 7.5 h of sleep…; typed in the units shown and kept in the unit the metric is recorded in, so changing the units moves no goal) and the thresholds for dashboard alerts. For suite admins: *People* (people and their role in every app, the family, app passwords, sign-in at the proxy), *Apps* (where each app answers, who may use it, whether an AI assistant may, and every setting), *Servers* (the version and updates, the certificate, the log) and *Keys* (the keys and tokens), the suite's admin panel, the same as on the start page and in every io app (iosuite_shared's `/api/suite-admin/ui.js`) |
 | **Notifications** | through the suite's web push (Settings › Account › Notifications, per person): *Health goals*, when a sync brings one of today's goals up to it; *Weekly health summary*, on Monday at your morning time, last week's steps a day, sleep a night and workouts next to the week before; *Outside your usual*, on the day your resting heart rate, heart rate variability or sleep leaves what is usual for you (the Heads-up list's own check, made on the server: at your morning time, and after each sync from then on, once); *Medicine reminders*, at the time of each dose that is not ticked yet, one notification for the doses due then, with a **Taken** button that ticks them where the device shows buttons (a tap opens Medicines; not sent more than two hours late) |
 
 **Export.** The ⤓ CSV buttons download what a chart or table shows (Metrics, Day, glucose readings and responses,
@@ -95,7 +94,7 @@ and [one app or all of them](../docs/docs/start/one-or-all.md).
 | | |
 | --- | --- |
 | Address | `/health/` at the suite's address (`https://home.example.com/health/`), and a name of its own if you give it one |
-| Devices | the ioHealthSync iPhone app's sign-in and its uploads at `/health/v1/…`, at the [address for devices](../docs/docs/reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
+| Devices | the ioHealth app's sign-in, its uploads at `/health/v1/…` and the calls its pages make (`app.json`'s `devices`), at the [address for devices](../docs/docs/reference/configuration.md#the-three-ports); nothing else of ioHealth is served there |
 | Database | `iohealth`, beside the Shared ioSuite database (the accounts and every setting), both under the suite's one login; the tables are made on the first start and brought up to date by later versions by themselves |
 
 Accounts are the suite's: `iosuite admin NAME --app iohealth` makes someone an admin of ioHealth only (`iosuite admin NAME`: of
@@ -188,7 +187,7 @@ resending anything is safe.
 
 ## The iPhone app
 
-Install ioHealthSync from the [App Store](https://apps.apple.com/app/iohealthsync/id6832069715), or build it yourself from [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth), whose README has the steps.
+Install ioHealth from the [App Store](https://apps.apple.com/app/id6832069715), or build it yourself from [iohealth-apps](https://github.com/avandeputte/iosuite-apps/tree/main/iohealth), whose README has the steps.
 On the phone, enter the suite's address for devices with ioHealth's folder (`https://sync.example.com/health`, or `http://192.168.1.10:8443/health` at home) and your
 user name and password (the app trades them once for an app password of its own and keeps only that), then **Sync now**. Later syncs only send what's new or changed; with "Sync automatically" on
 the phone also syncs in the background when new Health data arrives. The server has to be reachable at that moment; a
@@ -235,7 +234,8 @@ arrival) and `hlt_sample_delay_by_day` (the same per type and per day of arrival
 Type names are the HealthKit identifier without its prefix, in snake_case (`HKQuantityTypeIdentifierHeartRateVariabilitySDNN`
 → `heart_rate_variability_sdnn`); the phone and the server share the rule (`HealthTypes.storageName`,
 `iohealth/db.py`'s `storage_name`). Units are your Health app's preferred units (kg or lb, km or mi…) where Apple exposes them,
-otherwise metric; the `unit` column always says which.
+otherwise metric; the `unit` column always says which. The web app and the app convert them to the units of
+Settings › Display (`core.js`'s `shown()`, the app's `HealthType.shown`).
 
 ```sql
 -- resting heart rate, last 30 days

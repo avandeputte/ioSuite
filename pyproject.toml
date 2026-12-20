@@ -32,13 +32,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-iostart = ["websockets<16", "python-liquid<4", "uvicorn>=0.29,<1"]
+iostart = ["websockets<16", "python-liquid<4", "uvicorn>=0.29,<1", "airportsdata"]  # airportsdata: the airports' time zones, for flights read off mail (iostart/inbox/events.py)
 iocalendar = ["icalendar>=6,<8", "recurring-ical-events>=3.8,<4", "python-dateutil>=2.8,<3", "holidays>=0.60,<1"]
 iotask = ["icalendar>=6,<8", "python-dateutil>=2.8,<3"]
 iocontact = []
 ionote = ["pillow-heif<2", "orjson<4", "rapidocr>=2,<4", "onnxruntime<2", "numpy<3"]
 iorecipe = []
-iorecipe-ai = ["llama-cpp-python>=0.3,<0.4"]
+# the suite's small language model (iosuite_shared.localmodel): ioRecipe reads web pages with it, ioStart mail
+local-ai = ["llama-cpp-python>=0.3,<0.4"]
 iothings = []
 iomoney = ["monarchmoneycommunity>=1.7,<2"]
 iodocs = ["zxing-cpp>=2.2,<4"]
@@ -55,7 +56,7 @@ iopix-speech = ["onnx-asr<1", "numpy<3", "onnxruntime<2"]
 iopix-ai = ["fastembed<1", "huggingface_hub<2", "numpy<3", "rapidocr<4", "pyspellchecker<1", "onnxruntime<2"]
 # every app (without the AI extras, which are large)
 all = [
-  "websockets<16", "python-liquid<4", "uvicorn>=0.29,<1",
+  "websockets<16", "python-liquid<4", "uvicorn>=0.29,<1", "airportsdata",
   "icalendar>=6,<8", "recurring-ical-events>=3.8,<4", "python-dateutil>=2.8,<3", "holidays>=0.60,<1",
   "pillow-heif<2", "orjson<4", "rapidocr>=2,<4", "onnxruntime<2", "numpy<3",
   "monarchmoneycommunity>=1.7,<2", "zxing-cpp>=2.2,<4",

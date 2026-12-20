@@ -52,7 +52,7 @@ A new app: its package folder and its app.json (copy one). The manifest's fields
                            ("#/event/{id}"); id "uuid" for UUIDs (default: a number)
   notifications            [{kind, label, hint, admin}]: what Account › Notifications offers from it
   appstore                 its app for phones on the App Store, shown with Apple's badge in Settings › This app:
-                           {name ("ioHealthSync"), url (apps.apple.com or apple.co), devices ("iPhone and iPad"), hint}
+                           {name ("ioHealth"), url (apps.apple.com or apple.co), devices ("iPhone and iPad"), hint}
   access                   who gets in, where it differs from the suite's usual (iosuite_shared.app): defaultRole (the
                            role an account holds while nobody gave it one: "none" for an app that is not for everyone),
                            writeRole (what `canWrite` stands for: "member" where everything is one's own), proxyExempt
@@ -174,7 +174,7 @@ def validate(apps: list[dict]) -> list[dict]:
             if rule.get("limit") not in lim or not (rule.get("path") or rule.get("type")) or set(rule) - {"path", "type", "limit"}:
                 raise ValueError(f"{k}/{MANIFEST}: a body rule is a path or a type (or both) and one of its limits: {rule}")
         for q in m.get("ask") or []:
-            if q.get("name") not in names or not q.get("question") or any(n not in names for n in q.get("also") or {}):
+            if q.get("name") not in names or not q.get("question"):
                 raise ValueError(f"{k}/{MANIFEST}: ask needs the name of one of its settings and a question: {q}")
     return sorted(apps, key=lambda m: (m["order"], m["key"]))
 

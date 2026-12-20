@@ -184,13 +184,51 @@ function netWait(ms) {
     window.addEventListener('online', done); document.addEventListener('visibilitychange', vis);
   });
 }
+/** Which library this tab shows: the family's, or the signed-in person's own. Kept for the tab (a second tab can show
+ *  the other one) and sent with every request; a photo, folder or tag of the other library is then simply not there. */
+const LIB_KEY = 'iopix.library';
+const keepLibrary = (mine) => { try { if (mine) sessionStorage.setItem(LIB_KEY, 'mine'); else sessionStorage.removeItem(LIB_KEY); } catch { /* private mode */ } };
+/** A link made in someone's own library says so (linkTo): the mark is read here and taken off the address. */
+function linkedToMine() {
+  const hash = location.hash.replace(/([?&])lib=mine(&|$)/, (m, a, b) => (b ? a : ''));
+  if (hash === location.hash) return false;
+  history.replaceState(null, '', location.pathname + location.search + hash);
+  return true;
+}
+export const LIB = { mine: (() => {
+  if (linkedToMine()) { keepLibrary(true); return true; }
+  try { return sessionStorage.getItem(LIB_KEY) === 'mine'; } catch { return false; }
+})() };
+// such a link opened in a tab that already shows ioPix: the tab goes to that library, as the switch would take it
+// (this module is the first to listen, so the page's own routing reads the address without the mark)
+const followLink = () => {
+  if (!linkedToMine() || LIB.mine) return;
+  keepLibrary(true);
+  location.reload();
+};
+window.addEventListener('popstate', followLink);
+window.addEventListener('hashchange', followLink);
+/** Show the other library: the choice is kept and the page loads again from its first page, so nothing drawn or
+ *  remembered for one library is left on screen for the other. */
+export function setLibrary(mine) {
+  keepLibrary(mine);
+  LIB.mine = !!mine;
+}
+/** An address to hand on (Copy link, Email a link): one made in one's own library says so, and the tab that opens it
+ *  shows that library. Only its owner finds anything there. */
+export const linkTo = (url) => (LIB.mine ? url + (url.includes('?', url.indexOf('#')) ? '&' : '?') + 'lib=mine' : url);
+/** An address the browser loads by itself (an image, a form): the library on screen goes in the query. */
+export const libUrl = (url) => (LIB.mine ? url + (url.includes('?') ? '&' : '?') + 'lib=mine' : url);
+/** This page's own id, new at each load and sent with every call: the server keeps it with a change to the library
+ *  the page asks for, so the page can tell its own changes from someone else's (main.js pollStatus). */
+const CLIENT = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
 /** Every call to the server goes through here. opts: {method, body (a plain object is sent as JSON; a FormData or a
  *  URLSearchParams as it is), retry (reads: try again when the connection drops)}. A failed request becomes an Error
  *  carrying the server's message (its JSON `detail`) or the status. */
 async function request(path, { method = 'GET', body, retry = method === 'GET' } = {}) {
-  const init = { method };
+  const init = { method, headers: LIB.mine ? { 'x-client': CLIENT, 'x-library': 'mine' } : { 'x-client': CLIENT } };
   if (body instanceof FormData || body instanceof URLSearchParams) init.body = body;
-  else if (body !== undefined) { init.headers = { 'content-type': 'application/json' }; init.body = JSON.stringify(body); }
+  else if (body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
   for (const wait of retry ? [1000, 3000, 6000, 0] : [0]) {
     let r;
     try { r = await fetch(path, init); } catch (e) {
@@ -199,6 +237,8 @@ async function request(path, { method = 'GET', body, retry = method === 'GET' } 
       if (!wait) throw netError(retry ? ' Trying again…' : ' Try again in a moment.');  // a change is not sent again by itself
       await netWait(wait); NET.lost = false; continue;
     }
+    // a library of one's own is a signed-in person's: when the session has ended, the tab goes back to the family's
+    if (r.status === 401 && LIB.mine) { setLibrary(false); location.reload(); await new Promise(() => {}); }
     if (!r.ok) {
       let msg = `${r.status} ${path}`; try { msg = (await r.json()).detail || msg; } catch { /* not json */ }
       throw new Error(msg);

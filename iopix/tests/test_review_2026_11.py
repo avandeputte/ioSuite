@@ -9,7 +9,6 @@ import pytest
 from starlette.requests import Request
 
 from iopix.data import appdb
-from iopix.digikam import dkdb, merge
 from iopix.geo import gpx
 
 
@@ -42,7 +41,7 @@ def test_only_retry_is_served_while_the_database_is_down(monkeypatch):
     monkeypatch.setattr(appdb, "error", "connection refused")
     for who in ({}, {"peer": "8.8.8.8"}, {"peer": "192.168.1.20"}):
         code, d = _call("/api/database", **who)
-        assert code == 200 and d == {"configured": True, "locked": True, "error": "connection refused", "type": "mysql"}
+        assert code == 200 and d == {"configured": True, "locked": True, "error": "connection refused"}
         for p in ("/api/database/test", "/api/database/switch"):
             assert _call(p, "POST", {"host": "evil.example", "password": ""}, **who)[0] == 404, p
     monkeypatch.setattr(appdb, "retry", lambda: False)
@@ -55,23 +54,6 @@ def test_only_retry_is_served_while_the_database_is_down(monkeypatch):
     code, d = _call("/api/photos")
     assert code == 503 and d["needsDatabase"]
 
-
-def test_the_stored_password_goes_to_the_stored_server_only(monkeypatch):
-    """digiKam's connection test: an empty password field means the stored one only for the stored server."""
-    seen = {}
-
-    def fake_connect(**kw):
-        seen.update(kw)
-        raise OSError("not today")
-    import pymysql
-    monkeypatch.setattr(pymysql, "connect", fake_connect)
-    monkeypatch.setattr(dkdb, "settings", lambda: {"type": "mysql", "sqlite_dir": "", "host": "dk.local", "port": 3306, "database": "digikam", "user": "digikam", "password": "dk-secret"})
-    with pytest.raises(OSError):
-        dkdb.test_connection({"host": "other.example", "password": ""})
-    assert seen["host"] == "other.example" and seen["password"] == ""
-    with pytest.raises(OSError):
-        dkdb.test_connection({"password": ""})
-    assert seen["host"] == "dk.local" and seen["password"] == "dk-secret"
 
 
 def test_a_nested_reader_does_not_roll_back_the_writer_above_it():
@@ -99,22 +81,6 @@ def test_a_nested_reader_does_not_roll_back_the_writer_above_it():
         con.execute("DELETE FROM pix_state WHERE name LIKE 'zz_nested_probe%'")
 
 
-def test_new_tags_merge_parents_first_whatever_their_ids():
-    cols = ["id", "pid", "name", "icon", "iconkde"]
-    rows = [(100, 101, "A", None, None), (101, 0, "B", None, None), (102, 100, "C", None, None), (99, 7, "old parent", None, None)]
-    order = [r[0] for r in merge._parents_first(rows, cols)]
-    assert order.index(101) < order.index(100) < order.index(102) and order[0] == 99
-    loop = [(1, 2, "x", None, None), (2, 1, "y", None, None)]  # never hangs on a cycle
-    assert len(merge._parents_first(loop, cols)) == 2
-
-
-def test_merge_writes_the_folder_path_back_to_digikam():
-    """A folder renamed or moved with sync off: digiKam's Albums row gets the new relativePath, not only the caption."""
-    import inspect
-    src = inspect.getsource(merge._Merge.folders)
-    assert "UPDATE Albums SET relativePath = ?, date = ?, caption = ?, collection = ?" in src
-
-
 def test_gpx_doctype_check_is_case_insensitive_and_waypoints_need_no_namespace():
     with pytest.raises(ValueError):
         gpx.parse(b'<?xml version="1.0"?><!doctype gpx [<!entity x "y">]><gpx></gpx>')
@@ -123,12 +89,3 @@ def test_gpx_doctype_check_is_case_insensitive_and_waypoints_need_no_namespace()
     pts = gpx.parse(b'<gpx version="1.0"><wpt lat="51.5" lon="-0.1"><time>2024-07-14T10:30:00Z</time></wpt>'
                     b'<trk><trkseg><trkpt lat="51.6" lon="-0.2"><time>2024-07-14T10:31:00Z</time></trkpt></trkseg></trk></gpx>')
     assert [p[1] for p in pts] == [51.5, 51.6], "the waypoint without a namespace counts too"
-
-
-def test_two_roots_can_hold_the_same_relative_path(tmp_path, monkeypatch):
-    """Why deletion.delete checks the backup path before copying: two album roots can hold the same relative path, and
-    one deleted-photos folder would hold one copy for both."""
-    from iopix.photos import deletion
-    monkeypatch.setattr(deletion, "_roots", lambda: [tmp_path / "root1", tmp_path / "root2"])
-    a, b = str(tmp_path / "root1" / "2024" / "IMG_0001.JPG"), str(tmp_path / "root2" / "2024" / "IMG_0001.JPG")
-    assert deletion._rel(a) == deletion._rel(b) and deletion._root_of(a) != deletion._root_of(b)

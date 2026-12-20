@@ -17,4 +17,3 @@ def test_which_sidecars_belong_to_a_photo(tmp_path):
 def test_a_sidecar_keeps_its_naming_scheme_beside_the_new_name():
     assert paths.sidecar_beside("/a/beach.jpg.xmp", "/a/beach.jpg", "/t/beach (2).jpg") == "/t/beach (2).jpg.xmp"
     assert paths.sidecar_beside("/a/beach.xmp", "/a/beach.jpg", "/t/beach (2).jpg") == "/t/beach (2).xmp"
-    assert paths.sidecar_beside("/t/my.xmp", "/t/my.photo.jpg", "/a/my.photo.jpg") == "/a/my.photo.xmp"  # an older trash name

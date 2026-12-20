@@ -12,7 +12,6 @@
 #   together                    what it does with each other app (app = the other app's key)
 #   links                       more links for the top of the page (optional)
 #   appstore                    the App Store link of its app for iPhone (and iPad), shown as Apple's badge at the top of the page (optional)
-#   appstore_name               that app's name on the App Store, where it is not the app's own (optional)
 #
 # Keep it true to the app: the guide's page (docs/apps/<key>.md) is the reference for what each app does.
 
@@ -87,11 +86,11 @@ text = "today's steps, the rings and last night's sleep."
 [iopix]
 eyebrow = "photos"
 headline = "Your photo library, in every browser."
-lede = "Browse, search, map and edit a library of photos from any browser, with search by what is in the photos, faces and places, worked out <strong>on your own server</strong>. A web companion for digiKam, or a library of its own without it."
-chips = ["Content and face search", "A map of every photo", "Edits digiKam reads", "iPhone, iPad, Mac and Apple TV", "MCP"]
+lede = "Browse, search, map and edit a library of photos from any browser, with search by what is in the photos, faces and places, worked out <strong>on your own server</strong>. Point it at a folder of photos and it keeps the library itself."
+chips = ["Content and face search", "A map of every photo", "Edits in standard XMP", "iPhone, iPad, Mac and Apple TV", "MCP"]
 hero = "iopix-explore.jpg"
 hero_alt = "ioPix Explore: library totals, photos from this day in past years and a shuffle of older ones"
-alone = "ioPix needs the photos (a folder, read-only unless you turn on editing), a MariaDB or MySQL database for what it builds, and the Shared ioSuite database for its accounts. digiKam is optional."
+alone = "ioPix needs the photos (a folder it can write to, for the sidecars, imports and the trash; read-only is enough to browse), a MariaDB or MySQL database for what it builds, and the Shared ioSuite database for its accounts."
 appstore = "https://apple.co/3XBqfTQ"
 
 [[iopix.highlights]]
@@ -102,7 +101,7 @@ alt = "ioPix Explore page"
 
 [[iopix.highlights]]
 title = "Faces, tags and the story of each photo"
-text = "The viewer's info panel holds the rating, the caption, the named faces, the tags, the place and the camera. Edit any of them, written to sidecars or into the files the way digiKam writes them, with an edit log and undo."
+text = "The viewer's info panel holds the rating, the caption, the named faces, the tags, the place and the camera. Edit any of them: each change is kept in the library and written to an XMP sidecar, or into the file, where other programs read it, with an edit log and undo."
 img = "iopix-viewer.jpg"
 alt = "The ioPix viewer with its info panel"
 
@@ -112,18 +111,24 @@ text = "Every geotagged photo on one map, and places worked out offline from the
 img = "iopix-map.jpg"
 alt = "ioPix map of geotagged photos"
 
+[[iopix.highlights]]
+title = "The family's library, and one of your own"
+text = "Editors and admins look after the family's library. Beside it, every account has a library only that person sees and changes, with a Family / Mine switch between the two; photos of one's own are given to the family, or offered for a parent to accept."
+img = "iopix-mine.jpg"
+alt = "ioPix showing a person's own library, with the Family / Mine switch on Mine"
+
 [[iopix.features]]
 title = "Search by what is in them"
 text = "Content search, text in the photos, objects and faces, with models that run on your own server. Each feature is optional and downloads its model when you turn it on."
 [[iopix.features]]
 title = "People"
-text = "Name the faces in your photos; with ioContact, a person can be a contact's photo."
+text = "Faces in new photos are found as they arrive, and a name is suggested where a face clearly matches someone already named, for you to confirm; with ioContact, a person can be a contact's photo."
 [[iopix.features]]
 title = "Edit, with undo"
-text = "Ratings, titles, captions, tags, dates, locations and faces, with an edit log and undo for every change."
+text = "Ratings, titles, captions, tags, dates, locations and faces, with an edit log and undo for every change, and a trash for what you delete."
 [[iopix.features]]
-title = "With digiKam, or without"
-text = "A web companion for a digiKam library, or point it at a folder of photos and it keeps the library itself."
+title = "Your files stay yours"
+text = "Point it at a folder of photos: the files stay where they are, and every edit is also written beside them as a standard XMP sidecar that other photo programs read."
 [[iopix.features]]
 title = "Native apps"
 text = "Apps for iPhone, iPad, Mac and Apple TV (the iPhone and iPad app is on the App Store), Send to ioPix from the share sheet, and a menu bar uploader on the Mac."
@@ -687,15 +692,14 @@ text = "a Birthdays card on the start page, and people in the search box."
 [iohealth]
 eyebrow = "health"
 headline = "Your Apple Health data, on your own server."
-lede = "The ioHealthSync iPhone app copies Apple Health to your server, in the background. The web app shows the rings, sleep, workouts with their routes, every metric over any range and how they relate. <strong>Everyone in the household</strong> syncs into their own account and sees only their own data."
-chips = ["ioHealthSync for iPhone", "Sleep stages", "Workouts on a map", "Correlations", "CSV and PDF"]
+lede = "The ioHealth iPhone app copies Apple Health to your server, in the background. The web app shows the rings, sleep, workouts with their routes, every metric over any range and how they relate. <strong>Everyone in the household</strong> syncs into their own account and sees only their own data."
+chips = ["An app for iPhone and iPad", "Sleep stages", "Workouts on a map", "Correlations", "CSV and PDF"]
 hero = "iohealth.jpg"
 hero_alt = "The ioHealth dashboard: activity rings, last night's sleep and the trend of every metric"
 phone = "iohealth-phone.jpg"
 phone_alt = "The ioHealth dashboard on a phone"
-alone = "ioHealth needs its database, the Shared ioSuite database, and the ioHealthSync app on each iPhone. Health data only exists on the iPhone, so it is iPhone only."
-appstore = "https://apps.apple.com/app/iohealthsync/id6832069715"
-appstore_name = "ioHealthSync"
+alone = "ioHealth needs its database, the Shared ioSuite database, and its app on an iPhone. The app shows your data on iPhone and iPad; only an iPhone sends it."
+appstore = "https://apps.apple.com/app/id6832069715"
 
 [[iohealth.highlights]]
 title = "The dashboard"
@@ -722,8 +726,8 @@ text = "From a CGM or a meter, with the lows and highs."
 title = "Correlations and records"
 text = "How any two metrics move together, and your bests."
 [[iohealth.features]]
-title = "ioHealthSync"
-text = "The iPhone app, on the App Store: everything or the types you pick, incremental, in the background, signed in with your suite account."
+title = "On iPhone and iPad"
+text = "The ioHealth app, on the App Store: an iPhone sends everything or the types you pick, incremental, in the background; both show your dashboard, days, metrics and workouts."
 [[iohealth.features]]
 title = "Take it with you"
 text = "CSV of any chart, PDF of any page, and a JSON API with app passwords for scripts."

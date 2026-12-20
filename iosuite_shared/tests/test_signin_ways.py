@@ -317,6 +317,22 @@ def test_at_the_port_for_devices_only_an_app_password_signs_a_request_in():
     assert d.get("/api/status", headers=basic("guest", guest)).status_code == 403
 
 
+def test_a_device_s_password_of_another_app_signs_in_where_that_app_passes_it_on():
+    """ioHealth asks ioContact on a person's behalf with the sign-in they came with (links.as_viewer); from the iPhone
+    app that is the device's ioHealth password. The pages' port takes it, as that person with their role here: the
+    device could sign in to this app with it anyway. Not one made in Settings, and not at the port for devices."""
+    app, _ = make_app()
+    users.create("alex", "secret123", "admin", "iopix", suite_admin=True)
+    users.db.set_setting("require_login", "1", "iopix")
+    uid = users.find("alex")["id"]
+    device = apppasswords.create(uid, "iohealth", "ioHealth on the iPhone", "", device=True)
+    typed = apppasswords.create(uid, "iohealth", "Made in Settings", "")
+    c = TestClient(app, base_url="http://192.168.1.5")
+    assert c.get("/api/private", headers={"authorization": "Bearer " + device}).status_code == 200
+    assert at_the_door_for_devices(app).get("/api/private", headers={"authorization": "Bearer " + device}).status_code == 401
+    assert c.get("/api/private", headers={"authorization": "Bearer " + typed}).status_code == 401
+
+
 def test_a_device_signing_in_is_asked_for_the_code_of_two_step_sign_in():
     app, _ = make_app()
     c = signed_in(app)

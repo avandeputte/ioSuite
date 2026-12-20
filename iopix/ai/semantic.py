@@ -18,7 +18,7 @@ import time
 
 from iopix import config, jobproc, jobs, thumbs
 from iopix.ai import models
-from iopix.digikam.dkdb import chunked
+from iopix.library.db import chunked
 
 log = logging.getLogger(__name__)
 MODEL_DIR = config.DATA_DIR / "models"
@@ -80,7 +80,7 @@ def unit(v):
 
 
 def _read(file):
-    """(ids, vecs, revision) of an embeddings file; the revision is None in a file from before it was recorded."""
+    """(ids, vecs, revision) of an embeddings file; the revision is None in a file that records none."""
     with np.load(file) as z:
         rev = str(z["revision"]) if "revision" in z.files else None
         return z["ids"].astype(np.int32), z["vecs"].astype(np.float32), rev
@@ -101,7 +101,7 @@ _revisions = {}  # embeddings file -> ((mtime, size), stored revision): asked on
 
 
 def _stored_revision(file):
-    """The model revision recorded in an embeddings file, None for one from before revisions were recorded."""
+    """The model revision recorded in an embeddings file, None for one that records none."""
     try:
         st = file.stat()
     except OSError:
@@ -143,6 +143,7 @@ class Engine:
         self._token = jobs.Progress(f"embeddings:{name}")
         self._finished_ok = False
         self._text_cache = {}
+        self._here_kept = {}  # library -> (ids, that library's photo ids, mask): see _here
 
     # ---- storage
     def load(self):
@@ -150,12 +151,8 @@ class Engine:
             return
         if self.file.exists():
             self.ids, self.vecs, self.revision = _read(self.file)
-            if self.revision is None:
-                # a file from before revisions were recorded: computed with the model installed then, which is the
-                # one installed now as far as anyone can tell; adopted, and stamped at the next save
+            if self.revision is None:  # saved while the model's revision could not be told: the installed one's, stamped at the next save
                 self.revision = self.installed_revision()
-                if self.name == "clip" and not self.complete_marker.exists() and not jobproc.IN_WORKER:
-                    self.complete_marker.write_text("ok\n")  # complete by the old rule (its file exists); the marker keeps saying so once the file carries a revision
             self.check_revision()
         else:
             self.ids, self.vecs = np.zeros(0, np.int32), np.zeros((0, self.cfg["dim"]), np.float32)
@@ -305,14 +302,29 @@ class Engine:
             return unit(list(self._image_model().embed([im.convert("RGB") for im in images], batch_size=BATCH)))
 
     # ---- search
+    def _here(self, ids):
+        """Which rows of the matrix are photos of the library asked from: the matrix holds every library's photos,
+        and a search answers from one. Kept until the matrix or that library's index changes."""
+        from iopix import libraries
+        from iopix.data import index  # lazy: data.index -> ai.moments -> this module
+        lib, here = libraries.current.get(), index.photo_ids()
+        kept = self._here_kept.get(lib)
+        if kept is None or kept[0] is not ids or kept[1] is not here:
+            kept = self._here_kept[lib] = (ids, here, np.isin(ids, np.fromiter(here, dtype=np.int64, count=len(here))))
+        return kept[2]
+
     def _rank(self, query_vec, k: int, exclude=None) -> list:
         with self.lock:
             ids, vecs = self.ids, self.vecs
         if ids is None or not len(ids):
             return []
+        here = self._here(ids)
+        n = int(here.sum())
+        if not n:
+            return []
         with np.errstate(all="ignore"):  # Accelerate emits spurious float warnings on matmul
-            scores = vecs @ query_vec
-        k = min(k, len(ids))
+            scores = np.where(here, vecs @ query_vec, -np.inf)
+        k = min(k, n)
         top = np.argpartition(-scores, k - 1)[:k]
         top = top[np.argsort(-scores[top])]
         return [int(ids[i]) for i in top if int(ids[i]) != exclude]
@@ -373,11 +385,9 @@ class Semantic:
         return name if name in ENGINES and ready(name) else "clip"
 
     def _complete(self, e: Engine) -> bool:
-        """An index that can answer searches: finished (the marker), or a CLIP index from before markers and
-        revisions existed, complete by definition (load() gives it the marker). A CLIP file written since
-        carries a revision and needs the marker like every other, so a rebuild after a model change does
-        not pass for complete at its first save."""
-        return e.complete_marker.exists() or (e.name == "clip" and e.file.exists() and _stored_revision(e.file) is None)
+        """An index that can answer searches: finished, which its marker says, so a rebuild after a model change
+        does not pass for complete at its first save."""
+        return e.complete_marker.exists()
 
     @property
     def active(self) -> Engine:
@@ -524,25 +534,3 @@ def remove_ids(ids: list):
             else:  # not loaded (search off, or not used yet): the file is pruned as it is, load() checks it later
                 _write(eng.file, eids[keep], vecs[keep], rev)
 
-
-def remap_ids(remap: dict):
-    """digiKam renumbered photos (index.sync_photo_ids): move their embeddings to the new ids in every
-    engine's file, so nothing is recomputed. Ids that now belong to another photo are dropped first."""
-    if not _HAVE or not remap:
-        return
-    for eng in semantic.engines.values():
-        with eng.lock:
-            if not eng.file.exists():
-                continue
-            loaded = eng.ids is not None
-            ids, vecs, rev = (eng.ids, eng.vecs, eng.revision) if loaded else _read(eng.file)
-            targets = np.array(sorted(set(remap.values()) - set(remap)), np.int32)
-            keep = ~np.isin(ids, targets) if len(targets) else np.ones(len(ids), bool)
-            ids, vecs = ids[keep], vecs[keep]
-            lut = {int(k): int(v) for k, v in remap.items()}
-            ids = np.array([lut.get(int(i), int(i)) for i in ids], np.int32)
-            if loaded:
-                eng.ids, eng.vecs = ids, vecs
-                eng._save()
-            else:
-                _write(eng.file, ids, vecs, rev)

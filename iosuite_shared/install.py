@@ -26,7 +26,7 @@ What a new machine is asked, each with an option to answer it ahead (--yes: no q
     --set APP.NAME=VALUE    a setting to store (iopix.PHOTOS_ROOT=/srv/photos, suite.TZ=Europe/Brussels); repeatable. An
                             app added just now asks for the few it cannot guess (ioPix: the photos folder) unless given
     --host, --port, --sync-port, --mcp-port     where it listens (every address; 80, 8443, 8444; off: not opened)
-    --extras LIST           optional sets of Python packages beside the apps' own (iopix-ai, iorecipe-ai)
+    --extras LIST           optional sets of Python packages beside the apps' own (iopix-ai, local-ai)
     --user USER             the account the service runs as (default: the owner of the program folder), created when missing
     --service | --no-service    run as a systemd service (the default as root), or start it by hand
 
@@ -437,7 +437,7 @@ def add_parser(sub):
     p.add_argument("--list", action="store_true", help="only show what this machine runs")
     p.add_argument("--copy", default="", help="a second copy of the program on this machine, by name (pix), with apps and ports of its own")
     p.add_argument("--remove-copy", default=None, help="take a second copy away (its apps' databases and data stay)")
-    p.add_argument("--extras", default=None, help="optional sets of Python packages beside the apps' own (iopix-ai, iorecipe-ai)")
+    p.add_argument("--extras", default=None, help="optional sets of Python packages beside the apps' own (iopix-ai, local-ai)")
     p.add_argument("--db", default=None, help="the MariaDB / MySQL server: HOST[:PORT] (default 127.0.0.1:3306)")
     p.add_argument("--db-name", default=None, help="the Shared ioSuite database (default iosuite)")
     p.add_argument("--db-user", default=None, help="the suite's one login (default iosuite; its password from IOSUITE_DB_PASSWORD, else asked)")
@@ -654,8 +654,7 @@ def main(a, log=print, run=sh, ask=input, secret=getpass.getpass, unit_dir: Path
             answer = asker.text(q["question"], "")
             if answer:
                 try:
-                    for name, value in {q["name"]: answer, **(q.get("also") or {})}.items():
-                        admin.set_setting(k, name, value)
+                    admin.set_setting(k, q["name"], answer)
                     log(f"  {k}.{q['name']} = {answer}")
                 except (LookupError, ValueError) as e:
                     log(f"  note: {e}; set it under Settings › Apps › All settings")

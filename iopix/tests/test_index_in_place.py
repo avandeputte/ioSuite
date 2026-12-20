@@ -7,13 +7,12 @@ import time
 
 import pytest
 
-from iopix import config
+from iopix import config, runtime
 from iopix.data import index
 from iopix.faces import facemgr
-from iopix.photos import edits
-from helpers import need_tool, wait_for
+from helpers import need_tool, wait_for, library, undo_edits
 
-TABLES = ("photos", "fts", "tags", "tag_closure", "photo_tags", "albums", "album_closure", "faces", "pending_seen")
+TABLES = ("photos", "fts", "tags", "tag_closure", "photo_tags", "albums", "album_closure", "faces")
 
 
 def _meta(path=None) -> dict:
@@ -90,22 +89,31 @@ def _assert_like_a_full_build(tmp_path, but=()):
 
 @pytest.fixture
 def clean(client, lib):
-    """Start from a full build with no edits waiting, and leave the library that way."""
+    """Start from a full build with no sidecar still to be written, and leave the library and the index that way:
+    the edits a test made are undone from the change log."""
     need_tool("exiftool")
 
-    def no_edits():
-        pend = list(edits.pending())  # what a test (here or in a module before this one) left behind
-        if pend:
-            client.post("/api/edit/revert", json={"ids": pend})
-            edits.forget(list(edits.pending()))
+    def settled():
         assert wait_for(lambda: facemgr.sidecars_pending() == 0, 30)
         index.build()
 
-    no_edits()
+    settled()
     yield
-    no_edits()
+    undo_edits(client, lib["ids"][:8])
+    settled()
     from iopix import main
     main.refresh(initial=True)  # the server's own view of the index, for the tests that follow
+
+
+@pytest.fixture
+def no_look(monkeypatch):
+    """The server's own look at the index held off (the one an edit asks for, and the one every few seconds): a test
+    that moves the clock by hand makes the full build due, and a look landing just then would do that build before
+    the test asks for it."""
+    job = runtime.kick.job
+    if job is not None:
+        monkeypatch.setattr(job, "fn", lambda: None)
+        assert wait_for(lambda: not job.running, 30), "a look that had already begun"
 
 
 def _edit(client, pid, **changes):
@@ -119,7 +127,7 @@ def test_an_edit_rewrites_only_that_photo(client, lib, clean, tmp_path):
     _edit(client, pid, rating=4, title="Zz in place title")
     assert file.kept() and int(_meta()["patches"]) >= 1, "the index was updated where it is, not built anew"
     row = _row(pid)
-    assert (row["rating"], row["title"], row["edited"]) == (4, "Zz in place title", 1)
+    assert (row["rating"], row["title"]) == (4, "Zz in place title")
     assert _one("SELECT rowid FROM fts WHERE fts MATCH 'title:zz'") == pid, "the new title is searchable"
     _assert_like_a_full_build(tmp_path)
 
@@ -136,16 +144,16 @@ def test_an_edit_rewrites_only_that_photo(client, lib, clean, tmp_path):
     _assert_like_a_full_build(tmp_path)
     assert file.kept(), "three edits, no full build"
 
-    # undone: the row is digiKam's again
-    assert client.post("/api/edit/revert", json={"ids": [pid]}).status_code == 200
+    # undone from the change log: the row is as it was, and still no full build
+    assert undo_edits(client, [pid]) == 3
     index.ensure_fresh()
     row = _row(pid)
-    assert row["edited"] == 0 and row["title"] != "Zz in place title" and file.kept()
+    assert row["title"] != "Zz in place title" and file.kept()
     assert _one("SELECT n FROM tags WHERE id = ?", tag) == n
     _assert_like_a_full_build(tmp_path)
 
 
-def test_a_date_edit_moves_the_folder_dates_and_asks_for_the_full_build_soon(client, lib, clean, tmp_path):
+def test_a_date_edit_moves_the_folder_dates_and_asks_for_the_full_build_soon(client, lib, clean, no_look, tmp_path):
     pid, file = lib["ids"][1], _file()
     album = _row(pid)["album_id"]
     _edit(client, pid, taken="1971-02-03T04:05:06")
@@ -159,22 +167,23 @@ def test_a_date_edit_moves_the_folder_dates_and_asks_for_the_full_build_soon(cli
     assert "patches" not in _meta() and not index._full_build_due()
 
 
-def test_edits_written_to_digikam_update_the_index_in_place(client, lib, clean, tmp_path):
+def test_an_edit_is_in_the_library_and_the_index_when_the_request_answers(client, lib, clean, tmp_path):
     pid, file = lib["ids"][2], _file()
     was = _row(pid)["rating"]
-    _edit(client, pid, rating=(was % 5) + 1 if was and was > 0 else 3)
-    want = _row(pid)["rating"]
+    want = (was % 5) + 1 if was and was > 0 else 3
     try:
-        r = client.post("/api/edits/db", json={})
-        assert r.status_code == 200 and r.json()["applied"] == 1, r.text
-        row = _row(pid)
-        assert file.kept(), "the database changed by this viewer's own, named write: no full build"
-        assert (row["rating"], row["edited"]) == (want, 0) and not edits.pending_count(), "digiKam's database has it: nothing waits any more"
+        r = client.post("/api/edit", json={"ids": [pid], "changes": {"rating": want}})
+        assert r.status_code == 200 and r.json()["edited"] == 1, r.text
+        con = library(lib)
+        try:
+            assert con.execute("SELECT rating FROM pix_photos WHERE id = ?", (pid,)).fetchone()[0] == want, "the library has it"
+        finally:
+            con.close()
+        assert _row(pid)["rating"] == want and file.kept(), "and so has the index, updated in place, with nothing asked of it"
         _assert_like_a_full_build(tmp_path)
         assert file.kept() and not index.ensure_fresh(), "and the index knows it is up to date"
     finally:
-        _edit(client, pid, rating=max(was, 0))
-        client.post("/api/edits/db", json={})
+        undo_edits(client, [pid])
 
 
 def test_a_face_change_updates_the_index_in_place(client, lib, clean, tmp_path):
@@ -200,8 +209,9 @@ def test_a_face_change_updates_the_index_in_place(client, lib, clean, tmp_path):
         _settled()
 
 
-def _digikam(lib, sql, *args):
-    con = sqlite3.connect(lib["db"], timeout=15)
+def _elsewhere(lib, sql, *args):
+    """A change to the library that names no photo to the index: another program's, or the file scanner's."""
+    con = library(lib)
     try:
         con.execute(sql, args)
         con.commit()
@@ -212,29 +222,29 @@ def _digikam(lib, sql, *args):
 def test_a_change_made_elsewhere_builds_the_whole_index(client, lib, clean):
     pid, file = lib["ids"][3], _file()
     was = _row(pid)["rating"]
-    _digikam(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", 5 if was != 5 else 4, pid)  # as digiKam would
+    _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", 5 if was != 5 else 4, pid)
     try:
         assert index.ensure_fresh() and not file.kept(), "which photos changed is not known: everything is read again"
         assert _row(pid)["rating"] == (5 if was != 5 else 4)
     finally:
-        _digikam(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", was, pid)
+        _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", was, pid)
         index.ensure_fresh()
 
 
 def test_a_change_elsewhere_next_to_a_named_write_builds_the_whole_index(client, lib, clean):
-    """The viewer names the photos it writes; a change by someone else just before is not theirs, and is not missed."""
+    """A writer names the photos it writes; a change by someone else just before is not theirs, and is not missed."""
     a, b = lib["ids"][3], lib["ids"][4]
     was_a, was_b, file = _row(a)["rating"], _row(b)["rating"], _file()
-    _digikam(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", 5 if was_a != 5 else 4, a)  # digiKam, unseen so far
+    _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", 5 if was_a != 5 else 4, a)  # unseen so far
     time.sleep(0.01)
     try:
         with index.writing([b]):
-            _digikam(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", 5 if was_b != 5 else 4, b)
+            _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", 5 if was_b != 5 else 4, b)
         assert index.ensure_fresh() and not file.kept()
         assert _row(a)["rating"] == (5 if was_a != 5 else 4) and _row(b)["rating"] == (5 if was_b != 5 else 4)
     finally:
-        _digikam(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", was_a, a)
-        _digikam(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", was_b, b)
+        _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", was_a, a)
+        _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", was_b, b)
         index.ensure_fresh()
 
 
@@ -243,12 +253,12 @@ def test_a_named_write_alone_is_taken_in_place(client, lib, clean, tmp_path):
     was, file = _row(b)["rating"], _file()
     try:
         with index.writing([b]):
-            _digikam(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", 5 if was != 5 else 4, b)
+            _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", 5 if was != 5 else 4, b)
         assert index.ensure_fresh() and file.kept() and _row(b)["rating"] == (5 if was != 5 else 4)
         _assert_like_a_full_build(tmp_path)
     finally:
         with index.writing([b]):
-            _digikam(lib, "UPDATE ImageInformation SET rating = ? WHERE imageid = ?", was, b)
+            _elsewhere(lib, "UPDATE pix_photos SET rating = ? WHERE id = ?", was, b)
         index.ensure_fresh()
 
 
@@ -262,12 +272,12 @@ def test_a_renamed_tag_builds_the_whole_index(client, lib, clean):
     file = _file()
     try:
         with index.writing([pid]):
-            _digikam(lib, "UPDATE Tags SET name = ? WHERE id = ?", name + " zzrenamed", tag)
+            _elsewhere(lib, "UPDATE pix_tags SET name = ? WHERE id = ?", name + " zzrenamed", tag)
         assert index.ensure_fresh() and not file.kept()
         assert _one("SELECT name FROM tags WHERE id = ?", tag) == name + " zzrenamed"
         assert _one("SELECT count(*) FROM fts WHERE fts MATCH 'zzrenamed'") >= _one("SELECT n FROM tags WHERE id = ?", tag) >= 1, "every photo that carries it says so"
     finally:
-        _digikam(lib, "UPDATE Tags SET name = ? WHERE id = ?", name, tag)
+        _elsewhere(lib, "UPDATE pix_tags SET name = ? WHERE id = ?", name, tag)
         index.ensure_fresh()
 
 
@@ -296,7 +306,7 @@ def test_what_is_ranked_across_the_library_is_kept_until_the_full_build(client, 
     assert _one("SELECT ocr FROM fts WHERE rowid = ?", pid) == "kept words"
 
 
-def test_the_full_build_follows_once_things_are_quiet(client, lib, clean):
+def test_the_full_build_follows_once_things_are_quiet(client, lib, clean, no_look):
     pid, file = lib["ids"][6], _file()
     _edit(client, pid, title="Zz quiet")
     assert file.kept() and not index._full_build_due()
@@ -319,3 +329,32 @@ def test_switched_off_every_change_builds_the_index(client, lib, clean, monkeypa
     pid, file = lib["ids"][7], _file()
     _edit(client, pid, title="Zz whole")
     assert not file.kept() and "patches" not in _meta() and _row(pid)["title"] == "Zz whole"
+
+
+def test_two_writers_committing_at_once_both_count(lib):
+    """The library's version is what tells the index that something changed: writers that commit at the same moment
+    (an edit, and the sidecar queue stamping a file) each move it on by one, and neither fails."""
+    import threading
+    from iopix.library import tables
+    before = int(tables.info()["version"])
+    errors, gate = [], threading.Barrier(4)
+
+    def writer(photo):  # each writer its own photo: only the version is shared
+        try:
+            for _ in range(15):
+                con = tables.connect(write=True)
+                try:
+                    con.execute("UPDATE pix_photos SET rating = rating WHERE id = ?", (photo,))
+                    gate.wait(timeout=10)
+                    con.commit()
+                finally:
+                    con.close()
+        except Exception as e:  # noqa: BLE001 - whatever went wrong is the failure
+            errors.append(repr(e))
+    threads = [threading.Thread(target=writer, args=(lib["ids"][k],)) for k in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(60)
+    assert not errors, errors[:2]
+    assert int(tables.info()["version"]) == before + 60

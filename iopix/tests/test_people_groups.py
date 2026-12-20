@@ -1,4 +1,4 @@
-"""People groups: the People page's own sections, in the viewer's database (digiKam is not touched)."""
+"""People groups: the People page's own sections, in ioPix's own tables."""
 
 
 def test_people_groups_create_fill_order_rename_delete(client, lib):

@@ -1,5 +1,5 @@
 /** The photo viewer: navigation, zoom, the film strip, sharing, lossless edits, slideshow (the info panel is info.js, the face tools faces.js). */
-import { $, PREF, TOAST_LONG, api, date, dfDay, dfTime, fill, fmtBytes, fmtKnown, h, icon, plural, post, store } from './core.js';
+import { $, PREF, TOAST_LONG, api, date, dfDay, dfTime, fill, fmtBytes, fmtKnown, h, icon, linkTo, plural, post, store } from './core.js';
 import { S, ST, go, hashFor, onRoute, parseHash, photosWith, pollSoon, toast, toastError } from './state.js';
 import { G, renderGrid, scrollToIndex } from './grid.js';
 import { albumDialog, clearSelection, setFavorite, trashPhotos } from './actions.js';
@@ -113,7 +113,7 @@ async function shareFile(id, d) {
 function shareMenu(anchor) {
   const open = $('.sharemenu');
   if (open) { open.remove(); return; }
-  const id = LB.src.id[LB.i], d = LB.detail, name = d?.name || `photo ${id}`, url = location.href;
+  const id = LB.src.id[LB.i], d = LB.detail, name = d?.name || `photo ${id}`, url = linkTo(location.href);
   const item = (label, attrs, sub) => h('a', { class: 'fmi', ...attrs }, label, sub ? h('div', { class: 'muted smaller' }, sub) : null);
   const done = (msg) => { menu.remove(); if (msg) toast(msg); };
   const menu = h('div', { class: 'facemenu sharemenu' }, h('div', { class: 'fmh' }, 'Share'),
@@ -262,7 +262,7 @@ export async function transformPhotos(ids, op) {
   return r.done.length > 0;
 }
 /** Adjust: exposure, contrast, saturation, warmth, straighten and auto levels, previewed live on screen and saved
- *  as a new version next to the original (digiKam's "save as new version"); the original stays as it is. */
+ *  as a new version next to the original; the original stays as it is. */
 /** The one editing mode in progress on the photo shown (adjust, crop, draw a face, move a face). It captures the
  *  photo it started on: stepping to another photo or closing the viewer ends it, so it can never act on the wrong photo. */
 export function setMode(stop) { endMode(); LB.mode = { stop }; }
@@ -399,7 +399,7 @@ export function dropIndexes(src, ks) {
   return out;
 }
 function deleteCurrent() {
-  if (!S.CAN_MANAGE || !LB.open) return;
+  if (!S.EDITING || !LB.open) return;
   const id = LB.src.id[LB.i];
   const wasGrid = LB.src === G.data;  // the grid replaces its data while trashing: the viewer must follow it, not a copy
   trashPhotos([id], () => {  // drop it from the sequence and show the next one (or close when it was the last)
@@ -488,9 +488,9 @@ export function showItem() {
     if (d.video) mountChapters(d);
     renderTitle();
     el.facesBtn.style.display = d.faces.length || d.faces_other?.length ? '' : 'none';
-    el.addFaceBtn.style.display = S.CAN_MANAGE && !d.video ? '' : 'none';
-    el.delBtn.style.display = S.CAN_MANAGE ? '' : 'none';
-    el.editBtn.style.display = S.CAN_MANAGE && S.LOSSLESS && !d.video ? '' : 'none';
+    el.addFaceBtn.style.display = S.EDITING && !d.video ? '' : 'none';
+    el.delBtn.style.display = S.EDITING ? '' : 'none';
+    el.editBtn.style.display = S.EDITING && S.LOSSLESS && !d.video ? '' : 'none';
     el.objectsBtn.style.display = d.boxes?.length ? '' : 'none';
     renderFaces();
     if (LB.info) { try { renderInfo(); } catch (e) { console.error('info panel', e); } }
@@ -634,14 +634,14 @@ document.addEventListener('keydown', (e) => {
     else if (e.key === 'd' || e.key === 'D') LB.el.dl.click();
     else if (e.key === 'l' || e.key === 'L') LB.el.favBtn.click();
     else if ((e.key === 't' || e.key === 'T') && S.EDITING) tagDialog([LB.src.id[LB.i]]);
-    else if ((e.key === 'p' || e.key === 'P') && S.CAN_MANAGE) nameNextFace();
+    else if ((e.key === 'p' || e.key === 'P') && S.EDITING) nameNextFace();
     else if (S.EDITING && /^[0-5]$/.test(e.key)) editPhotos([LB.src.id[LB.i]], { rating: +e.key });
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && S.CAN_MANAGE) deleteCurrent();
-    else if ((e.key === ']' || e.key === '[') && S.CAN_MANAGE && S.LOSSLESS) transformPhotos([LB.src.id[LB.i]], e.key === ']' ? 'right' : 'left');
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && S.EDITING) deleteCurrent();
+    else if ((e.key === ']' || e.key === '[') && S.EDITING && S.LOSSLESS) transformPhotos([LB.src.id[LB.i]], e.key === ']' ? 'right' : 'left');
     else if (e.key === ' ') { const v = LB.el.frame.querySelector('video'); v ? (v.paused ? v.play() : v.pause()) : toggleSlideshow(); }
     else return;
     e.preventDefault();
   } else if (e.key === '/') { $('#q').focus(); e.preventDefault(); }
   else if (e.key === 'Escape' && G.sel.size) clearSelection();
-  else if ((e.key === 'Delete' || e.key === 'Backspace') && G.sel.size && S.CAN_MANAGE && !document.querySelector('.modal-back')) { trashPhotos([...G.sel]); e.preventDefault(); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && G.sel.size && S.EDITING && !document.querySelector('.modal-back')) { trashPhotos([...G.sel]); e.preventDefault(); }
 });

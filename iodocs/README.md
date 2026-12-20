@@ -122,7 +122,7 @@ each line marked with its app: suite admins read it under **Settings › Servers
 
 ## API
 
-The paths below are ioDocs' own: at the suite's address they are inside its folder (`https://home.example.com/docs/api/…`), at a name of its own they are as written. A script signs in with an app password at the pages' address. The [address for devices](../docs/docs/reference/configuration.md#the-three-ports) (port 8443), the one to open to the internet for phones and native apps, serves nothing of ioDocs. MCP clients use the address for MCP (port 8444).
+The paths below are ioDocs' own: at the suite's address they are inside its folder (`https://home.example.com/docs/api/…`), at a name of its own they are as written. A script signs in with an app password at the pages' address. The [address for devices](../docs/docs/reference/configuration.md#the-three-ports) (port 8443), the one to open to the internet for phones and native apps, serves only what the [iPhone and iPad app](https://github.com/avandeputte/iosuite-apps/tree/main/iodocs) asks for: sign-in, the documents with their scans (added, read, put first, removed), a document added, changed, renewed or deleted (`devices` in [app.json](app.json)); the expiring list for ioCalendar, links to the other apps and the settings are asked at the pages' address. MCP clients use the address for MCP (port 8444).
 
 | For | Standard | Where |
 | --- | --- | --- |

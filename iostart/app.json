@@ -21,6 +21,9 @@
     "GET /api/bookmarks/site-icon"
   ],
   "order": 10,
+  "extras": [
+    "local-ai"
+  ],
   "appstore": {
     "name": "ioStart",
     "url": "https://apps.apple.com/app/iostart/id6834241241",
@@ -62,6 +65,26 @@
       "label": "Fetch the bookmarked sites' icons",
       "type": "switch",
       "default": "1"
+    },
+    {
+      "name": "AI",
+      "label": "Read mail the Inbox cannot make out with AI",
+      "type": "switch",
+      "default": "1",
+      "hint": "A small model that runs on this server, inside the suite: it finds the events in a message sent to +calendar."
+    },
+    {
+      "name": "AI_MODEL",
+      "label": "AI model",
+      "type": "text",
+      "hint": "Another model than the suite's own: a GGUF file on the server, or the address of one."
+    },
+    {
+      "name": "AI_TIMEOUT",
+      "label": "AI: seconds one message may take",
+      "type": "number",
+      "default": "300",
+      "hint": ""
     },
     {
       "name": "TIMERS_LOOP",

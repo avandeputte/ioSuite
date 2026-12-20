@@ -44,3 +44,6 @@ def test_the_week_of_one_member(client, family_id):
     client.post(f"/api/events?calendar={family_id}", json={"title": "Dinner", "start": f"{day}T19:00"})
     titles = lambda kind: [o["title"] for d in client.get("/api/suite/tile", params={"kind": kind}).json()["days"] for o in d["items"]]  # noqa: E731
     assert titles("week") == ["Swimming", "Dinner"] and titles(f"week:{emma['id']}") == ["Swimming"] and titles("week:987654") == []
+    # whose it is, as the start page's Today card badges it: their initials on their colour
+    swim = next(o for d in client.get("/api/suite/tile", params={"kind": "week"}).json()["days"] for o in d["items"] if o["title"] == "Swimming")
+    assert swim["who"] == [{"name": "Emma", "initials": emma["initials"], "color": emma["color"]}]

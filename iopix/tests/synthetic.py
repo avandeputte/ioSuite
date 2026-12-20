@@ -1,54 +1,31 @@
-"""A digiKam library made from scratch for the tests, so they run where no real library is at hand (CI).
+"""A photo library made from scratch for the tests, the same one on every machine.
 
-`build(dst)` writes what tests/fixture.py cuts from a real library, in the same layout and with the same facts
-returned: dst/db/digikam4.db with digiKam 8's own schema (tests/digikam_schema.sql: its tables, indices and
-triggers), and dst/photos with the files it lists, made here: JPEG photos with Exif dates, cameras and GPS
-positions, a few PNG and HEIC files, and short MP4 videos (when ffmpeg is installed). The database has what a
-digiKam library holds for them: albums, sizes and dates, cameras, positions, ratings, captions, keyword tags in a
-tree, the internal pick and colour labels, people with face regions, unnamed, suggested and ignored faces, and videos with
-their duration. Everything is drawn from a fixed seed, so every run makes the same library.
+`build(dst)` makes dst/photos: JPEG photos with Exif dates, cameras and GPS positions, a few PNG and HEIC files,
+and short MP4 videos (when ffmpeg is installed), each with the XMP sidecar ioPix keeps beside a photo. It then
+fills the library tables of the test database with what ioPix holds for them: folders, sizes and dates, cameras,
+positions, ratings, captions, keyword tags in a tree, people with face regions, unnamed, suggested and ignored
+faces, and videos with their duration. Everything is drawn from a fixed seed, so every run makes the same library.
+
+The library is ioPix's own (iopix/library), so `build` runs after iopix.config was imported with PHOTOS_ROOT set
+to dst/photos (tests/conftest.py).
 """
-import hashlib
 import os
 import random
 import shutil
-import sqlite3
 import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-SCHEMA = Path(__file__).with_name("digikam_schema.sql")
-
 ALBUMS = ["/Scans", "/2019/Summer", "/2021/Birthday", "/2022/Hiking", "/2023/Beach", "/2024/Family"]  # in the order they were taken
 PEOPLE = ["Ann Lee", "Ben Ray", "Cleo Marsh", "Dan Fox"]
 KEYWORDS = [("Places", None), ("France", "Places"), ("Paris", "France"), ("Events", None), ("Birthday", "Events"),
             ("Holiday", None), ("Beach", None), ("Mountains", None)]
 KEYED = {"/2021/Birthday": ["Birthday"], "/2023/Beach": ["Beach", "Holiday"], "/2022/Hiking": ["Mountains"]}  # the keywords each album's photos have
-PICK_TAGS = ["Pick Label None", "Pick Label Rejected", "Pick Label Pending", "Pick Label Accepted"]
-COLOR_TAGS = [f"Color Label {n}" for n in ("None", "Red", "Orange", "Yellow", "Green", "Blue", "Magenta", "Gray", "Black", "White")]
 CAMERAS = [("Apple", "iPhone 13", "iPhone 13 back dual wide camera 5.1mm f/1.6"), ("Canon", "Canon EOS R6", "RF24-105mm F4 L IS USM"),
            ("SONY", "ILCE-7M3", "FE 35mm F1.8"), ("FUJIFILM", "X-T4", "XF23mmF2 R WR")]
 PLACES = [(48.8566, 2.3522), (45.9237, 6.8694), (43.2965, 5.3698), (40.7128, -74.0060), (51.5074, -0.1278)]
-
-
-def unique_hash(path: Path) -> str:
-    """digiKam's uniqueHash version 3 (DImg::createUniqueHashV3): the first 100 kB and five 25 kB blocks after it."""
-    size = path.stat().st_size
-    h = hashlib.md5()
-    with open(path, "rb") as f:
-        fsize = min(size, 100 * 1024)
-        bsize = size - fsize
-        block = min(bsize, 25 * 1024)
-        step = (bsize - block) // 5 + 1
-        for sp in range(6):
-            rsize = fsize if sp == 0 else block
-            f.seek(min(0 if sp == 0 else step * sp + fsize, size - rsize))
-            h.update(f.read(rsize))
-            if f.tell() >= size:
-                break
-    return h.hexdigest()
 
 
 def _dms(v: float) -> tuple:
@@ -100,8 +77,8 @@ def _full(name: str) -> str:
 
 
 def _sidecar(tags: list, regions: list, rating: int, w: int, h: int) -> str:
-    """The XMP sidecar digiKam writes: its tag paths, the keywords, the rating and the face regions (MWG, centre and size
-    as fractions of the picture)."""
+    """The XMP sidecar ioPix keeps beside a photo: the tag paths, the keywords, the rating and the face regions (MWG,
+    centre and size as fractions of the picture)."""
     li = lambda items: "".join(f"<rdf:li>{x}</rdf:li>" for x in items)  # noqa: E731
     faces = "".join(
         f'<rdf:li><rdf:Description mwg-rs:Name="{n}" mwg-rs:Type="Face"><mwg-rs:Area stArea:x="{(x + fw / 2) / w:.6f}" stArea:y="{(y + fh / 2) / h:.6f}" '
@@ -110,10 +87,9 @@ def _sidecar(tags: list, regions: list, rating: int, w: int, h: int) -> str:
         '<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\n<x:xmpmeta xmlns:x="adobe:ns:meta/">\n'
         '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
         '<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" '
-        'xmlns:digiKam="http://www.digikam.org/ns/1.0/" xmlns:lr="http://ns.adobe.com/lightroom/1.0/" xmlns:mwg-rs="http://www.metadataworkinggroup.com/schemas/regions/" '
+        'xmlns:lr="http://ns.adobe.com/lightroom/1.0/" xmlns:mwg-rs="http://www.metadataworkinggroup.com/schemas/regions/" '
         'xmlns:stArea="http://ns.adobe.com/xmp/sType/Area#" xmlns:stDim="http://ns.adobe.com/xap/1.0/sType/Dimensions#"'
         + (f' xmp:Rating="{rating}"' if rating >= 0 else "") + '>\n'
-        f'<digiKam:TagsList><rdf:Seq>{li(tags)}</rdf:Seq></digiKam:TagsList>\n'
         f'<lr:hierarchicalSubject><rdf:Bag>{li(t.replace("/", "|") for t in tags)}</rdf:Bag></lr:hierarchicalSubject>\n'
         f'<dc:subject><rdf:Bag>{li(t.rsplit("/", 1)[-1] for t in tags)}</rdf:Bag></dc:subject>\n'
         + (f'<mwg-rs:Regions rdf:parseType="Resource"><mwg-rs:AppliedToDimensions stDim:w="{w}" stDim:h="{h}" stDim:unit="pixel"/>'
@@ -131,45 +107,35 @@ def _heif_ok() -> bool:
 
 
 def build(dst: Path, seed: int = 20261114) -> dict:
+    from iopix.library import db as libdb, tables
+    from iopix.photos.scanner import fingerprint
     rnd = random.Random(seed)
-    dst = Path(dst)
-    shutil.rmtree(dst, ignore_errors=True)
-    (dst / "db").mkdir(parents=True)
-    root = dst / "photos"
-    root.mkdir()
-    db = dst / "db" / "digikam4.db"
-    con = sqlite3.connect(db)
-    con.executescript(SCHEMA.read_text(encoding="utf-8"))
-    for k, v in (("DBVersion", "16"), ("DBVersionRequired", "16"), ("uniqueHashVersion", "3"), ("databaseImageFormats", "jpg;jpeg;png;heic;heif"),
-                 ("databaseVideoFormats", "mp4;mov"), ("databaseUUID", "{8c1e0a52-5b8a-4f0b-9d1e-1a2b3c4d5e6f}")):
-        con.execute("INSERT OR REPLACE INTO Settings (keyword, value) VALUES (?, ?)", (k, v))
-    root_id = con.execute("INSERT INTO AlbumRoots (label, status, type, identifier, specificPath, caseSensitivity) VALUES (?,?,?,?,?,?)",
-                          ("photos", 0, 1, "volumeid:?path=" + str(root), str(root), 2)).lastrowid
+    root = Path(dst) / "photos"
+    shutil.rmtree(root, ignore_errors=True)
+    root.mkdir(parents=True)
+    assert tables.start_new(), "the test database already holds a library"
+    con = libdb.connect(write=True)
+    root_id = con.execute("SELECT id FROM pix_roots").fetchone()[0]
 
-    def tag(name, pid=0, *props):
-        tid = con.execute("INSERT INTO Tags (pid, name) VALUES (?, ?)", (pid, name)).lastrowid
-        for p, v in props:
-            con.execute("INSERT INTO TagProperties (tagid, property, value) VALUES (?, ?, ?)", (tid, p, v))
-        return tid
-    internal = tag("_Digikam_Internal_Tags_", 0, ("internalTag", None))
-    labels = {n: tag(n, internal, ("internalTag", None)) for n in PICK_TAGS + COLOR_TAGS}
-    people = tag("People")
-    unknown = tag("Unknown", people, ("unknownPerson", None))
-    unconfirmed = tag("Unconfirmed", people, ("unconfirmedPerson", None))
-    ignored = tag("Ignored", people, ("ignoredPerson", None))
-    person = {n: tag(n, people, ("person", n), ("faceEngineName", n)) for n in PEOPLE}
+    def tag(name, parent=0, person=0):
+        return con.execute("INSERT INTO pix_tags (parent_id, name, person) VALUES (?, ?, ?)", (parent, name, person)).lastrowid
+    people = con.execute("SELECT id FROM pix_tags WHERE parent_id = 0 AND name = 'People'").fetchone()[0]
+    person = {n: tag(n, people, 1) for n in PEOPLE}
     kw = {}
     for name, parent in KEYWORDS:
         kw[name] = tag(name, kw[parent] if parent else 0)
 
+    def face(iid, who, box, state):
+        con.execute("INSERT INTO pix_faces (photo_id, person_id, x, y, w, h, state) VALUES (?,?,?,?,?,?,?)", (iid, who, *box, state))
+
     albums = {}
     start = datetime(2018, 5, 28, 10, 0, 0)
-    # digiKam keeps a row for every folder of the root, the root itself and the year folders included
-    for rel in sorted({"/"} | {"/" + "/".join(a.strip("/").split("/")[:k]) for a in ALBUMS for k in range(1, a.count("/"))}):
-        con.execute("INSERT INTO Albums (albumRoot, relativePath, date, caption, collection) VALUES (?, ?, ?, NULL, NULL)", (root_id, rel, start.strftime("%Y-%m-%d")))
+    # every folder of the library folder has a row, the year folders included (its own was made with the library)
+    for rel in sorted({"/" + "/".join(a.strip("/").split("/")[:k]) for a in ALBUMS for k in range(1, a.count("/"))}):
+        con.execute("INSERT INTO pix_folders (root_id, path, date) VALUES (?, ?, ?)", (root_id, rel, start.strftime("%Y-%m-%d")))
     for i, rel in enumerate(ALBUMS):
         (root / rel.lstrip("/")).mkdir(parents=True, exist_ok=True)
-        albums[rel] = con.execute("INSERT INTO Albums (albumRoot, relativePath, date, caption, collection) VALUES (?, ?, ?, NULL, NULL)",
+        albums[rel] = con.execute("INSERT INTO pix_folders (root_id, path, date) VALUES (?, ?, ?)",
                                   (root_id, rel, (start + timedelta(days=400 * i)).strftime("%Y-%m-%d"))).lastrowid
 
     heif = _heif_ok()
@@ -200,58 +166,49 @@ def build(dst: Path, seed: int = 20261114) -> dict:
         else:
             im.save(path, "PNG")
             camera, gps = (None, None, None), None
-        stamp = when.strftime("%Y-%m-%dT%H:%M:%S.000")
         os.utime(path, (when.timestamp(), when.timestamp()))
-        iid = con.execute("INSERT INTO Images (album, name, status, category, modificationDate, fileSize, uniqueHash) VALUES (?,?,1,1,?,?,?)",
-                          (albums[rel], name, stamp, path.stat().st_size, unique_hash(path))).lastrowid
-        con.execute("INSERT INTO ImageInformation (imageid, rating, creationDate, digitizationDate, orientation, width, height, format, colorDepth, colorModel) "
-                    "VALUES (?,?,?,?,1,?,?,?,8,5)", (iid, rating := rnd.choice([-1, -1, 0, 1, 3, 4, 5]) if kind != "png" else -1, stamp, stamp, w, h, {"jpg": "JPG", "png": "PNG", "heic": "HEIF"}[kind]))
+        rating = rnd.choice([-1, -1, 0, 1, 3, 4, 5]) if kind != "png" else -1  # -1: not rated
+        iid = con.execute("INSERT INTO pix_photos (folder_id, name, status, category, file_time, file_size, fingerprint, rating, taken_at, orientation, width, height, format) "
+                          "VALUES (?,?,1,1,?,?,?,?,?,1,?,?,?)",
+                          (albums[rel], name, int(when.timestamp() * 1000), path.stat().st_size, fingerprint(path), rating if rating >= 0 else None, when, w, h,
+                           {"jpg": "JPG", "png": "PNG", "heic": "HEIF"}[kind])).lastrowid
         if camera[0]:
-            con.execute("INSERT INTO ImageMetadata (imageid, make, model, lens, aperture, focalLength, exposureTime, sensitivity, flash) VALUES (?,?,?,?,?,?,?,?,0)",
+            con.execute("INSERT INTO pix_photo_camera (photo_id, make, model, lens, aperture, focal_length, exposure_time, sensitivity, flash) VALUES (?,?,?,?,?,?,?,?,0)",
                         (iid, camera[0], camera[1], shot["lens"], shot["aperture"], shot["focal"], shot["exposure"], shot["iso"]))
         if gps:
             lat, lon = gps
-            con.execute("INSERT INTO ImagePositions (imageid, latitude, latitudeNumber, longitude, longitudeNumber, altitude) VALUES (?,?,?,?,?,?)",
-                        (iid, "%d,%.8f%s" % (int(abs(lat)), (abs(lat) % 1) * 60, "N" if lat >= 0 else "S"), lat,
-                         "%d,%.8f%s" % (int(abs(lon)), (abs(lon) % 1) * 60, "E" if lon >= 0 else "W"), lon, float(rnd.randrange(0, 1500))))
+            con.execute("INSERT INTO pix_photo_positions (photo_id, latitude, longitude, altitude) VALUES (?,?,?,?)", (iid, lat, lon, float(rnd.randrange(0, 1500))))
             with_gps.append(iid)
         named, regions = 0, []
-        for j, (x, y, fw, fh) in enumerate(faces):  # the rows digiKam's FaceTagsEditor writes (see iopix/faces/facemgr.py)
-            region = f'<rect x="{x}" y="{y}" width="{fw}" height="{fh}"/>'
+        for j, box in enumerate(faces):  # the rows iopix/faces/facemgr.py writes
             who = PEOPLE[(i + j) % len(PEOPLE)]
             if j == 0 or j < len(faces) - 1 or rnd.random() < .5:  # confirmed: every photo with faces has a named one
-                tid = person[who]
-                con.execute("INSERT OR IGNORE INTO ImageTags (imageid, tagid) VALUES (?, ?)", (iid, tid))
-                con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, 'tagRegion', ?)", (iid, tid, region))
-                con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, 'faceToTrain', ?)", (iid, tid, region))
+                con.execute("INSERT OR IGNORE INTO pix_photo_tags (photo_id, tag_id) VALUES (?, ?)", (iid, person[who]))
+                face(iid, person[who], box, "confirmed")
                 named += 1
-                regions.append((who, (x, y, fw, fh)))
+                regions.append((who, box))
             elif rnd.random() < .5:  # unknown: found, nobody named
-                con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, 'autodetectedFace', ?)", (iid, unknown, region))
+                face(iid, None, box, "unknown")
             else:  # suggested: recognition thinks it is someone
-                con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, 'autodetectedFace', ?)", (iid, person[who], region))
-                con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, 'autodetectedPerson', ?)",
-                            (iid, unconfirmed, f"{person[who]},autodetectedFace,{region}"))
-        if faces and i % 4 == 1:  # a face somebody told digiKam to ignore
+                face(iid, person[who], box, "suggested")
+        if faces and i % 4 == 1:  # a face somebody said to ignore
             x, y, fw, fh = faces[0]
-            con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, 'ignoredFace', ?)",
-                        (iid, ignored, f'<rect x="{x + 2 * fw}" y="{y}" width="{fw}" height="{fh}"/>'))
+            face(iid, None, (x + 2 * fw, y, fw, fh), "ignored")
         if faces:
             with_faces.append(iid)
         keys = list(KEYED.get(rel, []))
         if gps == PLACES[0]:
             keys.append("Paris")
         for k in keys:
-            con.execute("INSERT OR IGNORE INTO ImageTags (imageid, tagid) VALUES (?, ?)", (iid, kw[k]))
-        if i % 5 == 0:  # a colour label here and there, as digiKam keeps it: an internal tag
-            con.execute("INSERT OR IGNORE INTO ImageTags (imageid, tagid) VALUES (?, ?)", (iid, labels[rnd.choice(COLOR_TAGS[1:6])]))
+            con.execute("INSERT OR IGNORE INTO pix_photo_tags (photo_id, tag_id) VALUES (?, ?)", (iid, kw[k]))
         if keys or named:
             with_tags.append(iid)
-        if kind != "png":  # digiKam, set to write metadata to sidecars, keeps one beside every photo
-            Path(str(path) + ".xmp").write_text(_sidecar([_full(k) for k in keys] + [f"People/{n}" for n, _ in regions], regions, rating, w, h), encoding="utf-8")
+        if kind != "png":  # a sidecar beside every photo that has something to say, no newer than the photo's row says
+            side = Path(str(path) + ".xmp")
+            side.write_text(_sidecar([_full(k) for k in keys] + [f"People/{n}" for n, _ in regions], regions, rating, w, h), encoding="utf-8")
+            os.utime(side, (when.timestamp(), when.timestamp()))
         if i % 7 == 0:
-            con.execute("INSERT INTO ImageComments (imageid, type, language, comment) VALUES (?, 1, 'x-default', ?)",
-                        (iid, f"{rel.rsplit('/', 1)[-1]}, a day to remember"))
+            con.execute("UPDATE pix_photos SET caption = ? WHERE id = ?", (f"{rel.rsplit('/', 1)[-1]}, a day to remember", iid))
         ids.append(iid)
         n += 1
 
@@ -262,22 +219,13 @@ def build(dst: Path, seed: int = 20261114) -> dict:
             path = root / rel.lstrip("/") / name
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"testsrc=duration={2 + k}:size=320x240:rate=15",
                             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-metadata", "creation_time=" + when.strftime("%Y-%m-%dT%H:%M:%SZ"), str(path)], check=True)
-            stamp = when.strftime("%Y-%m-%dT%H:%M:%S.000")
             os.utime(path, (when.timestamp(), when.timestamp()))
-            iid = con.execute("INSERT INTO Images (album, name, status, category, modificationDate, fileSize, uniqueHash) VALUES (?,?,1,2,?,?,?)",
-                              (albums[rel], name, stamp, path.stat().st_size, unique_hash(path))).lastrowid
-            con.execute("INSERT INTO ImageInformation (imageid, rating, creationDate, digitizationDate, orientation, width, height, format, colorDepth, colorModel) "
-                        "VALUES (?,0,?,?,1,320,240,'MP4',8,5)", (iid, stamp, stamp))
-            con.execute("INSERT INTO VideoMetadata (imageid, aspectRatio, duration, frameRate, videoCodec) VALUES (?, '4:3', ?, '15', 'h264')",
-                        (iid, str((2 + k) * 1000)))
+            iid = con.execute("INSERT INTO pix_photos (folder_id, name, status, category, file_time, file_size, fingerprint, rating, taken_at, orientation, width, height, format) "
+                              "VALUES (?,?,1,2,?,?,?,0,?,1,320,240,'MP4')",
+                              (albums[rel], name, int(when.timestamp() * 1000), path.stat().st_size, fingerprint(path), when)).lastrowid
+            con.execute("INSERT INTO pix_photo_video (photo_id, aspect_ratio, duration, frame_rate, video_codec) VALUES (?, ?, ?, 15, 'h264')", (iid, 320 / 240, (2 + k) * 1000))
             ids.append(iid); videos.append(iid); n += 1
     con.commit()
     con.close()
-    return {"db": db, "root": root, "ids": sorted(ids), "n": n, "albums": ALBUMS, "with_faces": with_faces,
+    return {"root": root, "ids": sorted(ids), "n": n, "albums": ALBUMS, "with_faces": with_faces,
             "with_tags": with_tags, "with_gps": with_gps, "videos": videos}
-
-
-if __name__ == "__main__":
-    import sys
-    info = build(Path(sys.argv[1]))
-    print({k: (v if not isinstance(v, list) else len(v)) for k, v in info.items()})

@@ -27,7 +27,7 @@ What else the firmware's protocol has, set per device in Settings › TRMNL:
 
 * quiet hours (TRMNL's "sleep mode"): between two times of the person's day the device is told to sleep until the
   quiet ends, and shows a sleep screen (a moon and its Zzz, until when) or keeps its last picture. A press of its
-  button still shows the screen.
+  button still shows the screen: the one it is at from the sleep screen, the next one from a screen of the playlist.
 * the button's function (a double press; the TRMNL X's menu picks one by name): the answer names the function the
   device arms (special_function), and when it then asks with a special_function header, the answer carries the
   `action` the firmware waits for: sleep, identify, restart_playlist, rewind, send_to_me (a notification that opens
@@ -351,8 +351,8 @@ def _look(d: dict, base: str) -> dict:
     pressed = d["state"].get("wake") not in (None, "", "timer")  # its button: show the screen, quiet or not
     if left is None:
         return _answer(d, _picture(d, base, stay=bool(d["state"].get("hold"))), refresh(d))
-    if pressed:
-        return _answer(d, _picture(d, base, stay=True), left)
+    if pressed:  # from the sleep screen: the screen it is at; from a screen of the playlist: the next, as by day
+        return _answer(d, _picture(d, base, stay=bool(d["state"].get("hold")) or d["state"].get("kind") == "quiet"), left)
     if quiet(d)["show"] == "sleep":
         return _answer(d, _picture(d, base, quiet=True), left)
     return _answer(d, _picture(d, base, stay=True, again=True), left)
@@ -650,8 +650,9 @@ def photo_source(d: dict) -> str:
 
 
 def _photo(d: dict, who, tz: str = ""):
-    """(PNG, digest) of the playlist's photo: one of ioPix's from the device's source, a new one when its entry comes
-    round again (PHOTO_TURN), the ones that suit the panel's shape first and the last ones shown not again soon."""
+    """(PNG, digest) of the playlist's photo: one of ioPix's from the device's source, a new one each time the playlist
+    moves on to its entry (_picture drops the last; within PHOTO_TURN a picture asked for again keeps it), the ones
+    that suit the panel's shape first and the last ones shown not again soon."""
     bits, kind, st, now = grays(d), photo_source(d), d["state"], time.time()
     w, h = size(d)
     last = st.get("photo") or {}
@@ -698,7 +699,7 @@ def _picture(d: dict, base: str, waiting: bool = False, stay: bool = False, agai
     keeps a picture under (a kind, six characters for which screen, the time it was drawn): the same name again
     means "you have it", so an unchanged picture keeps its name until RESEND minutes passed.
 
-    stay: the playlist does not move on (a held screen, a press in the quiet hours). again: the very picture of the
+    stay: the playlist does not move on (a held screen, a press on the sleep screen). again: the very picture of the
     last answer, by its name, so the device leaves its screen as it is (quiet hours, the button's sleep). quiet,
     identify, waiting: a screen of words instead of the playlist's."""
     st = d["state"]
@@ -714,6 +715,7 @@ def _picture(d: dict, base: str, waiting: bool = False, stay: bool = False, agai
         at = max(0, st.get("at", 0)) % n
     else:
         at = (st.get("at", -1) + 1) % n
+        st.pop("photo", None)  # the playlist moved on: a photo entry shows a new photo, even as the only entry
     body, digest = _draw(d, at, kind)
     slot = str(at) if kind in ("playlist", "waiting") else kind
     shown = st.setdefault("shown", {})

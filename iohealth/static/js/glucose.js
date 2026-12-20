@@ -1,4 +1,4 @@
-import { DAY, PALETTE, activityColor, activityName, cssVar, csvButton, csvNum, daysAgo, downloadCSV, empty, fmtDateShort, fmtDateTime, fmtHM, fmtLocal, fmtNum, h, isoDate, loading, pages, prettyUnit, resetPage, scaleFor, sectionOn, setParams, today, typeDec, typeLabel, typeList } from './core.js';
+import { DAY, PALETTE, activityColor, activityName, cssVar, csvButton, csvNum, daysAgo, downloadCSV, empty, fmtDateShort, fmtClock, fmtDateTime, fmtHM, fmtLocal, fmtNum, h, isoDate, loading, pages, resetPage, sectionOn, setParams, shown, today, typeDec, typeLabel, typeList } from './core.js';
 import { api, pageTitle, saveSettings, settings } from './shell.js';
 import { card, chart, seg, stackedBars, stat, zoomGroup } from './charts.js';
 import { lowerBound } from './workouts.js';
@@ -137,7 +137,7 @@ pages.glucose = async (main, _, params) => {
       state.overlays.forEach((t, k) => {
         const sr = overlayData[k], d = defs.find(d => d.t === t);
         if (!d) return;
-        tables.push(sr && sr.points.length ? [sr.points.map(p => p.t), sr.points.map(p => p.v * scaleFor(sr.unit))] : [[readings[0]?.[0] ?? 0], [null]]);
+        tables.push(sr && sr.points.length ? [sr.points.map(p => p.t), sr.points.map(p => shown(sr.unit).v(p.v))] : [[readings[0]?.[0] ?? 0], [null]]);
       });
       return tables.length > 1 ? keepGaps(uPlot.join(tables, tables.map((t, i) => [0, i ? 0 : 1]))) : tables[0];
     };
@@ -167,7 +167,7 @@ pages.glucose = async (main, _, params) => {
       series: [
         { label: 'Glucose', color: '#e8445a', scale: 'g', unit: gUnit(), dec: mmol() ? 1 : 0, values: joined[1], points: !cgm || g.readings.length < 200, width: cgm ? 2 : 1.5,
           spanGaps: false, axisFmt: v => fmtNum(v, mmol() ? 1 : 0) },
-        ...defs.map((d, k) => ({ label: typeLabel(d.t), color: d.color, scale: d.t, unit: prettyUnit(d.sr.unit), dec: typeDec(d.t, d.sr.unit), values: joined[k + 2],
+        ...defs.map((d, k) => ({ label: typeLabel(d.t), color: d.color, scale: d.t, unit: shown(d.sr.unit).unit, dec: typeDec(d.t, d.sr.unit), values: joined[k + 2],
           bars: d.sr.cumulative, width: 1.5, fill: d.sr.cumulative ? d.color + '66' : undefined })),
       ],
     });
@@ -176,7 +176,7 @@ pages.glucose = async (main, _, params) => {
     if (days < 3) { /* one day: the readings chart says it all */ }
     else if (g.agp.length > 3) {
       const xs = g.agp.map(b => b.minute * 60), col = k => g.agp.map(b => gVal(b[k]));
-      chart(agpEl, { xs, height: 280, xTime: false, xIncrs: [3600, 7200, 10800, 14400, 21600], xFmt: (u, vals) => vals.map(v => `${String(Math.floor(v / 3600)).padStart(2, '0')}:${String(Math.floor(v % 3600 / 60)).padStart(2, '0')}`),
+      chart(agpEl, { xs, height: 280, xTime: false, xIncrs: [3600, 7200, 10800, 14400, 21600], xFmt: (u, vals) => vals.map(v => fmtClock(v / 60, true)),
         hooks: { drawClear: [glucoseBackdrop(g.target)] },
         bands: [{ series: [1, 5], fill: '#e8445a1a' }, { series: [2, 4], fill: '#e8445a40' }],
         series: [['95 %', 'p95'], ['75 %', 'p75'], ['Median', 'p50'], ['25 %', 'p25'], ['5 %', 'p5']].map(([label, k]) => ({

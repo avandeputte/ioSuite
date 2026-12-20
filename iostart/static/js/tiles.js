@@ -1,5 +1,5 @@
 /* What each app's tile shows under its name (/api/widgets/<app>), and the Today card. */
-import { fail, icon, toast } from '../../api/auth/frame.js';
+import { fail, icon, initials, toast } from '../../api/auth/frame.js';
 import { h } from '../../api/auth/ui.js';
 import { api, appName, itemImage, money, quiet, S, viewerTz } from './core.js';
 import { isBirthdayEvent, withoutBirthdays } from './cards.js';
@@ -120,8 +120,13 @@ export function evDay(o) {
   const days = Math.round((new Date(s.getFullYear(), s.getMonth(), s.getDate()) - t) / 86400000);
   return days === 1 ? 'Tomorrow' : s.toLocaleDateString([], days < 7 ? { weekday: 'long' } : { weekday: 'short', month: 'short', day: 'numeric' });
 }
-export const evRow = (o, when) => h('div', { class: 'wgev', title: [o.title, o.location].filter(Boolean).join(' · ') },
-  h('span', { class: 'dot', style: { background: o.color || 'var(--fg2)' } }), h('span', { class: 'wgwhen muted' }, when), h('span', { class: 'wgtitle' }, o.title));
+export const evRow = (o, when) => h('div', { class: 'wgev', title: evTip(o) },
+  h('span', { class: 'dot', style: { background: o.color || 'var(--fg2)' } }), h('span', { class: 'wgwhen muted' }, when), h('span', { class: 'wgtitle' }, o.title), whoBadges(o));
+/** Who of the family an event is for (ioCalendar's tile: who [{name, initials, color}]), as ioCalendar badges them:
+    their initials on their colour, right after the title. */
+export const whoBadges = (o) => (o.who || []).slice(0, 4).map((m) => h('span', { class: 'mem', title: `For ${m.name}`, style: { '--mc': m.color || '#5f6b7a' } }, m.initials || initials(m.name)));
+/** An event row's tooltip: its title, place and whose it is. */
+const evTip = (o) => [o.title, o.location, (o.who || []).length ? `For ${o.who.map((m) => m.name).join(', ')}` : null].filter(Boolean).join(' · ');
 
 /* A task's box, which ticks it off in ioTask where it stands (and opens it again with a second click, while the page
    still shows it): the row is struck through until the next refresh takes it away. A repeating task moves on to its
@@ -220,8 +225,8 @@ export async function drawGlance(el, again = false) {
   const timed = (t) => t.due && !t.allDay && !isNaN(new Date(t.due));
   const taskRow = (t) => ({ at: t.late ? -1 : timed(t) ? +new Date(t.due) : Infinity, el: row('iotask', t.title, [taskTick(t),
     h('span', { class: `wgwhen ${t.late ? 'wgwarn' : 'muted'}` }, t.late ? 'Late' : timed(t) ? evTime({ start: t.due }) : ''), h('span', { class: 'wgtitle' }, t.title)]) });
-  const eventRow = (o) => ({ at: o.allDay ? 0 : +new Date(o.start), el: row('iocalendar', [o.title, o.location].filter(Boolean).join(' · '), [h('span', { class: 'dot', style: { background: o.color || 'var(--fg2)' } }),
-    h('span', { class: 'wgwhen muted' }, evTime(o)), h('span', { class: 'wgtitle' }, o.title), o.location ? h('span', { class: 'wgat muted' }, `@ ${shortPlace(o.location)}`) : null]) });
+  const eventRow = (o) => ({ at: o.allDay ? 0 : +new Date(o.start), el: row('iocalendar', evTip(o), [h('span', { class: 'dot', style: { background: o.color || 'var(--fg2)' } }),
+    h('span', { class: 'wgwhen muted' }, evTime(o)), h('span', { class: 'wgtitle' }, o.title), whoBadges(o), o.location ? h('span', { class: 'wgat muted' }, `@ ${shortPlace(o.location)}`) : null]) });
   const byHour = (rows) => rows.sort((a, b) => a.at - b.at).map((r) => r.el);
   // ioContact's birthdays (and its other dates) of today and the coming week, whether or not the Birthdays card is on the
   // page: on top of their day. ioCalendar's Birthdays calendar has them too ("Ava Calloway's birthday"): those are left out
@@ -254,8 +259,8 @@ export async function drawGlance(el, again = false) {
   }
   for (const step of later) for (const x of step) x.hidden = true;  // fitGlance shows what there is room for
   // nothing today and nothing in the week: the next event, however far off
-  if (cal && !events.length && !ahead.size && cal.next && far > 0) lines.push(row('iocalendar', cal.next.title, [h('span', { class: 'dot', style: { background: cal.next.color || 'var(--fg2)' } }),
-    h('span', { class: 'wgwhen muted' }, 'Next'), h('span', { class: 'wgtitle' }, cal.next.title), h('span', { class: 'wgat muted' }, `${evDay(cal.next)} ${cal.next.allDay ? '' : evTime(cal.next)}`.trim())]));
+  if (cal && !events.length && !ahead.size && cal.next && far > 0) lines.push(row('iocalendar', evTip(cal.next), [h('span', { class: 'dot', style: { background: cal.next.color || 'var(--fg2)' } }),
+    h('span', { class: 'wgwhen muted' }, 'Next'), h('span', { class: 'wgtitle' }, cal.next.title), whoBadges(cal.next), h('span', { class: 'wgat muted' }, `${evDay(cal.next)} ${cal.next.allDay ? '' : evTime(cal.next)}`.trim())]));
   const more = [moreToday ? `+${moreToday} more today` : null, task && task.overdue ? `${task.overdue} overdue` : null].filter(Boolean).join(' · ');
   const plans = cal || task || dates.length ? h('div', null, wgHead(cal && task ? 'Plans and tasks' : cal ? 'Plans' : task ? 'Tasks' : 'Birthdays', more || ' '), lines, later) : null;
   // the week's bills (and what needs a look in ioMoney), as its card has them

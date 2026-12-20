@@ -20,7 +20,7 @@
 #   --admin NAME            the first admin         --address URL    the suite's address (https://home.example.com)
 #   --host ADDR  --port N  --sync-port N  --mcp-port N    where it listens (every address; 80, 8443, 8444)
 #   --set APP.NAME=VALUE    a setting to store (iopix.PHOTOS_ROOT=/srv/photos); repeatable
-#   --extras iopix-ai,iorecipe-ai   optional sets of Python packages
+#   --extras iopix-ai,local-ai   optional sets of Python packages
 #   --user USER  --service | --no-service  --yes          the service's account; a systemd service or not; no questions
 #
 # Passwords come in through the environment, never on a command line a process list shows:

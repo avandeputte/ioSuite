@@ -1,28 +1,28 @@
-"""Every metadata field of a photo, as exiftool sees it, with edits written where digiKam would keep them.
+"""Every metadata field of a photo, as exiftool sees it, with edits written into its sidecar and file.
 
 read(photo) -> {"file": [...], "sidecar": [...], "writesFiles": bool}, each field {group, tag, value, editable}.
 write(photo, changes) changes: [{group, tag, value}] ("" removes the field).
     XMP groups go to the sidecar (created and backed up first, as every edit here) and, when "Write metadata into
     image files" is on, into the file as well; EXIF, GPS and IPTC fields live only in the file, so they need that
     setting (and a format the viewer writes into). File writes are backed up and checked by the pixel guard.
-    Afterwards the photo's rows in digiKam's database are read again from the file and sidecar (reread), so the
-    database says what the metadata says. Every change is in the change log, with the sidecar and the original
+    Afterwards the photo's rows in the library are read again from the file and sidecar (reread), so the
+    library says what the metadata says. Every change is in the change log, with the sidecar and the original
     file kept for restore.
-reread(photo): digiKam's "Read Metadata From File": the database rows of the photo filled again from its file
-    and sidecar (camera, dates, position, comments, copyright, keywords, labels, faces).
+reread(photo): the library's rows of the photo filled again from its file and sidecar (camera, dates, position,
+    title and caption, credits, keywords, faces).
 """
 import json
 import os
 import subprocess
 
-from iopix.digikam import dbsync, dkdb
+from iopix.library import db as libdb, writes
 from iopix.photos import edits, history, scanner
 from iopix.data import index
-from iopix.digikam.dbsync import SyncError
+from iopix.library.db import LibraryError
 from iopix.faces import facemgr
 
 EDITABLE = ("IFD0", "ExifIFD", "GPS", "IPTC", "XMP-dc", "XMP-xmp", "XMP-photoshop", "XMP-iptcCore", "XMP-iptcExt", "XMP-exif",
-            "XMP-exifEX", "XMP-tiff", "XMP-xmpRights", "XMP-digiKam", "XMP-lr", "XMP-aux", "XMP-acdsee", "XMP-MicrosoftPhoto")
+            "XMP-exifEX", "XMP-tiff", "XMP-xmpRights", "XMP-lr", "XMP-aux", "XMP-acdsee", "XMP-MicrosoftPhoto")
 FILE_ONLY = ("IFD0", "ExifIFD", "GPS", "IPTC")
 NOT_EDITABLE = {"ExifByteOrder", "ExifVersion", "FlashpixVersion", "ComponentsConfiguration", "InteropIndex", "XMPToolkit",
                 "ThumbnailOffset", "ThumbnailLength", "ExifImageWidth", "ExifImageHeight", "GPSVersionID", "ApplicationRecordVersion"}
@@ -35,7 +35,7 @@ def _photo(pid: int) -> dict:
     finally:
         con.close()
     if not r:
-        raise SyncError("That photo is not in the library")
+        raise LibraryError("That photo is not in the library")
     return {"id": r[0], "path": r[1], "video": r[2]}
 
 
@@ -78,20 +78,19 @@ def _args(changes: list) -> list:
     return a
 
 
-def write(pid: int, changes: list, require_digikam_closed: bool = True) -> dict:
+def write(pid: int, changes: list) -> dict:
     p = _photo(pid)
     changes = [c for c in changes if c.get("group") in EDITABLE and c.get("tag") and c["tag"] not in NOT_EDITABLE
                and all(ch.isalnum() or ch in "-_" for ch in c["tag"])]
     if not changes:
-        raise SyncError("Nothing to change (only EXIF, GPS, IPTC and XMP fields can be edited)")
+        raise LibraryError("Nothing to change (only EXIF, GPS, IPTC and XMP fields can be edited)")
     file_only = [c for c in changes if c["group"] in FILE_ONLY]
     in_file = edits.writes_files() and edits.can_write_file(p["path"])
     if file_only and not in_file:
-        raise SyncError("EXIF, GPS and IPTC fields live in the image file: turn on Settings › Write metadata into image files "
+        raise LibraryError("EXIF, GPS and IPTC fields live in the image file: turn on Settings › Write metadata into image files "
                         "(and this must be a JPEG, PNG, TIFF or WebP)")
     before = {f"{x['group']}:{x['tag']}": x["value"] for x in _dump(p["path"]) + _dump(edits.sidecar_path(p["path"]))}
     xmp = [c for c in changes if c["group"].startswith("XMP-")]
-    dbsync.preflight(dkdb.sqlite_path(), require_digikam_closed, "the photo's metadata")  # before the file is touched: the reread afterwards must be able to write
     side = edits.prepare(p["path"])
     snap = history.snapshot(p["id"], side)
     jobs = []
@@ -103,18 +102,18 @@ def write(pid: int, changes: list, require_digikam_closed: bool = True) -> dict:
     undone = []
     bad = edits.run_exiftool(jobs, undone)  # pixelguard inside run_exiftool: a file whose picture would change is put back, and named in `undone`
     if undone or any(b.endswith(".xmp") for b in bad):
-        raise SyncError("exiftool could not write " + ("the image data would have changed; the file is as it was" if undone else ", ".join(os.path.basename(b) for b in bad)))
+        raise LibraryError("exiftool could not write " + ("the image data would have changed; the file is as it was" if undone else ", ".join(os.path.basename(b) for b in bad)))
     file_error = None
-    if bad:  # the sidecar (the copy digiKam reads) carries the change; only the image file could not be written: the edit stands and says so
+    if bad:  # the sidecar carries the change; only the image file could not be written: the edit stands and says so
         file_error = "saved in the sidecar, but the image file could not be written"
         in_file = False
     _mirror_gps_and_date(p["path"], changes, in_file)
-    # the files carry the change now: it goes in the log (with its way back) before the database is read back,
-    # which can fail on its own (digiKam started meanwhile) without undoing what exiftool wrote
+    # the files carry the change now: it goes in the log (with its way back) before the library is read back,
+    # which can fail on its own without undoing what exiftool wrote
     history.record([{"photo_id": p["id"], "action": "edit", "path": p["path"], "sidecar": snap,
                      "summary": "Metadata edited: " + ", ".join(f"{c['group']}:{c['tag']}" for c in changes)[:400],
                      "details": {f"{c['group']}:{c['tag']}": {"from": before.get(f"{c['group']}:{c['tag']}"), "to": c.get("value") or None} for c in changes}}])
-    reread(p["id"], require_digikam_closed)
+    reread(p["id"])
     out = {"id": p["id"], "changed": len(changes), "file": in_file}
     if file_error:
         out["fileError"] = file_error
@@ -155,43 +154,19 @@ def _mirror_gps_and_date(path: str, changes: list, in_file: bool):
         edits.run_exiftool(jobs)
 
 
-def reread(pid: int, require_digikam_closed: bool = True) -> dict:
-    """The photo's rows filled again from its file and sidecar, as digiKam's Read Metadata From File does."""
+def reread(pid: int) -> dict:
+    """The photo's rows filled again from its file and sidecar."""
     p = _photo(pid)
     facemgr.flush_sidecar(p["id"])  # a face change still waiting for its sidecar: written first, or the reread would undo it
     meta = scanner.read([p["path"]])
     if not meta.get(p["path"]):  # a rewrite from nothing would empty the photo's tags, faces, caption and position
-        raise SyncError("The file's metadata could not be read, so nothing was changed in digiKam's database")
-    with dkdb.reader() as con:
-        cat = con.execute("SELECT category FROM Images WHERE id = ?", (p["id"],)).fetchone()
-        version = scanner.hash_version(con)
+        raise LibraryError("The file's metadata could not be read, so nothing was changed in the library")
+    with libdb.reader() as con:
+        cat = con.execute("SELECT category FROM pix_photos WHERE id = ?", (p["id"],)).fetchone()
     rows = scanner.rows_for(p["path"], meta[p["path"]], cat[0] if cat else 1)
-    with index.writing([p["id"]]), dbsync.write_transaction(dkdb.sqlite_path(), require_digikam_closed) as con:  # (the index rewrites this photo's rows only)
-        # what files and sidecars do not hold, and a reread must not lose: captions in other languages, and the faces
-        # digiKam keeps in its database only (unknown, ignored and suggested ones)
-        keep_comments = con.execute("SELECT type, language, author, date, comment FROM ImageComments WHERE imageid = ? AND language != 'x-default'",
-                                    (p["id"],)).fetchall()
-        keep_faces = con.execute("SELECT tagid, property, value FROM ImageTagProperties WHERE imageid = ? AND property IN "
-                                 "('autodetectedFace', 'autodetectedPerson', 'ignoredFace')", (p["id"],)).fetchall()
-        tags = scanner.Tags(con)
-        try:
-            special = facemgr.special_tags(con)
-        except SyncError:
-            special = {}
-        scanner.write_rows(con, p["id"], rows, tags, special, full=True)
-        for c in keep_comments:
-            if not con.execute("SELECT 1 FROM ImageComments WHERE imageid = ? AND type = ? AND language = ? AND coalesce(author, '') = coalesce(?, '')",
-                               (p["id"], c[0], c[1], c[2])).fetchone():
-                con.execute("INSERT INTO ImageComments (imageid, type, language, author, date, comment) VALUES (?,?,?,?,?,?)", (p["id"], *c))
-        named = {v for (v,) in con.execute("SELECT value FROM ImageTagProperties WHERE imageid = ? AND property = 'tagRegion'", (p["id"],))}
-        for tid, prop, val in keep_faces:
-            rect = val.split(",", 2)[2] if prop == "autodetectedPerson" and val.count(",") >= 2 else val
-            if rect in named:  # that face is named in the file now
-                continue
-            if not con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?", (p["id"], tid, prop, val)).fetchone():
-                con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", (p["id"], tid, prop, val))
-        st = dkdb.file_stamp(p["path"])
-        con.execute("UPDATE Images SET uniqueHash = ?, fileSize = ?, modificationDate = ? WHERE id = ?",
-                    (scanner.unique_hash(p["path"], version), st[1] if st else None, st[0] if st else None, p["id"]))
-    edits.forget([p["id"]])
+    with index.writing([p["id"]]), writes.write_transaction() as con:  # (the index rewrites this photo's rows only)
+        scanner.write_rows(con, p["id"], rows, scanner.Tags(con), full=True)  # faces nobody named are the library's alone and stay
+        st = libdb.file_stamp(p["path"])
+        con.execute("UPDATE pix_photos SET fingerprint = COALESCE(?, fingerprint), file_size = ?, file_time = ? WHERE id = ?",
+                    (scanner.fingerprint(p["path"]), st[1] if st else None, st[0] if st else None, p["id"]))
     return {"id": p["id"]}

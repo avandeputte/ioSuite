@@ -291,6 +291,10 @@ a.gday:hover { text-decoration: underline; }
    only when the line is full, and before the title is */
 .wgat { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wgat:empty { display: none; }
+/* who of the family an event is for, as ioCalendar badges them: their initials on their colour */
+.mem { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%;
+  font-size: 9px; font-weight: 700; letter-spacing: 0; color: #fff; background: var(--mc, #5f6b7a); }
+.wgev .mem + .mem { margin-left: -2px; }
 .glance .wgrings { width: 60px; height: 60px; }
 /* one row of small photos, as many of the six as fit at 60px or more (four in the narrow column); the rest stay out of sight */
 .glance .wgpix { grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
@@ -1006,6 +1010,10 @@ body.arranging .dock .arr[data-arr="tile"] { outline-offset: -1px; }
 .dialog.ibdialog { max-width: 720px; }
 .ibitem .ibwarn { display: flex; gap: 6px; align-items: center; }
 .ibfiles { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.ibevents { display: grid; gap: 2px; margin: 8px 0; }
+.ibcals { display: grid; gap: 6px; margin: 8px 0 10px; }
+.ibcal { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.ibdot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .ibtext { white-space: pre-wrap; word-break: break-word; font: inherit; font-size: var(--fs-m); background: var(--bg2); border-radius: var(--r-s); padding: 12px 14px; max-height: 40vh; overflow: auto; margin: 10px 0; }
 .ibacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ibacts select { width: auto; }

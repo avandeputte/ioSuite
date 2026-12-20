@@ -26,8 +26,8 @@ def fire(event: str):
 
 
 def after_write():
-    """The viewer wrote into digiKam's database (or the library tables): listeners rebuild the index now rather
-    than wait for the change to be noticed."""
+    """ioPix wrote into the library: listeners rebuild the index now rather than wait for the change to be
+    noticed."""
     fire("after_write")
 
 
@@ -35,6 +35,12 @@ def after_photo_write():
     """The viewer wrote rows of photos it named to the index (index.writing): listeners bring the index up to date
     now, which rewrites those photos' rows and leaves the rest of it alone."""
     fire("after_photo_write")
+
+
+def offers_changed():
+    """An offer was made, answered or taken back, or went with its photo or its library: whoever keeps count of them
+    counts again."""
+    fire("offers")
 
 
 def kick():

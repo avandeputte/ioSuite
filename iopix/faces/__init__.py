@@ -1,1 +1,1 @@
-"""Faces: detection, recognition vectors, digiKam-compatible face regions, and the quality checks."""
+"""Faces: detection, recognition vectors, face regions, and the quality checks."""

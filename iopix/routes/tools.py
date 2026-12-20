@@ -1,8 +1,7 @@
-"""Settings › Tools and Library: the library facts, background analysis and models, the file scanner and the library merge. The version, updates, restart and the
+"""Settings › Tools and Library: the library facts, background analysis and models, and the file scanner. The version, updates, restart and the
 server log are the suite's (Settings › Servers), served by iosuite_shared's suite admin panel."""
 import json
 import shutil
-import threading
 
 from fastapi import APIRouter
 from fastapi import HTTPException
@@ -10,30 +9,36 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 from iopix.ai import analysis, clothing, jerseys, jobs_meta, models as dlmodels, rotation, videos
-from iopix import access, config, events, jobs as bgjobs, users
-from iopix.digikam import dbsync, dkdb, merge
+from iopix import access, config, events, jobs as bgjobs, libraries, users
+from iopix.library import db as libdb
 from iopix.faces import ages, facedetect, facevecs
-from iopix.photos import edits, paths, scanner
+from iopix.photos import edits, scanner
 from iopix.data import index, state as appstate, surfaced
 from iopix.geo import maps
 from iopix.ai.semantic import ready as semantic_ready, enabled as semantic_enabled, ENGINES, semantic
 from iopix.guards import face_detect_allowed
 from iosuite_shared.http import json_body
-from iopix.runtime import DB_ERRORS, app_name, compute_tag_covers, db, start_prewarm, state
-
-from iopix.routes.settings import db_settings_public
+from iopix.runtime import app_name, compute_tag_covers, db, faces_found, start_prewarm, state
 
 router = APIRouter()
 
 
 @router.get("/api/analysis", dependencies=[access.public])
 def api_analysis(request: Request):
-    """Status of every background analysis, for Settings › AI."""
-    con = db()
-    try:
-        total, stills = con.execute("SELECT count(*), coalesce(sum(video = 0), 0) FROM photos").fetchone()  # an empty library sums to NULL
-    finally:
-        con.close()
+    """Status of every background analysis, for Settings › AI. The analysis is the server's work, on every library:
+    an admin sees its numbers as they are; anyone else sees them against the library on screen, and never more
+    done than that library holds (how many photos other people keep to themselves is not theirs to read off)."""
+    admin = users.is_admin(request.state.user)
+    count = "SELECT count(*), coalesce(sum(video = 0), 0) FROM photos"  # an empty library sums to NULL
+    if admin:
+        counts = [r for _lib, r in index.everywhere(count)]
+        total, stills = sum(r[0] for r in counts), sum(r[1] for r in counts)
+    else:
+        con = db()
+        try:
+            total, stills = con.execute(count).fetchone()
+        finally:
+            con.close()
     act = semantic.active if semantic_enabled() else None
     if act is not None:
         act.load()
@@ -42,10 +47,12 @@ def api_analysis(request: Request):
                "active": act is not None and act.name == k} for k in ENGINES]
     jobs = jobs_meta.rows(total, stills, signed_in=users.is_signed_in(request.state.user))
     queue = bgjobs.status()
-    if not users.is_admin(request.state.user):  # how much memory the server has, and what ran out of it: for admins
+    if not admin:  # how much memory the server has, and what ran out of it: for admins
         queue = {k: v for k, v in queue.items() if k not in ("held", "memory")}
         for j in jobs:
             j["held"] = None
+            if isinstance(j.get("done"), int) and isinstance(j.get("total"), int):
+                j["done"] = min(j["done"], j["total"])
     return {"jobs": jobs, "photos": total, "models": models if act is not None else [], "queue": queue, "progress": bgjobs.progress_all()}
 
 
@@ -84,29 +91,25 @@ def api_tools(request: Request):
         n = con.execute("SELECT count(*) FROM photos").fetchone()[0]
     finally:
         con.close()
-    dk_mtime = dkdb.last_change_time()
     out = {
-        "photos": n, "indexBuilt": int(built[0]) if built else None, "digikamSaved": dk_mtime,
-        "digikamRunning": dbsync.digikam_running(), "pendingEdits": edits.pending_count(),
-        "paths": {"library": str(config.PHOTOS_ROOT), "digikamDb": dkdb.describe(), "data": str(config.DATA_DIR)},
-        "writeFiles": edits.writes_files(), "digikam": index.status(), "appName": app_name(), "appNameSet": config.live("APP_NAME"),
-        "database": db_settings_public(), "mapProvider": config.live("MAP_PROVIDER", "osm"), "googleMapsKeySet": bool(maps.key()), "googleServerKeySet": maps.server_key_set(), "sidecarCompat": paths.compat_naming(), "searchModel": semantic.chosen(),
+        "photos": n, "indexBuilt": int(built[0]) if built else None, "libraryChanged": libdb.last_change_time(),
+        "paths": {"library": ", ".join(libdb.root_dirs()), "data": str(config.DATA_DIR)},
+        "writeFiles": edits.writes_files(), "appName": app_name(), "appNameSet": config.live("APP_NAME"),
+        "mapProvider": config.live("MAP_PROVIDER", "osm"), "googleMapsKeySet": bool(maps.key()), "googleServerKeySet": maps.server_key_set(), "searchModel": semantic.chosen(),
         "templates": json.loads(config.live("EDIT_TEMPLATES", "[]")), "templateFields": list(edits.TEMPLATE_FIELDS),
-        "recentTags": json.loads(appstate.get_state("recent_tags", "[]")),
+        "recentTags": json.loads(appstate.get_state(libraries.key("recent_tags"), "[]")),
         "scanner": _scanner_state(),
         "notSurfaced": surfaced.rules(),
     }
     if not users.is_admin(request.state.user):
-        for k in ("paths", "database"):
-            out.pop(k, None)
-        out["digikam"] = {k: v for k, v in out["digikam"].items() if k != "error"}  # the error names hosts and paths
-    if not users.can_write(request.state.user):
+        out.pop("paths", None)
+    if not access.keeps(request.state.user):
         out["templates"], out["recentTags"] = [], []
     return out
 
 
 def _scanner_state() -> dict:
-    return {"enabled": scanner.enabled(), "interval": scanner.interval(), "running": scanner.progress["running"], "last": scanner.progress["last"]}
+    return {"interval": scanner.interval(), "running": scanner.progress["running"], "last": scanner.progress["last"]}
 
 
 @router.get("/api/scan", dependencies=[access.public])
@@ -116,9 +119,7 @@ def api_scan_status():
 
 @router.post("/api/scan", dependencies=[access.admin_write])
 async def api_scan_run():
-    """Scan the album folders now (also when the setting is off): new, changed and vanished files and folders."""
-    if not config.DB_WRITE:
-        raise HTTPException(403, "Writing to digiKam's database is turned off (DB_WRITE=0)")
+    """Scan the photo folders now: new, changed and vanished files and folders."""
     if scanner.progress["running"]:
         raise HTTPException(409, "A scan is already running")
     scanner.run_soon()
@@ -127,7 +128,7 @@ async def api_scan_run():
 
 @router.post("/api/tools", dependencies=[access.admin])
 async def api_tools_run(request: Request):
-    """Body: {action}. reindex: rebuild the search index from digiKam's database now.
+    """Body: {action}. reindex: rebuild the search index from the library now.
     thumbs: throw away all grid thumbnails and rebuild. previews / faces: clear those caches.
     covers: pick tag cover photos again."""
     body = await json_body(request)
@@ -141,34 +142,10 @@ async def api_tools_run(request: Request):
         if action == "thumbs":
             await run_in_threadpool(start_prewarm)
     elif action == "covers":
-        threading.Thread(target=compute_tag_covers, args=(state.get("source"),), daemon=True).start()
+        libraries.thread(compute_tag_covers, state.get("source"), name="tag-covers").start()
     else:
         raise HTTPException(400, "Unknown action")
     return {"ok": True}
-
-
-@router.get("/api/library/merge", dependencies=[access.admin])
-def api_library_merge_plan():
-    """What merging the changes made with sync off into digiKam's database would do (admins)."""
-    try:
-        return merge.plan()
-    except dbsync.SyncError as e:
-        raise HTTPException(409, str(e))
-
-
-@router.post("/api/library/merge", dependencies=[access.admin_write])
-async def api_library_merge():
-    """Merge the changes made with sync off into digiKam's database (backup first), then copy the library from digiKam again."""
-    if not config.DB_WRITE:
-        raise HTTPException(403, "Writing to digiKam's database is turned off")
-    try:
-        r = await run_in_threadpool(merge.apply)
-    except dbsync.SyncError as e:
-        raise HTTPException(409, str(e))
-    except DB_ERRORS as e:
-        raise HTTPException(500, f"The merge failed and was rolled back: {e}")
-    await run_in_threadpool(events.after_write)
-    return r
 
 
 @router.post("/api/analysis/run", dependencies=[access.admin])
@@ -186,11 +163,11 @@ def start_analysis(job: str = "all", reset: bool = False) -> dict:
         bgjobs.release()
     elif job in jobs_meta.QUEUE_KEY:
         bgjobs.release(jobs_meta.QUEUE_KEY[job])
-    if job == "facedetect":  # writes faces into digiKam's database, so only ever on request
+    if job == "facedetect":  # writes faces into the library
         face_detect_allowed()
         if reset:
             facedetect.reset()
-        n = facedetect.start(after=events.after_write)
+        n = facedetect.start(after=faces_found)
         return {"ok": True, "queued": n}
     if reset:
         if job == "embeddings" and semantic_enabled():

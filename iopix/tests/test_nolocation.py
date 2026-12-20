@@ -1,12 +1,12 @@
 """Metadata quality: photos without a location are listed, can be accepted as they are, and shown again."""
-import sqlite3
+from helpers import library
 
 
 def test_no_location_list_and_accept(client, lib):
     q = client.get("/api/quality").json()
     nl = q["nolocation"]
-    con = sqlite3.connect(lib["db"])
-    without = con.execute("SELECT count(*) FROM Images i WHERE i.status = 1 AND i.id NOT IN (SELECT imageid FROM ImagePositions WHERE latitudeNumber IS NOT NULL)").fetchone()[0]
+    con = library(lib)
+    without = con.execute("SELECT count(*) FROM pix_photos i WHERE i.status = 1 AND i.id NOT IN (SELECT photo_id FROM pix_photo_positions WHERE latitude IS NOT NULL)").fetchone()[0]
     con.close()
     assert nl["count"] + nl["accepted"] == without and nl["count"] > 0
     pid = nl["items"][0]["photo"]

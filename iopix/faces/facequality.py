@@ -1,17 +1,16 @@
-"""Face metadata quality: problems in the face regions digiKam's database holds, and the clean-up of the one
+"""Face metadata quality: problems in the face regions the library holds, and the clean-up of the one
 that can be fixed safely without a person looking.
 
 Near-duplicates are the same person's face stored twice on a photo, a few pixels apart (each coordinate within
-NEAR pixels). They come from a rounding round trip in digiKam: regions live in files as fractions of the image
-size and in the database as pixels; a rescan read a region back one pixel off, an older digiKam added it next to
-the one it had, and from then on both were written to the file and read back on every rescan
-(ItemScanner::commitFaces keeps two regions that differ). On screen they look like one box; in the people list
+NEAR pixels). They come from a rounding round trip: regions live in files as fractions of the image size and
+in the library as pixels; a region read back one pixel off was added next to the one already there, and from
+then on both were written to the file and read back. On screen they look like one box; in the people list
 the person appears twice.
 
-The clean-up keeps one region of each such group and removes the others from digiKam's database, then rewrites
-the photo's sidecar regions from the database (not the image files) and records the photo's new file date (as
-digiKam does after writing metadata), so digiKam does not import the pair again. One full database backup is
-taken first; every photo gets a change-log entry with a copy of its sidecar from before.
+The clean-up keeps one region of each such group and removes the others from the library, then rewrites
+the photo's sidecar regions from the library (not the image files) and records the photo's new file date, so
+the file scanner does not read the pair in again. Every photo gets a change-log entry with a copy of its
+sidecar from before.
 
 Reported, not changed: the same person in two clearly separate places on one photo (usually a misnamed face),
 and rectangles that are empty or fall outside the image.
@@ -22,26 +21,20 @@ import os
 import re
 import threading
 import time
-from pathlib import Path
 
-from iopix.digikam import dbsync, dkdb
+from iopix.library import db as libdb, writes
 from iopix.data import index, appdb
-from iopix.digikam.dkdb import chunked, in_chunks
+from iopix.library.db import chunked, in_chunks
 from iopix.photos import edits, history
-from iopix import config, jobs
+from iopix import config, jobs, libraries
 from iosuite_shared.errors import Invalid
 
 log = logging.getLogger("iopix.faces.facequality")
 NEAR = 3          # pixels: regions of one person this close on every coordinate are the same face
 MARGIN = 5        # pixels a rectangle may stick out of the image before it counts as outside
 FILE_DONE = "Duplicate face regions removed from the image file"
-progress = jobs.Progress("facequality", files=False, removed=0, photos=0, errors=0, started=None, finished=None, backup=None)
+progress = jobs.Progress("facequality", files=False, removed=0, photos=0, errors=0, started=None, finished=None)
 _lock = threading.Lock()
-
-
-def _rect(value):
-    m = index.RECT_RE.search(value or "")
-    return tuple(map(int, m.groups())) if m else None
 
 
 def _near(a, b) -> bool:
@@ -49,7 +42,7 @@ def _near(a, b) -> bool:
 
 
 def _groups(rects: list) -> list:
-    """rects: [(value, rect)] of one person on one photo -> lists of near-identical ones (single-member groups too)."""
+    """rects: [(face id, rect)] of one person on one photo -> lists of near-identical ones (single-member groups too)."""
     groups = []
     for v, r in rects:
         for g in groups:
@@ -62,37 +55,33 @@ def _groups(rects: list) -> list:
 
 
 def scan() -> dict:
-    """Every face region in digiKam's database (or the library with sync off), checked."""
-    with dkdb.reader() as con:
-        tags = dkdb.tag_tree(con)
-        special = {r[0] for r in con.execute("SELECT tagid FROM TagProperties WHERE property IN ('unknownPerson', 'ignoredPerson', 'unconfirmedPerson')")}
+    """Every face region in the library, checked."""
+    with libdb.reader() as con:
+        tags = libdb.tag_tree(con)
         rows = con.execute(
-            "SELECT p.imageid, p.tagid, p.property, p.value, ii.width, ii.height, ii.orientation FROM ImageTagProperties p "
-            "JOIN Images i ON i.id = p.imageid AND i.status = 1 LEFT JOIN ImageInformation ii ON ii.imageid = p.imageid "
-            "WHERE p.property IN ('tagRegion', 'autodetectedFace', 'autodetectedPerson', 'ignoredFace')").fetchall()
+            "SELECT f.id, f.photo_id, f.person_id, f.state, f.x, f.y, f.w, f.h, i.width, i.height, i.orientation FROM pix_faces f "
+            "JOIN pix_photos i ON i.id = f.photo_id AND i.status = 1 ORDER BY f.id").fetchall()  # of two faces a few pixels apart, the older one is kept
     by, invalid = {}, []
     faces_of = {}  # photo -> [named faces, unnamed faces] (ignored ones do not count)
-    for img, tag, prop, val, w, h, orient in rows:
-        if prop == "tagRegion" and tag not in special:
+    for fid, img, tag, state, x, y, fw, fh, w, h, orient in rows:
+        if state == "confirmed":
             faces_of.setdefault(img, [0, 0])[0] += 1
-        elif prop == "autodetectedFace":  # an unknown face, or one digiKam suggests a name for
+        elif state in ("unknown", "suggested"):
             faces_of.setdefault(img, [0, 0])[1] += 1
-        r = _rect(val)
+        r = (x, y, fw, fh)
         up_w, up_h = ((h, w) if (orient or 1) in (5, 6, 7, 8) else (w, h))
-        if prop == "autodetectedPerson":  # the suggestion's own row; its box is the person's autodetectedFace, checked there
+        if r[2] <= 0 or r[3] <= 0 or (up_w and up_h and (r[0] < -MARGIN or r[1] < -MARGIN or r[0] + r[2] > up_w + MARGIN or r[1] + r[3] > up_h + MARGIN)):
+            invalid.append({"photo": img, "name": libdb.tag_path(tags, tag).split("/")[-1] if state == "confirmed" and tag in tags else "?", "rect": list(r), "size": [up_w, up_h],
+                            "fix": "fit" if r[2] > 0 and r[3] > 0 and up_w and up_h else "remove"})
             continue
-        if r is None or r[2] <= 0 or r[3] <= 0 or (up_w and up_h and (r[0] < -MARGIN or r[1] < -MARGIN or r[0] + r[2] > up_w + MARGIN or r[1] + r[3] > up_h + MARGIN)):
-            invalid.append({"photo": img, "name": dkdb.tag_path(tags, tag).split("/")[-1] if tag in tags else "?", "rect": list(r) if r else None, "size": [up_w, up_h],
-                            "fix": "fit" if r and r[2] > 0 and r[3] > 0 and up_w and up_h else "remove" if r else None})
-            continue
-        if prop == "tagRegion":
-            by.setdefault((img, tag), []).append((val, r))
+        if state == "confirmed":
+            by.setdefault((img, tag), []).append((fid, r))
     near, separate = [], []
     for (img, tag), rects in by.items():
         if len(rects) < 2:
             continue
         groups = _groups(rects)
-        name = dkdb.tag_path(tags, tag).split("/")[-1] if tag in tags else "?"
+        name = libdb.tag_path(tags, tag).split("/")[-1] if tag in tags else "?"
         for g in groups:
             if len(g) > 1:
                 near.append({"photo": img, "tag": tag, "name": name, "keep": g[0][0], "drop": [v for v, _r in g[1:]],
@@ -269,15 +258,13 @@ def accepted_ids(check: str) -> dict:
 
 
 def ignore_unnamed(photos: list) -> dict:
-    """Mark every unnamed face on these photos as not a face to name (digiKam's Ignored), through the normal
+    """Mark every unnamed face on these photos as not a face to name (Ignored), through the normal
     face operations (change log, undo). Returns {ignored, failed}."""
     from iopix.faces import facemgr  # lazy: faces.facemgr -> faces.facequality would be an import cycle
-    with dkdb.reader() as con:
+    with libdb.reader() as con:
         ops = []
-        for img, val in in_chunks(con, "SELECT imageid, value FROM ImageTagProperties WHERE property = 'autodetectedFace' AND imageid IN ({ids})", map(int, photos)):
-            r = _rect(val)
-            if r:
-                ops.append({"op": "ignore", "image": img, "rect": list(r)})
+        for img, *r in in_chunks(con, "SELECT photo_id, x, y, w, h FROM pix_faces WHERE state IN ('unknown', 'suggested') AND photo_id IN ({ids})", map(int, photos)):
+            ops.append({"op": "ignore", "image": img, "rect": list(r)})
     out = {"ignored": 0, "failed": 0}
     for chunk in chunked(ops, 200):
         for r in facemgr.apply_many(chunk, background=True):
@@ -384,17 +371,17 @@ def fix_files(after=None) -> int:
     their regions rewritten from the database too (the file is backed up first, and its pixels are checked
     unchanged). Runs in the background. Returns how many photos it will look at."""
     if progress["running"]:
-        raise dbsync.SyncError("The clean-up is still running; the image files follow when it has finished.")
+        raise writes.LibraryError("The clean-up is still running; the image files follow when it has finished.")
     with appdb.reader() as con:
         cleaned = [r[0] for r in con.execute("SELECT DISTINCT photo_id FROM pix_photo_history WHERE action = 'face' AND summary LIKE 'Duplicate face regions removed:%'")]
         done = {r[0] for r in con.execute("SELECT DISTINCT photo_id FROM pix_photo_history WHERE summary = ?", (FILE_DONE,))}
-    todo = [(pid, p) for pid, p in dbsync.photo_paths([p for p in cleaned if p not in done]) if edits.can_write_file(p)]
+    todo = [(pid, p) for pid, p in writes.photo_paths([p for p in cleaned if p not in done]) if edits.can_write_file(p)]
     if not todo:
         return 0
     import shutil
     need = sum(os.path.getsize(p) for _i, p in todo if os.path.exists(p)) * 1.1 + 200 * 1024 ** 2
     if shutil.disk_usage(str(config.DATA_DIR)).free < need:
-        raise dbsync.SyncError(f"Not enough free space for the backups of the original files ({need / 1e9:.1f} GB needed).")
+        raise writes.LibraryError(f"Not enough free space for the backups of the original files ({need / 1e9:.1f} GB needed).")
     progress.start(len(todo), files=True, removed=0, photos=0, errors=0)
 
     def job():
@@ -407,7 +394,7 @@ def fix_files(after=None) -> int:
             progress.finish()
             if after:
                 after()
-    threading.Thread(target=job, name="face-cleanup-files", daemon=True).start()
+    libraries.thread(job, name="face-cleanup-files").start()
     return len(todo)
 
 
@@ -460,23 +447,21 @@ def fit_inside(photos: list = None) -> dict:
     return out
 
 
-def fix_near_duplicates(after=None, require_digikam_closed: bool = True) -> int:
+def fix_near_duplicates(after=None) -> int:
     """Start the clean-up in the background. Returns how many photos it will touch."""
     if progress["running"]:
-        raise dbsync.SyncError("The clean-up is already running.")
+        raise writes.LibraryError("The clean-up is already running.")
     s = scan()
     todo = {}
     for n in s["near"]:
         todo.setdefault(n["photo"], []).append(n)
     if not todo:
         return 0
-    db_path = Path(dkdb.sqlite_path())
-    dbsync.preflight(db_path, require_digikam_closed, "faces")
-    progress.start(len(todo), files=False, removed=0, photos=0, errors=0, backup=None)
+    progress.start(len(todo), files=False, removed=0, photos=0, errors=0)
 
     def job():
         try:
-            _run(todo, db_path, require_digikam_closed)
+            _run(todo)
         except Exception as e:
             log.warning("face clean-up stopped: %s", e, exc_info=True)
             progress.fail(e)
@@ -484,40 +469,26 @@ def fix_near_duplicates(after=None, require_digikam_closed: bool = True) -> int:
             progress.finish()
             if after:
                 after()
-    threading.Thread(target=job, name="face-cleanup", daemon=True).start()
+    libraries.thread(job, name="face-cleanup").start()
     return len(todo)
 
 
-def _run(todo: dict, db_path: Path, require_digikam_closed: bool):
+def _run(todo: dict):
     from iopix.faces import facemgr  # lazy: faces.facemgr -> faces.facequality would be an import cycle
-    backup = dkdb.backup(db_path, force=True)  # thousands of regions removed in one go: one full copy first
-    progress["backup"] = str(backup) if backup else None
     photos = list(todo)
-    paths = dict(dbsync.photo_paths(photos))
+    paths = dict(writes.photo_paths(photos))
     for batch in chunked(photos, 100):
         snaps = {pid: history.snapshot(pid, paths[pid] + ".xmp") for pid in batch if pid in paths}
         removed = {}
         with facemgr.lock:
-            with dbsync.write_transaction(db_path, require_digikam_closed) as con:
+            with writes.write_transaction() as con:
                 for pid in batch:
                     for n in todo[pid]:
-                        gone = 0
-                        for v in dict.fromkeys(n["drop"]):
-                            if v == n["keep"]:
-                                continue
-                            con.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = 'tagRegion' AND value = ?", (pid, n["tag"], v))
-                            # and its training and extended rows, as removing a face does (FaceTagsEditor)
-                            con.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property IN ('faceToTrain', 'faceTagExtendedData') AND value = ?",
-                                        (pid, n["tag"], v))
-                            gone += 1
-                        # exact copies of the kept value: remove them all, put one back
-                        same = sum(1 for v in n["drop"] if v == n["keep"])
-                        if same:
-                            con.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = 'tagRegion' AND value = ?", (pid, n["tag"], n["keep"]))
-                            con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", (pid, n["tag"], "tagRegion", n["keep"]))
-                            gone += same
-                        removed.setdefault(pid, []).append((n["name"], gone, n["apart"], n["keep"]))
-        status = facemgr.write_regions_many(batch, db_path, files=False)
+                        drop = [int(i) for i in n["drop"]]
+                        kept = con.execute("SELECT x, y, w, h FROM pix_faces WHERE id = ?", (int(n["keep"]),)).fetchone()
+                        con.executemany("DELETE FROM pix_faces WHERE id = ? AND photo_id = ?", [(i, pid) for i in drop])
+                        removed.setdefault(pid, []).append((n["name"], len(drop), n["apart"], list(kept) if kept else None))
+        status = facemgr.write_regions_many(batch, files=False)
         rows = []
         for pid in batch:
             done = removed.get(pid, [])

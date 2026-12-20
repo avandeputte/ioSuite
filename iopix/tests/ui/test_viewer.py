@@ -1,12 +1,11 @@
 """The viewer (lightbox): the picture, its toolbar and film strip, the face boxes and their menus, the info panel and the
 edits made from it."""
-import sqlite3
 import time
 import urllib.error
 
 import pytest
 
-from helpers import need_tool
+from helpers import need_tool, library, undo_edits
 
 need_tool("playwright", module_level=True)
 from playwright.sync_api import TimeoutError as PWTimeout  # noqa: E402
@@ -314,15 +313,15 @@ def test_video_date_change_shows_in_the_viewer(page, server):
     assert "2009" in page.locator("#lightbox .lb-top .ttl").inner_text(), "the date over the video follows"
     taken = lambda: _get(server, f"/api/photo/{vid}")["taken"]  # noqa: E731
     assert _eventually(lambda: taken().startswith("2009-09-09T17:00")), taken()  # the server's index takes the edit on its next rebuild
-    _post(server, "/api/edit/revert", {"ids": [vid]})
+    undo_edits(server, [vid])
 
 def test_person_without_a_face_box_has_a_menu_to_take_them_off(page, server, lib):
     """A person tagged on a photo with no face box is listed under People with a menu: take them off the photo."""
     import json as _json
     call = lambda path, body=None: _get(server, path) if body is None else _post(server, path, body)  # noqa: E731
-    dk = sqlite3.connect(lib["db"])
-    person, name = dk.execute("SELECT p.tagid, t.name FROM TagProperties p JOIN Tags t ON t.id = p.tagid WHERE p.property = 'person' AND p.value != '' LIMIT 1").fetchone()
-    img = dk.execute("SELECT id FROM Images WHERE status = 1 AND category = 1 AND id NOT IN (SELECT imageid FROM ImageTagProperties WHERE tagid = ?) AND id NOT IN (SELECT imageid FROM ImageTags WHERE tagid = ?) LIMIT 1", (person, person)).fetchone()[0]
+    dk = library(lib)
+    person, name = dk.execute("SELECT id, name FROM pix_tags WHERE person = 1 ORDER BY id LIMIT 1").fetchone()
+    img = dk.execute("SELECT id FROM pix_photos WHERE status = 1 AND category = 1 AND id NOT IN (SELECT photo_id FROM pix_faces WHERE person_id = ?) AND id NOT IN (SELECT photo_id FROM pix_photo_tags WHERE tag_id = ?) LIMIT 1", (person, person)).fetchone()[0]
     dk.close()
     call("/api/faces/op", {"op": "tagonly", "image": img, "tag": person})
     _eventually(lambda: any(t["id"] == person for t in call(f"/api/photo/{img}")["tags"]))  # the index has the tag
@@ -335,7 +334,7 @@ def test_person_without_a_face_box_has_a_menu_to_take_them_off(page, server, lib
     page.locator(".facemenu .fmi", has_text="take").click()
     page.wait_for_function(f"![...document.querySelectorAll('.lb-info .facerow')].some((r) => r.innerText.includes({_json.dumps(name)}))", timeout=5000)
     _eventually(lambda: not any(t["id"] == person for t in call(f"/api/photo/{img}")["tags"]))
-    assert not any(t["id"] == person for t in call(f"/api/photo/{img}")["tags"]), "taken off in digiKam's database too"
+    assert not any(t["id"] == person for t in call(f"/api/photo/{img}")["tags"]), "taken off in the library too"
 
 def test_only_the_town_is_known_saves_an_approximate_location(page, server, lib):
     """Set location › Only the town is known: no altitude, a radius, saved as the position's accuracy; the info panel
@@ -362,7 +361,7 @@ def test_only_the_town_is_known_saves_an_approximate_location(page, server, lib)
         return d if d.get("extra", {}).get("gpsAccuracy") == 5000 else None
     d = _eventually(saved) or _get(server, f"/api/photo/{pid}")
     assert d["extra"]["gpsAccuracy"] == 5000 and d["alt"] is None
-    _post(server, "/api/edit/revert", {"ids": [pid]})
+    undo_edits(server, [pid])
 
 def test_info_panel_change_log_is_last_and_folded(page, server):
     """A photo changed here shows its change log at the very end of the info panel, folded until opened."""
@@ -379,7 +378,7 @@ def test_info_panel_change_log_is_last_and_folded(page, server):
     assert page.evaluate("() => { const f = document.querySelector('.lb-info details.hfold'); let n = f.nextElementSibling; while (n && n.hidden) n = n.nextElementSibling; return n === null; }"), last
     fold.locator("summary").click()
     assert fold.locator(".hrow").count() >= 1
-    _post(server, "/api/edit/revert", {"ids": [pid]})  # put the scratch library back
+    undo_edits(server, [pid])  # put the scratch library back
 
 def test_face_change_shows_before_the_server_answers(page, server):
     """Ignoring a face in the viewer changes the overlay at once, even when the server takes seconds."""
@@ -482,10 +481,10 @@ def test_rotate_key_turns_the_photo_and_undo_from_the_toast(page, server, lib):
     page.keyboard.press("]")
     page.wait_for_selector("#toast:has-text('Rotate right.')", timeout=30000)
     W, H = lossless.upright_size(w, h, o)
-    assert _info(lib["db"], pid)[0] == (H, W, 1)
+    assert _info(lib, pid)[0] == (H, W, 1)
     page.click("#toast .lnk:has-text('Undo')")
     page.wait_for_selector("#toast:has-text('Put back as it was.')", timeout=30000)
-    assert path.read_bytes() == original and _info(lib["db"], pid)[0] == (w, h, o)
+    assert path.read_bytes() == original and _info(lib, pid)[0] == (w, h, o)
     # the crop tool: drag over the picture, a size appears, Cancel leaves everything alone
     page.click("#lightbox button[title^='Rotate, flip or crop']")
     page.click(".facemenu .fmi:has-text('Crop')")
@@ -608,7 +607,7 @@ def test_closing_the_viewer_after_an_edit_keeps_the_grid_where_it_was(browser, s
     ids = _get(server, "/api/photos")["id"]
 
     edit = lambda pid, changes: _post(server, "/api/edit", {"ids": [pid], "changes": changes})  # noqa: E731
-    revert = lambda pid: _post(server, "/api/edit/revert", {"ids": [pid]})  # noqa: E731
+    revert = lambda pid: undo_edits(server, [pid])  # noqa: E731
 
     try:
         page.goto(server + "/#/photos")
@@ -623,8 +622,10 @@ def test_closing_the_viewer_after_an_edit_keeps_the_grid_where_it_was(browser, s
                                    arg=int(room * 0.6), timeout=5000)  # scrolled, and the grid has drawn tiles for that place
             page.wait_for_timeout(400)  # a fixed wait on purpose: the grid settles its rows after a scroll with nothing in the DOM that says when
             top = page.locator("#main").evaluate("m => m.scrollTop")
-            tile = page.locator(".tile").nth(page.locator(".tile").count() // 2)  # one in the middle of the screen
-            idx = int(tile.get_attribute("data-i"))
+            shown = page.evaluate("() => { const m = document.querySelector('#main').getBoundingClientRect(); return [...document.querySelectorAll('.tile')]"
+                                  ".filter((e) => { const r = e.getBoundingClientRect(); return r.top >= m.top && r.bottom <= innerHeight; }).map((e) => +e.dataset.i); }")
+            idx = shown[len(shown) // 2]  # one that is on screen in full: closing the viewer brings a photo cut off by the window's edge into view, which moves the grid
+            tile = page.locator(f'.tile[data-i="{idx}"]')
             pid = ids[idx]
             y0 = tile.evaluate("t => t.getBoundingClientRect().top")
             tile.click()
@@ -675,4 +676,4 @@ def test_an_approximate_date_shows_only_what_is_known(page, server, lib):
         assert _eventually(lambda: page.evaluate("[...document.querySelectorAll('.ghead')].some((h) => h.textContent.includes('Date unknown'))"), 15), \
             "the grid heads the photo's section with what is known"
     finally:
-        _post(server, "/api/edit/revert", {"ids": [pid]})
+        undo_edits(server, [pid])

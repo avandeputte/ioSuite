@@ -98,7 +98,7 @@ A copy of the program opens three ports, so that each kind of traffic can have f
 | Port | Who comes in | Signed in with |
 | --- | --- | --- |
 | `PORT` (80) | people, in a browser: the pages and what the pages ask for | the session cookie, a passkey, the proxy's sign-in |
-| `SYNC_PORT` (8443) | phones and native apps, and nothing else: CalDAV and CardDAV, calendar feeds, bookmark sync and the iPhone widgets, ioHealth's uploads, and of each app's API the calls its native apps make (ioPix, ioNote, ioStart, ioRecipe, ioMoney), with ioPix's pictures and videos. No page, no reference of the API, nothing of an app without a native app | an app password or a token; cookies are not read here. A native app or the browser extension gets its app password here with the name and password typed in it (`/api/auth/device`) |
+| `SYNC_PORT` (8443) | phones and native apps, and nothing else: CalDAV and CardDAV, calendar feeds, bookmark sync and the iPhone widgets, ioHealth's uploads, and of each app's API the calls its native apps make (ioPix, ioNote, ioStart, ioRecipe, ioMoney, ioDocs, ioThings), with ioPix's pictures and videos. No page, no reference of the API, nothing of an app without a native app | an app password or a token; cookies are not read here. A native app or the browser extension gets its app password here with the name and password typed in it (`/api/auth/device`) |
 | `MCP_PORT` (8444) | AI assistants (MCP) | an app password |
 
 The app is chosen the same way on all three: by its own host name (`calendar.example.com`) or by its folder at the
@@ -138,7 +138,7 @@ here. The whole suite's:
 | `OCR_LANGUAGES` | the languages that text is in (`eng+nld+fra`), each needing its `tesseract-ocr-<lang>` package; empty: every language installed, English first |
 
 Every app has `PUBLIC_URL`, `SYNC_URL` and `MCP_URL` of its own (an address of its own beside its folder:
-`https://calendar.example.com`), `DATA_DIR` and `DB_NAME`, and then what only it needs: the photos folder, digiKam
+`https://calendar.example.com`), `DATA_DIR` and `DB_NAME`, and then what only it needs: the photos folder
 and the models for ioPix, the LDAP port for ioContact, the backup folder for ioBackup, the household's currency for
 ioMoney, the public holidays for ioCalendar. The screen lists them with what each is for.
 

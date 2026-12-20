@@ -1,4 +1,4 @@
-"""GPX track correlation, like digiKam's Geolocation Editor: give photos
+"""GPX track correlation: give photos
 without coordinates the position a GPS track recorded at the moment they
 were taken.
 

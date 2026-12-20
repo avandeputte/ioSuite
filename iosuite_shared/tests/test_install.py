@@ -155,12 +155,12 @@ def test_the_questions_of_a_new_machine(machine, monkeypatch):
                "sh4red",                    # the login's password
                "alex", "long-enough-1",     # the first admin
                "",                          # no address
-               "/srv/photos", ""]           # ioPix is new here: the photos folder, no digiKam
+               "/srv/photos"]               # ioPix is new here: the photos folder
     rc, said = go(machine, "--no-service", answers=answers)
     cfg = install.read_env(machine / "config.env")
     assert rc == 0 and cfg["APPS"] == "" and cfg["IOSUITE_DB_HOST"] == "127.0.0.1" and cfg["IOSUITE_DB_PASSWORD"] == "sh4red"
     assert (machine / "EXTRAS").read_text() == "all\n" and users.list_users()[0]["name"] == "alex" and "PUBLIC_URL" not in db.settings_of("")
-    assert db.settings_of("iopix") == {"PHOTOS_ROOT": "/srv/photos"}  # an empty answer stores nothing: no digiKam is the default
+    assert db.settings_of("iopix") == {"PHOTOS_ROOT": "/srv/photos"}
 
 
 def test_settings_on_the_command_line_and_what_a_new_app_asks(machine, monkeypatch):
@@ -171,15 +171,15 @@ def test_settings_on_the_command_line_and_what_a_new_app_asks(machine, monkeypat
         go(machine, "--yes", "--no-service", "--set", "iostart.NOPE=1")
     with pytest.raises(SystemExit, match="APP.NAME=VALUE"):
         go(machine, "--yes", "--no-service", "--set", "nonsense")
-    # ioPix added later, at the keyboard: its two questions, and digiKam's folder brings the kind of database with it
+    # ioPix added later, at the keyboard: its one question
     monkeypatch.setattr(install.sys.stdin, "isatty", lambda: True, raising=False)
-    rc, said = go(machine, "--add", "iopix", "--no-service", answers=["/srv/photos", "/srv/digikam"])
-    assert db.settings_of("iopix") == {"PHOTOS_ROOT": "/srv/photos", "DIGIKAM_DB_DIR": "/srv/digikam", "DIGIKAM_DB_TYPE": "sqlite"}
+    rc, said = go(machine, "--add", "iopix", "--no-service", answers=["/srv/photos"])
+    assert db.settings_of("iopix") == {"PHOTOS_ROOT": "/srv/photos"}
     # run again: it is not new any more, nothing is asked; given on the command line, nothing is asked either
     rc, said = go(machine, "--no-service", "--add", "iopix")
     db.ex("DELETE FROM ios_settings WHERE app='iopix'")
     go(machine, "--yes", "--remove", "iopix", "--no-service")
-    rc, said = go(machine, "--add", "iopix", "--no-service", "--set", "iopix.PHOTOS_ROOT=/mnt/p", answers=[""])
+    rc, said = go(machine, "--add", "iopix", "--no-service", "--set", "iopix.PHOTOS_ROOT=/mnt/p")
     assert db.settings_of("iopix") == {"PHOTOS_ROOT": "/mnt/p"}
 
 

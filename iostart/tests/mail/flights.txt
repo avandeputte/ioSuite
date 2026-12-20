@@ -1,0 +1,90 @@
+------- Forwarded Message -------
+From: Emma Smith <emma@family.example>
+Date: On Thursday, December 17th, 2026 at 10:15 AM
+Subject: Fwd: eTicket Itinerary and Receipt for Confirmation K4T9QX
+To: Alex Smith <alex@family.example>
+
+> ---------- Forwarded message ---------
+> From: Example Airlines <receipts@airline.example>
+> Date: Wed, Dec 2, 2026 at 9:30 AM
+> Subject: eTicket Itinerary and Receipt for Confirmation K4T9QX
+> To: <emma@family.example>
+>
+> [Example Airlines]	Wed, Dec 02, 2026
+>
+> Thank you for choosing [Example](https://www.airline.example).
+> A receipt of your purchase is shown below. Please retain this email receipt for your records.
+> Confirmation Number:
+> K4T9QX
+>
+> Flight 1 of 4 UA583		Class: Economy (K)
+> Mon, Feb 08, 2027		Mon, Feb 08, 2027
+> 08:00 AM		10:56 AM
+> Pittsburgh, PA, US (PIT)		San Francisco, CA, US (SFO)
+>
+> Flight 2 of 4 UA871		Class: Economy (K)
+> Mon, Feb 08, 2027		Tue, Feb 09, 2027
+> 01:35 PM		07:50 PM
+> San Francisco, CA, US (SFO)		Taipei (TPE)
+>
+> Flight 3 of 4 UA852		Class: Economy (K)
+> Mon, Mar 22, 2027		Mon, Mar 22, 2027
+> 10:20 PM		07:00 PM
+> Taipei (TPE)		San Francisco, CA, US (SFO)
+>
+> Flight 4 of 4 UA1341		Class: Economy (K)
+> Mon, Mar 22, 2027		Tue, Mar 23, 2027
+> 09:27 PM		05:15 AM
+> San Francisco, CA, US (SFO)		Pittsburgh, PA, US (PIT)
+>
+> Traveler Details
+> SMITH/MARYEMMA
+> eTicket number: 0000000000000	Seats: PIT-SFO 30C
+> Frequent Flyer: UA-XXXXX000 Member	SFO-TPE 43G
+> TPE-SFO 37D
+> SFO-PIT 29C
+>
+> Purchase Summary
+> Method of payment:	Visa ending in 0000
+> Date of purchase:	Wed, Dec 02, 2026
+> Airfare:	1090.00
+> U.S. Transportation Tax:	46.80
+> Passenger Civil Aviation Security Service Fee:	11.20
+> Total Per Passenger:	1202.89 USD
+> Total:	1202.89 USD
+>
+> Fare Rules
+> Additional charges may apply for changes in addition to any fare rules listed.
+> NONREF/0VALUAFTDPT
+> Cancel reservations before the scheduled departure time or TICKET HAS NO VALUE.
+> Mileage Accrual Details
+>
+> Maryemma Smith
+> Date	Flight	From/To	Award Miles	PQP
+> Mon, Feb 08, 2027	583	Pittsburgh, PA, US (PIT) to
+> San Francisco, CA, US (SFO)	846	141
+> Mon, Feb 08, 2027	871	San Francisco, CA, US (SFO) to
+> Taipei (TPE)	2430	405
+> Mon, Mar 22, 2027	852	Taipei (TPE) to
+> San Francisco, CA, US (SFO)	2430	405
+> Mon, Mar 22, 2027	1341	San Francisco, CA, US (SFO) to
+> Pittsburgh, PA, US (PIT)	846	141
+> Baggage allowance and charges for this itinerary
+>
+> Origin and destination for checked baggage	1st bag charge	2nd bag charge
+> Mon, Feb 08, 2027
+> Pittsburgh, PA, US (PIT)
+> to Taipei (TPE - Taoyuan)	0.00 USD	0.00 USD	50lbs(23kg) - 62in(157cm)
+> Mon, Mar 22, 2027
+> Taipei (TPE - Taoyuan)
+> to Pittsburgh, PA, US (PIT)	0.00 USD	0.00 USD	50lbs(23kg) - 62in(157cm)
+>
+> International eTicket Reminders
+>
+> - Check-in Requirement - Bags must be checked and boarding passes obtained at least 60 minutes prior to scheduled departure.
+> - For up to the minute flight information, sign-up for our Flight Status Updates or call 1-800-555-0100; in Spanish 1-800-555-0101.
+> - Your eTicket is non transferable and valid for 1 year from the issue date unless otherwise noted in the fare rules.
+> Hazardous materials
+> Federal law forbids the carriage of hazardous materials on board aircraft in your luggage or on your person. A violation can result in five years' imprisonment and penalties of $250,000 or more (49 U.S.C. 5124).
+> For Domestic flights, customers must be at the boarding gate at least 15 minutes prior to scheduled departure. Policies concerning your ability to make RESERVATION CHANGES can be found online.
+> Copyright © 2026 Example Airlines, Inc. All Rights Reserved

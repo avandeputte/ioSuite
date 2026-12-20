@@ -14,8 +14,8 @@ def _error(raw: dict) -> str:
 
 
 def test_ranges_are_clamped_not_refused():
-    assert parse_changes({"rating": 9, "pick": 7, "color": 12}) == {"rating": 5, "pick": 3, "color": 9}
-    assert parse_changes({"rating": -1, "pick": -3, "color": "-2"}) == {"rating": 0, "pick": 0, "color": 0}
+    assert parse_changes({"rating": 9}) == {"rating": 5}
+    assert parse_changes({"rating": -1}) == {"rating": 0}
     assert parse_changes({"rating": "4"}) == {"rating": 4}, "numbers may come as strings"
 
 
@@ -23,7 +23,7 @@ def test_bad_types_raise():
     with pytest.raises(ValueError):  # the app's bad-input handler turns it into a 400
         parse_changes({"rating": "five"})
     with pytest.raises((TypeError, ValueError)):
-        parse_changes({"pick": None})
+        parse_changes({"rating": None})
     assert _error({"shift": "an hour"}) == "Shift must be a number of seconds"
     assert _error({"gps": {"lat": "north", "lon": 4}}) == "Location needs lat and lon"
     assert _error({"gps": {"lat": 51}}) == "Location needs lat and lon"

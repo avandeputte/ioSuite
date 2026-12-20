@@ -40,7 +40,7 @@ Cloudflare, AI assistants (MCP), updates, configuration, and a page for each app
 | [`iomoney/`](iomoney/) | ioMoney | household finances | `/money/` |
 | [`iodocs/`](iodocs/) | ioDocs | family papers: passports, licenses, policies, certificates | `/docs/` |
 | [`iohealth/`](iohealth/) | ioHealth | health data from the iPhone | `/health/` |
-| [`iopix/`](iopix/) | ioPix | the photo library, with or without digiKam | `/pix/` |
+| [`iopix/`](iopix/) | ioPix | the photo library | `/pix/` |
 | [`iodns/`](iodns/) | ioDNS | admin tool: the DNS console | `/dns/` |
 | [`iobackup/`](iobackup/) | ioBackup | admin tool: database backups | `/backup/` |
 | [`iosuite_shared/`](iosuite_shared/) | | what every app uses: accounts, sign-in, roles, settings, the host, the `iosuite` command | |
@@ -52,7 +52,7 @@ Four apps have an app for iPhone (and iPad) on the App Store:
 |---|---|---|
 | ioPix | ioPix | <a href="https://apple.co/3XBqfTQ"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioPix on the App Store" height="40"></a> |
 | ioNote | ioNote | <a href="https://apps.apple.com/app/ionote/id6828201341"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioNote on the App Store" height="40"></a> |
-| ioHealth | ioHealthSync | <a href="https://apps.apple.com/app/iohealthsync/id6832069715"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioHealthSync on the App Store" height="40"></a> |
+| ioHealth | ioHealth by ioSuite | <a href="https://apps.apple.com/app/id6832069715"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioHealth on the App Store" height="40"></a> |
 | ioStart | ioStart | <a href="https://apps.apple.com/app/iostart/id6834241241"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioStart on the App Store" height="40"></a> |
 
 ## One program, the apps it is told to

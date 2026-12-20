@@ -1,21 +1,24 @@
 /* The overview (the net worth, its history, the accounts by kind) and the Monarch sync as it runs. */
 import { dialog, fail, icon, put, toast } from '../../api/auth/frame.js';
 import { h } from '../../api/auth/ui.js';
-import { ago, amt, api, behind, behindText, byGroup, canAdd, CUR, fld, followsTx, GROUP_LOOK, kindLabel, money, pct, S, store, THINGS, tone } from './core.js';
+import { ago, amt, api, behind, behindText, byGroup, canAdd, CUR, fld, fmtDay, followsTx, GROUP_LOOK, kindLabel, money, pct, S, store, THINGS, today, tone } from './core.js';
 import { accountDialog, lowNote } from './account.js';
 import { bar, lineChart } from './charts.js';
 import { onRoute } from './main.js';
 import { refreshSummary } from './shell.js';
 
 // ------------------------------------------------------------------ overview: the net worth, its history, the accounts
-const RANGES = [['30', '1M'], ['91', '3M'], ['365', '1Y'], ['1825', '5Y']];
+const RANGES = [['30', '1M'], ['91', '3M'], ['365', '1Y'], ['730', '2Y'], ['1825', '5Y'], ['3660', 'All']];
+/** The chart's span: a month to everything kept (ten years), shared by the overview and the accounts. */
+export const chartDays = () => { const d = store.get('range') || '365'; return RANGES.some(([v]) => v === d) ? d : '365'; };
+export const rangeSegs = () => h('div', { class: 'segs' }, RANGES.map(([d, l]) => h('button', { class: d === chartDays() ? 'on' : null, onclick: () => { store.set('range', d); onRoute(); } }, l)));
 export async function showOverview(page) {
-  const days = store.get('range') || '365';
+  const days = chartDays();
   const nw = await api(`api/networth?days=${days}`);
   const hist = nw.history || [];
   const first = hist.length ? hist[0].value : null;
   const change = first != null ? nw.netWorth - first : null;
-  const segs = h('div', { class: 'segs' }, RANGES.map(([d, l]) => h('button', { class: d === days ? 'on' : null, onclick: () => { store.set('range', d); onRoute(); } }, l)));
+  const segs = rangeSegs();
   put(page, h('div', { class: 'pagehead' }, h('h1', null, 'Overview'), h('span', { class: 'grow' }), segs,
     canAdd() ? h('button', { class: 'pillbtn addacct', onclick: () => accountDialog() }, icon('add'), h('span', null, 'Account')) : null));
   put(page, flagNote());
@@ -23,7 +26,7 @@ export async function showOverview(page) {
   put(page, syncNote());
   put(page, h('div', { class: 'hero' },
     h('div', null, h('div', { class: 'lbl' }, 'Net worth'), h('div', { class: 'big num' }, money(nw.netWorth, nw.currency))),
-    change != null ? h('div', { class: `chg num ${tone(change)}` }, `${money(change, nw.currency, { sign: true })} ${first ? `(${pct(change / Math.abs(first) * 100)})` : ''}`, h('small', { class: 'muted' }, ` over ${RANGES.find(([d]) => d === days)[1]}`)) : null));
+    change != null ? h('div', { class: `chg num ${tone(change)}` }, `${money(change, nw.currency, { sign: true })} ${first ? `(${pct(change / Math.abs(first) * 100)})` : ''}`, h('small', { class: 'muted' }, days === '3660' ? ` since ${fmtDay(hist[0].day, true)}` : ` over ${RANGES.find(([d]) => d === days)[1]}`)) : null));
   put(page, lineChart(hist));
   put(page, h('div', { class: 'cards' },
     h('div', { class: 'stat' }, h('div', { class: 'lbl' }, 'Assets'), h('div', { class: 'val num' }, money(nw.assets, nw.currency))),
@@ -55,11 +58,12 @@ export const privTag = (a) => (a.household ? null : h('span', { class: 'tag priv
 function acctRow(a) {
   const shown = a.estimate != null ? a.estimate : a.balance;
   return h('li', { class: a.closed || !a.inNetWorth ? 'off' : null }, h('a', { href: `#/account/${a.id}` },
-    h('span', { class: 'main' }, h('b', null, a.name), h('small', null, [a.institution, a.subtype, a.mask ? `…${a.mask}` : null].filter(Boolean).join(' · ') || kindLabel(a.kind))),
+    h('span', { class: 'main' }, h('b', null, a.name), h('small', null, [a.institution, a.subtype, a.mask ? `…${a.mask}` : null].filter(Boolean).join(' · ') || kindLabel(a.kind),
+      a.valueDay && a.byHand ? ` · value of ${fmtDay(a.valueDay)}${a.valueDay.slice(0, 4) === today().slice(0, 4) ? '' : ` ${a.valueDay.slice(0, 4)}`}` : null)),
     privTag(a),
     behind(a) ? h('span', { class: 'tag warn', title: behindText(a.bank) }, icon('warning', 'xs'), a.bank.stale === 'old' ? 'Behind' : 'Link broken') : null,
     a.estimate != null ? h('span', { class: 'tag est', title: 'Estimated from the last value and its yearly change' }, 'Est.') : null,
-    !followsTx(a) && !THINGS.includes(a.kind) && a.kind !== 'investment' ? h('span', { class: 'tag', title: 'Its value alone is followed, not its transactions' }, 'Value') : null,
+    !followsTx(a) && !THINGS.includes(a.kind) && (a.kind !== 'investment' || a.byHand) ? h('span', { class: 'tag', title: 'Its value alone is followed, not its transactions' }, 'Value') : null,
     h('span', { class: 'end' }, h('span', { class: `num ${a.isAsset ? '' : 'neg'}` }, money(a.isAsset ? shown : -Math.abs(shown), a.currency)),
       a.currency !== CUR() ? h('small', { class: 'muted num' }, money(a.value, CUR())) : a.equity != null ? h('small', { class: 'muted num' }, `Equity ${money(a.equity)}`) : null)));
 }

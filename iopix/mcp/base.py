@@ -16,16 +16,14 @@ from iosuite_shared.mcp import READ_ONLY, WRITES, current_user, who
 from mcp.server.mcpserver.exceptions import ToolError
 
 from iopix import config, users
-from iopix.photos import edits
 from iopix.data import index, state as appstate
 from iopix.data.query import DATE_RE, build_where
 from iopix.ai.semantic import semantic, enabled as semantic_enabled
 
 __all__ = ["READ_ONLY", "WRITES", "current_user", "who", "need_admin", "server", "db", "list_rows", "clamp_limit",
-           "anon_paths_ok", "resolve_tag", "resolve_album", "filter_items", "where_for", "FILTER_DOC", "PICKS", "VIEWER"]
+           "anon_paths_ok", "resolve_tag", "resolve_album", "filter_items", "where_for", "FILTER_DOC", "VIEWER"]
 
 VIEWER = config.BASE_URL  # for the links in results
-PICKS = ["none", "rejected", "pending", "accepted"]
 MONTH_DAY_RE = re.compile(r"^\d\d-\d\d$")
 # how many visually ranked candidates a content search considers: enough for a page or two of
 # results, few enough that the ranking dict and the IN (...) clause stay small
@@ -33,7 +31,7 @@ CONTENT_SEARCH_CANDIDATES = 200
 _state_ready = False  # the viewer database's tables are checked on the first call, not on every one
 
 server = shared_mcp.make_server("iopix", app_tools=False, instructions=(
-    "A personal digiKam photo library. Start with library_overview, use list_people / list_tags / list_albums to find "
+    "A personal photo library. Start with library_overview, use list_people / list_tags / list_albums to find "
     "exact names, then search_photos. People are tags too. Selecting a tag or album also matches everything nested "
     "under it. Dates are local camera time. Use view_photo to actually look at a picture. The library tools answer "
     "any account; the operator and maintenance tools take an admin's."))
@@ -42,14 +40,13 @@ server = shared_mcp.make_server("iopix", app_tools=False, instructions=(
 def db() -> sqlite3.Connection:
     """A read-only connection to the index (the viewer's own data is read through appstate / appdb)."""
     try:
-        index.ensure_fresh()  # cheap stat; rebuilds only if digiKam changed its database
-    except Exception:  # a busy or unreachable digiKam database (SQLite or MySQL): answer from the index we have
+        index.ensure_fresh()  # cheap; updates only if the library changed
+    except Exception:  # a busy or unreachable database: answer from the index we have
         if not config.INDEX_DB.exists():
             raise
     global _state_ready
     if not _state_ready:  # idempotent CREATE IF NOT EXISTS, so a race between two first calls is harmless
         appstate.init()
-        edits.init()
         _state_ready = True
     con = sqlite3.connect(f"file:{quote(str(config.INDEX_DB))}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
@@ -88,10 +85,12 @@ def need_admin() -> dict:
 
 def resolve_tag(con, name: str, person: Optional[bool]) -> int:
     """A tag id from an id, an exact name or path, or a unique partial match. person: True for
-    people only, None for any tag."""
-    if str(name).isdigit():
-        return int(name)
+    people only, None for any tag. A number is one only when this library has that tag."""
     kind = "person" if person else "tag"
+    if str(name).isdigit():
+        if not con.execute("SELECT 1 FROM tags WHERE id = ?", (int(name),)).fetchone():
+            raise ToolError(f"No {kind} has the id {name}. Use list_{'people' if person else 'tags'} to find it.")
+        return int(name)
     cond = "" if person is None else f" AND person = {1 if person else 0}"
     rows = con.execute(f"SELECT id, full FROM tags WHERE (name = ? COLLATE NOCASE OR full = ? COLLATE NOCASE){cond}",
                        (name, name)).fetchall()
@@ -106,8 +105,11 @@ def resolve_tag(con, name: str, person: Optional[bool]) -> int:
 
 
 def resolve_album(con, name: str) -> int:
-    """An album id from an id, an exact path or name, or a unique partial match of the path."""
+    """An album id from an id, an exact path or name, or a unique partial match of the path. A number is one only
+    when this library has that folder."""
     if str(name).isdigit():
+        if not con.execute("SELECT 1 FROM albums WHERE id = ?", (int(name),)).fetchone():
+            raise ToolError(f"No album has the id {name}. Use list_albums to find it.")
         return int(name)
     rows = con.execute("SELECT id, path FROM albums WHERE path = ? COLLATE NOCASE OR name = ? COLLATE NOCASE",
                        (name if name.startswith("/") else "/" + name, name)).fetchall()
@@ -141,7 +143,7 @@ FILTER_DOC = """
       album: album name, path such as "/2022/202205 Prom", or id; sub-albums are included
       date_from / date_to: "YYYY-MM-DD" inclusive; year, month (1-12); month_day "MM-DD" for "on this day"
       camera, lens, photographer, file_format (JPG, HEIF, MOV, ...): exact values as shown by count_by
-      min_rating: 1-5; pick_label: none/pending/accepted
+      min_rating: 1-5
       media_type: "photo" or "video"; has_location: true/false; untagged: true
       bbox: [south, west, north, east] in degrees
       iso_min/iso_max, aperture_min/aperture_max, focal_min/focal_max (35mm equivalent when known)
@@ -179,8 +181,6 @@ def filter_items(con, f: dict) -> list:
     for key, param in SCALAR_PARAMS:
         if f.get(key) not in (None, ""):
             add(param, f[key])
-    if f.get("pick_label"):
-        add("pick", PICKS.index(f["pick_label"]))
     if f.get("media_type") in ("photo", "video"):
         add("type", f["media_type"])
     if f.get("has_location") is not None:

@@ -1,17 +1,17 @@
-"""The viewer's own database: MariaDB (or MySQL), and nothing else since v1.113.
+"""ioPix's database: MariaDB (or MySQL).
 
-Every module that keeps viewer data (state, users, edits, tagmanager, analysis, consistency, the library
-copy) gets its connection here. The code is written in the SQLite dialect it grew up in (? placeholders,
-INSERT OR REPLACE / OR IGNORE, COLLATE NOCASE); the wrapper translates it for MySQL and
-hands back rows that answer to both an index and a column name. Keeping the translation rather than
-rewriting a thousand statements is deliberate: the digiKam side (dkdb.py) still speaks both dialects, and
-the statements stay readable.
+Every module that keeps data (the library, state, users, tagmanager, analysis, consistency) gets its connection
+here. The code is written in the SQLite dialect it grew up in (? placeholders, INSERT OR REPLACE / OR IGNORE,
+COLLATE NOCASE); the wrapper translates it for MySQL and hands back rows that answer to both an index and a
+column name. Keeping the translation rather than rewriting a thousand statements is deliberate: the search
+index is SQLite and shares many of them, and the statements stay readable.
 
 The database sits beside the Shared ioSuite database, on the same server and under the same login (the machine's file
-names them; DB_NAME names another database than `iopix`). While that server does not answer, the viewer starts in its
+names them; DB_NAME names another database than `iopix`). While that server does not answer, ioPix starts in its
 "database needed" state (main.py) and says so until it does. The search index (index.db) is a rebuilt cache and stays
 a file.
 """
+import datetime as _dt
 import logging
 import os
 import re
@@ -26,8 +26,7 @@ from pathlib import Path
 from iosuite_shared import db as shared_db, schema
 
 from iopix import config
-from iopix.digikam import library as _library
-from iopix.digikam.dkdb import Conn, Cursor, norm_plain
+from iopix.library import tables as _library
 
 log = logging.getLogger("iopix.data.appdb")
 KEYS = ("type", "host", "port", "database", "user", "password")
@@ -42,105 +41,72 @@ except ImportError:  # pragma: no cover
     pymysql = None
     Error = (sqlite3.Error,)
 
-# ---- schema: one definition per table, the MySQL spelling; columns in copy order
+# ---- schema: one definition per table, the MySQL spelling
 TABLES = {
-    "pix_state": (["name", "value", "updated_at"],
-                     "CREATE TABLE IF NOT EXISTS pix_state (name VARCHAR(191) PRIMARY KEY, value MEDIUMTEXT, "
-                     "updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3))"),
+    "pix_state": "CREATE TABLE IF NOT EXISTS pix_state (name VARCHAR(191) PRIMARY KEY, value MEDIUMTEXT, "
+                 "updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3))",
     # each account's own favorites (user_id: an account id in the Shared ioSuite database; 0: the one list everyone
-    # shares while there are no accounts, and what there was before favorites were kept per account)
-    "pix_favorite_photos": (["user_id", "photo_id", "hash", "added_at"],
-                  "CREATE TABLE IF NOT EXISTS pix_favorite_photos (user_id BIGINT NOT NULL DEFAULT 0, photo_id BIGINT NOT NULL, hash VARCHAR(64), added_at BIGINT, "
-                  "PRIMARY KEY (user_id, photo_id), INDEX idx_pix_favorite_photos_photo (photo_id))"),
+    # shares while there are no accounts)
+    "pix_favorite_photos": "CREATE TABLE IF NOT EXISTS pix_favorite_photos (user_id BIGINT NOT NULL DEFAULT 0, photo_id BIGINT NOT NULL, hash VARCHAR(64), added_at BIGINT, "
+                           "PRIMARY KEY (user_id, photo_id), INDEX idx_pix_favorite_photos_photo (photo_id))",
     # shared 1: everyone sees it, editors and admins change it; 0: only owner_id (an account id in the Shared ioSuite database) sees and changes it
-    "pix_albums": (["id", "name", "created_at", "owner_id", "shared"],
-                "CREATE TABLE IF NOT EXISTS pix_albums (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, created_at BIGINT, owner_id BIGINT NULL, shared INT NOT NULL DEFAULT 1)"),
-    "pix_album_photos": (["album_id", "photo_id", "hash", "added_at"],
-                     "CREATE TABLE IF NOT EXISTS pix_album_photos (album_id INT, photo_id BIGINT, hash VARCHAR(64), added_at BIGINT, PRIMARY KEY (album_id, photo_id))"),
-    "pix_saved_searches": (["id", "name", "query", "created_at"],
-                 "CREATE TABLE IF NOT EXISTS pix_saved_searches (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, query TEXT NOT NULL, created_at BIGINT)"),
-    "pix_pending_edits": (["photo_id", "data", "updated_at"],
-              "CREATE TABLE IF NOT EXISTS pix_pending_edits (photo_id BIGINT PRIMARY KEY, data MEDIUMTEXT, updated_at BIGINT)"),
-    "pix_tag_rewrite_queue": (["id", "op", "path", "photo_id"],
-                "CREATE TABLE IF NOT EXISTS pix_tag_rewrite_queue (id INT AUTO_INCREMENT PRIMARY KEY, op VARCHAR(64), path TEXT, photo_id BIGINT)"),
+    # library_id: whose library the album's (the smart album's, the change's) photos are in: 0 the family's, an account's id their own (iopix/libraries.py)
+    "pix_albums": "CREATE TABLE IF NOT EXISTS pix_albums (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, created_at BIGINT, owner_id BIGINT NULL, shared INT NOT NULL DEFAULT 1, library_id BIGINT NOT NULL DEFAULT 0)",
+    "pix_album_photos": "CREATE TABLE IF NOT EXISTS pix_album_photos (album_id INT, photo_id BIGINT, hash VARCHAR(64), added_at BIGINT, PRIMARY KEY (album_id, photo_id))",
+    "pix_saved_searches": "CREATE TABLE IF NOT EXISTS pix_saved_searches (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL, query TEXT NOT NULL, created_at BIGINT, library_id BIGINT NOT NULL DEFAULT 0)",
+    "pix_tag_rewrite_queue": "CREATE TABLE IF NOT EXISTS pix_tag_rewrite_queue (id INT AUTO_INCREMENT PRIMARY KEY, op VARCHAR(64), path TEXT, photo_id BIGINT)",
     # ---- AI results: one row per photo and job in pix_ai_scans says which version of the file (stamp) each job
     # last looked at (detail: a small JSON note, e.g. face detection's counts); the result tables hold data only
-    "pix_ai_scans": (["photo_id", "job", "stamp", "detail"],
-                 "CREATE TABLE IF NOT EXISTS pix_ai_scans (photo_id BIGINT, job VARCHAR(32), stamp VARCHAR(191), detail TEXT, PRIMARY KEY (photo_id, job), INDEX idx_pix_ai_scans_job (job))"),
-    "pix_ai_quality": (["photo_id", "sharp", "bright", "clip_lo", "clip_hi"],
-                   "CREATE TABLE IF NOT EXISTS pix_ai_quality (photo_id BIGINT PRIMARY KEY, sharp DOUBLE, bright DOUBLE, clip_lo DOUBLE, clip_hi DOUBLE)"),
-    "pix_ai_text": (["photo_id", "text"],
-                "CREATE TABLE IF NOT EXISTS pix_ai_text (photo_id BIGINT PRIMARY KEY, text MEDIUMTEXT)"),
-    "pix_ai_face_count": (["photo_id", "nfaces", "faceq"],
-                      "CREATE TABLE IF NOT EXISTS pix_ai_face_count (photo_id BIGINT PRIMARY KEY, nfaces INT, faceq DOUBLE)"),
-    "pix_ai_objects": (["photo_id", "cls", "score", "x", "y", "w", "h"],
-                "CREATE TABLE IF NOT EXISTS pix_ai_objects (photo_id BIGINT, cls VARCHAR(64), score DOUBLE, x DOUBLE, y DOUBLE, w DOUBLE, h DOUBLE, INDEX idx_pix_ai_objects_photo (photo_id))"),
-    "pix_ai_descriptions": (["photo_id", "text"],
-                        "CREATE TABLE IF NOT EXISTS pix_ai_descriptions (photo_id BIGINT PRIMARY KEY, text TEXT)"),
-    "pix_ai_looks": (["photo_id", "aesthetic", "focus", "eyes_checked", "eyes_closed"],
-                 "CREATE TABLE IF NOT EXISTS pix_ai_looks (photo_id BIGINT PRIMARY KEY, aesthetic DOUBLE, focus DOUBLE, eyes_checked INT, eyes_closed INT)"),
-    "pix_ai_face_ages": (["photo_id", "x", "y", "w", "h", "age"],
-                     "CREATE TABLE IF NOT EXISTS pix_ai_face_ages (photo_id BIGINT, x INT, y INT, w INT, h INT, age DOUBLE, PRIMARY KEY (photo_id, x, y, w, h))"),
-    "pix_person_births": (["tag_id", "birth_year", "updated_at"],
-                      "CREATE TABLE IF NOT EXISTS pix_person_births (tag_id BIGINT PRIMARY KEY, birth_year INT, updated_at BIGINT)"),
-    "pix_ai_face_embeddings": (["photo_id", "x", "y", "w", "h", "vec"],
-                  "CREATE TABLE IF NOT EXISTS pix_ai_face_embeddings (photo_id BIGINT, x INT, y INT, w INT, h INT, vec BLOB, PRIMARY KEY (photo_id, x, y, w, h))"),
-    "pix_ai_person_references": (["tag_id", "photo_id", "x", "y", "w", "h", "vec"],
-                    "CREATE TABLE IF NOT EXISTS pix_ai_person_references (tag_id BIGINT, photo_id BIGINT, x INT, y INT, w INT, h INT, vec BLOB, PRIMARY KEY (photo_id, x, y, w, h))"),
+    "pix_ai_scans": "CREATE TABLE IF NOT EXISTS pix_ai_scans (photo_id BIGINT, job VARCHAR(32), stamp VARCHAR(191), detail TEXT, PRIMARY KEY (photo_id, job), INDEX idx_pix_ai_scans_job (job))",
+    "pix_ai_quality": "CREATE TABLE IF NOT EXISTS pix_ai_quality (photo_id BIGINT PRIMARY KEY, sharp DOUBLE, bright DOUBLE, clip_lo DOUBLE, clip_hi DOUBLE)",
+    "pix_ai_text": "CREATE TABLE IF NOT EXISTS pix_ai_text (photo_id BIGINT PRIMARY KEY, text MEDIUMTEXT)",
+    "pix_ai_face_count": "CREATE TABLE IF NOT EXISTS pix_ai_face_count (photo_id BIGINT PRIMARY KEY, nfaces INT, faceq DOUBLE)",
+    "pix_ai_objects": "CREATE TABLE IF NOT EXISTS pix_ai_objects (photo_id BIGINT, cls VARCHAR(64), score DOUBLE, x DOUBLE, y DOUBLE, w DOUBLE, h DOUBLE, INDEX idx_pix_ai_objects_photo (photo_id))",
+    "pix_ai_descriptions": "CREATE TABLE IF NOT EXISTS pix_ai_descriptions (photo_id BIGINT PRIMARY KEY, text TEXT)",
+    "pix_ai_looks": "CREATE TABLE IF NOT EXISTS pix_ai_looks (photo_id BIGINT PRIMARY KEY, aesthetic DOUBLE, focus DOUBLE, eyes_checked INT, eyes_closed INT)",
+    "pix_ai_face_ages": "CREATE TABLE IF NOT EXISTS pix_ai_face_ages (photo_id BIGINT, x INT, y INT, w INT, h INT, age DOUBLE, PRIMARY KEY (photo_id, x, y, w, h))",
+    "pix_person_births": "CREATE TABLE IF NOT EXISTS pix_person_births (tag_id BIGINT PRIMARY KEY, birth_year INT, updated_at BIGINT)",
+    "pix_ai_face_embeddings": "CREATE TABLE IF NOT EXISTS pix_ai_face_embeddings (photo_id BIGINT, x INT, y INT, w INT, h INT, vec BLOB, PRIMARY KEY (photo_id, x, y, w, h))",
+    "pix_ai_person_references": "CREATE TABLE IF NOT EXISTS pix_ai_person_references (tag_id BIGINT, photo_id BIGINT, x INT, y INT, w INT, h INT, vec BLOB, PRIMARY KEY (photo_id, x, y, w, h))",
     # undo_values, not "undo": UNDO is a reserved word on MariaDB and MySQL
     # file_copy: the backed-up image file (data/file-backups, the original from before the viewer first wrote into it)
-    "pix_photo_history": (["id", "photo_id", "created_at", "user_name", "action", "summary", "details", "undo_values", "sidecar_copy", "path", "file_copy"],
-                      "CREATE TABLE IF NOT EXISTS pix_photo_history (id BIGINT AUTO_INCREMENT PRIMARY KEY, photo_id BIGINT, created_at BIGINT, user_name VARCHAR(191), action VARCHAR(32), summary TEXT, details MEDIUMTEXT, undo_values MEDIUMTEXT, sidecar_copy TEXT, path TEXT, file_copy TEXT, INDEX idx_pix_photo_history_photo (photo_id))"),
-    "pix_image_data_checksums": (["photo_id", "hash", "algorithm", "verified_at"],
-                             "CREATE TABLE IF NOT EXISTS pix_image_data_checksums (photo_id BIGINT PRIMARY KEY, hash VARCHAR(128), algorithm VARCHAR(16), verified_at BIGINT)"),
-    "pix_ai_jerseys": (["photo_id", "px", "py", "pw", "ph", "number", "score", "hue", "sat", "val"],
-                   "CREATE TABLE IF NOT EXISTS pix_ai_jerseys (photo_id BIGINT, px INT, py INT, pw INT, ph INT, number VARCHAR(8), score DOUBLE, hue INT, sat INT, val INT, PRIMARY KEY (photo_id, px, py, pw, ph))"),
-    "pix_ai_person_looks": (["photo_id", "px", "py", "pw", "ph", "vec"],
-                        "CREATE TABLE IF NOT EXISTS pix_ai_person_looks (photo_id BIGINT, px INT, py INT, pw INT, ph INT, vec BLOB, PRIMARY KEY (photo_id, px, py, pw, ph))"),
-    "pix_ai_rotation": (["photo_id", "turn", "score", "stamp"],
-                    "CREATE TABLE IF NOT EXISTS pix_ai_rotation (photo_id BIGINT PRIMARY KEY, turn INT, score DOUBLE, stamp VARCHAR(191))"),
-    "pix_video_info": (["photo_id", "stamp", "cover_t", "chapters", "transcript", "segments", "lang", "speech_model", "updated_at"],
-                   "CREATE TABLE IF NOT EXISTS pix_video_info (photo_id BIGINT PRIMARY KEY, stamp VARCHAR(191), cover_t DOUBLE, chapters TEXT, transcript MEDIUMTEXT, segments MEDIUMTEXT, lang VARCHAR(16), speech_model VARCHAR(64), updated_at BIGINT)"),
-    "pix_dismissed_suggestions": (["kind", "photo_id", "tag_id", "user_name", "created_at"],
-                             "CREATE TABLE IF NOT EXISTS pix_dismissed_suggestions (kind VARCHAR(16), photo_id BIGINT, tag_id BIGINT, user_name VARCHAR(191), created_at BIGINT, PRIMARY KEY (kind, photo_id, tag_id))"),
-    "pix_date_hints": (["album_id", "not_before", "not_after", "user_name", "updated_at"],
-                   "CREATE TABLE IF NOT EXISTS pix_date_hints (album_id BIGINT PRIMARY KEY, not_before INT, not_after INT, user_name VARCHAR(191), updated_at BIGINT)"),
-    "pix_face_sidecar_queue": (["photo_id", "created_at"],
-                           "CREATE TABLE IF NOT EXISTS pix_face_sidecar_queue (photo_id BIGINT PRIMARY KEY, created_at BIGINT)"),
-    "pix_ai_similar_photos": (["photo_id", "similar_photo_id", "score"],
-                  "CREATE TABLE IF NOT EXISTS pix_ai_similar_photos (photo_id BIGINT, similar_photo_id BIGINT, score DOUBLE, INDEX idx_pix_ai_similar_photos_photo (photo_id))"),
-    # ---- the library itself (library.py): digiKam's columns under names that say what they hold
-    "pix_library_info": (["name", "value"],
-                     "CREATE TABLE IF NOT EXISTS pix_library_info (name VARCHAR(191) PRIMARY KEY, value MEDIUMTEXT)"),
+    "pix_photo_history": "CREATE TABLE IF NOT EXISTS pix_photo_history (id BIGINT AUTO_INCREMENT PRIMARY KEY, photo_id BIGINT, created_at BIGINT, user_name VARCHAR(191), action VARCHAR(32), summary TEXT, details MEDIUMTEXT, undo_values MEDIUMTEXT, sidecar_copy TEXT, path TEXT, file_copy TEXT, library_id BIGINT NOT NULL DEFAULT 0, INDEX idx_pix_photo_history_photo (photo_id))",
+    "pix_image_data_checksums": "CREATE TABLE IF NOT EXISTS pix_image_data_checksums (photo_id BIGINT PRIMARY KEY, hash VARCHAR(128), algorithm VARCHAR(16), verified_at BIGINT)",
+    "pix_ai_jerseys": "CREATE TABLE IF NOT EXISTS pix_ai_jerseys (photo_id BIGINT, px INT, py INT, pw INT, ph INT, number VARCHAR(8), score DOUBLE, hue INT, sat INT, val INT, PRIMARY KEY (photo_id, px, py, pw, ph))",
+    "pix_ai_person_looks": "CREATE TABLE IF NOT EXISTS pix_ai_person_looks (photo_id BIGINT, px INT, py INT, pw INT, ph INT, vec BLOB, PRIMARY KEY (photo_id, px, py, pw, ph))",
+    "pix_ai_rotation": "CREATE TABLE IF NOT EXISTS pix_ai_rotation (photo_id BIGINT PRIMARY KEY, turn INT, score DOUBLE, stamp VARCHAR(191))",
+    "pix_video_info": "CREATE TABLE IF NOT EXISTS pix_video_info (photo_id BIGINT PRIMARY KEY, stamp VARCHAR(191), cover_t DOUBLE, chapters TEXT, transcript MEDIUMTEXT, segments MEDIUMTEXT, lang VARCHAR(16), speech_model VARCHAR(64), updated_at BIGINT)",
+    # a photo of somebody's own library offered to the family's (library/sharing.py): pending until an editor answers
+    "pix_offers": "CREATE TABLE IF NOT EXISTS pix_offers (id INT AUTO_INCREMENT PRIMARY KEY, photo_id BIGINT NOT NULL, owner_id INT NOT NULL, mode VARCHAR(8) NOT NULL DEFAULT 'copy', "
+                  "state VARCHAR(12) NOT NULL DEFAULT 'pending', offered_at BIGINT, decided_at BIGINT, decided_by VARCHAR(191), result_id BIGINT, "
+                  "INDEX idx_pix_offers_state (state), INDEX idx_pix_offers_owner (owner_id), INDEX idx_pix_offers_photo (photo_id))",
+    # a suggested name someone said no to, for that face
+    "pix_face_rejections": "CREATE TABLE IF NOT EXISTS pix_face_rejections (photo_id BIGINT, x INT, y INT, w INT, h INT, tag_id BIGINT, PRIMARY KEY (photo_id, x, y, w, h, tag_id))",
+    "pix_dismissed_suggestions": "CREATE TABLE IF NOT EXISTS pix_dismissed_suggestions (kind VARCHAR(16), photo_id BIGINT, tag_id BIGINT, user_name VARCHAR(191), created_at BIGINT, PRIMARY KEY (kind, photo_id, tag_id))",
+    "pix_date_hints": "CREATE TABLE IF NOT EXISTS pix_date_hints (album_id BIGINT PRIMARY KEY, not_before INT, not_after INT, user_name VARCHAR(191), updated_at BIGINT)",
+    "pix_face_sidecar_queue": "CREATE TABLE IF NOT EXISTS pix_face_sidecar_queue (photo_id BIGINT PRIMARY KEY, created_at BIGINT)",
+    "pix_ai_similar_photos": "CREATE TABLE IF NOT EXISTS pix_ai_similar_photos (photo_id BIGINT, similar_photo_id BIGINT, score DOUBLE, INDEX idx_pix_ai_similar_photos_photo (photo_id))",
+    # ---- the library itself (library/tables.py)
+    "pix_library_info": "CREATE TABLE IF NOT EXISTS pix_library_info (name VARCHAR(191) PRIMARY KEY, value MEDIUMTEXT)",
     **_library.tables(),
-    # the viewer's own identity for a photo: digiKam's id is the working key everywhere, this row remembers
-    # which file it stood for (digiKam's uniqueHash + size), so viewer data can follow a photo if digiKam renumbers
-    "pix_photo_identity": (["id", "dk_id", "hash", "size", "path", "name", "first_seen_at", "last_seen_at"],
-                  "CREATE TABLE IF NOT EXISTS pix_photo_identity (id INT AUTO_INCREMENT PRIMARY KEY, dk_id BIGINT, hash VARCHAR(64), size BIGINT, path TEXT, name VARCHAR(255), first_seen_at BIGINT, last_seen_at BIGINT, "
-                  "INDEX idx_pix_photo_identity_dk (dk_id), INDEX idx_pix_photo_identity_hash (hash, size))"),
     # a Face quality finding the owner accepted as it is (check_name, not "check": a reserved word on MariaDB);
     # signature: what the photo's faces were then, so a photo whose faces change is looked at again
-    "pix_quality_accepted": (["photo_id", "check_name", "signature", "user_name", "created_at"],
-                         "CREATE TABLE IF NOT EXISTS pix_quality_accepted (photo_id BIGINT, check_name VARCHAR(32), signature VARCHAR(191), user_name VARCHAR(191), created_at BIGINT, PRIMARY KEY (photo_id, check_name))"),
-    # the People page's own groups (Family, Friends, Classmates...): digiKam's person tags (tag ids), in the order
-    # chosen; a person may be in several groups. Nothing here is written to digiKam.
-    "pix_people_groups": (["id", "name", "position", "created_at"],
-                      "CREATE TABLE IF NOT EXISTS pix_people_groups (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(191) NOT NULL, position INT NOT NULL DEFAULT 0, created_at BIGINT)"),
-    "pix_people_group_members": (["group_id", "tag_id", "position"],
-                             "CREATE TABLE IF NOT EXISTS pix_people_group_members (group_id INT, tag_id BIGINT, position INT NOT NULL DEFAULT 0, PRIMARY KEY (group_id, tag_id))"),
-    "pix_metadata_check": (["photo_id", "stamp", "data", "mismatch", "has_sidecar", "file_xmp", "checked_at"],
-                    "CREATE TABLE IF NOT EXISTS pix_metadata_check (photo_id BIGINT PRIMARY KEY, stamp VARCHAR(191), data MEDIUMTEXT, mismatch INT, has_sidecar INT, file_xmp INT, checked_at BIGINT)"),
+    "pix_quality_accepted": "CREATE TABLE IF NOT EXISTS pix_quality_accepted (photo_id BIGINT, check_name VARCHAR(32), signature VARCHAR(191), user_name VARCHAR(191), created_at BIGINT, PRIMARY KEY (photo_id, check_name))",
+    # the People page's own groups (Family, Friends, Classmates...): person tags (tag ids), in the order
+    # chosen; a person may be in several groups.
+    "pix_people_groups": "CREATE TABLE IF NOT EXISTS pix_people_groups (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(191) NOT NULL, position INT NOT NULL DEFAULT 0, created_at BIGINT)",
+    "pix_people_group_members": "CREATE TABLE IF NOT EXISTS pix_people_group_members (group_id INT, tag_id BIGINT, position INT NOT NULL DEFAULT 0, PRIMARY KEY (group_id, tag_id))",
+    "pix_metadata_check": "CREATE TABLE IF NOT EXISTS pix_metadata_check (photo_id BIGINT PRIMARY KEY, stamp VARCHAR(191), data MEDIUMTEXT, mismatch INT, has_sidecar INT, file_xmp INT, checked_at BIGINT)",
 }
 
 
 # ---- configuration
 def settings() -> dict:
-    """{type, host, port, database, user, password}: the suite's database server and login, and ioPix's own database
-    on it. `type` is always mysql (MariaDB and MySQL are the same to PyMySQL)."""
+    """{host, port, database, user, password}: the suite's database server and login, and ioPix's own database on it."""
     global _cfg
     if _cfg is None:
         c = config.own_db()
-        _cfg = {"type": "mysql", "host": c["host"] or "", "port": int(c["port"] or 3306), "database": c["database"] or "",
+        _cfg = {"host": c["host"] or "", "port": int(c["port"] or 3306), "database": c["database"] or "",
                 "user": c["user"] or "", "password": c["password"] or ""}
     return dict(_cfg)
 
@@ -172,7 +138,7 @@ def describe() -> str:
 
 # ---- connections
 class _Row(tuple):
-    """A tuple that also answers to column names (what sqlite3.Row gave the code when it ran on SQLite)."""
+    """A tuple that also answers to column names, as the index's sqlite3.Row does."""
     __slots__ = ()
     _keys = ()
 
@@ -191,33 +157,71 @@ def _row_class(keys: tuple):
     return type("Row", (_Row,), {"__slots__": (), "_keys": keys})
 
 
-class _VCursor(Cursor):
+_INSERT_IGNORE = re.compile(r"\bINSERT\s+OR\s+IGNORE\b", re.I)
+_INSERT_REPLACE = re.compile(r"\bINSERT\s+OR\s+REPLACE\b", re.I)
+
+
+def norm_plain(v):
+    """Dates as ISO text, without any time-zone conversion."""
+    if isinstance(v, _dt.datetime):
+        return v.strftime("%Y-%m-%dT%H:%M:%S.") + f"{v.microsecond // 1000:03d}"
+    if isinstance(v, _dt.date):
+        return v.strftime("%Y-%m-%dT00:00:00.000")
+    return v
+
+
+class _VCursor:
+    """Cursor-like result: fetchone / fetchall / fetchmany / iteration / lastrowid / rowcount, its rows answering
+    to an index and to a column name."""
+
     def __init__(self, cur):
-        super().__init__(cur, True)
+        self._cur = cur
         desc = getattr(cur, "description", None)
         self._cls = _row_class(tuple(d[0] for d in desc)) if desc else tuple
 
     def _fix(self, row):
         return None if row is None else self._cls(norm_plain(v) for v in row)
 
+    def fetchone(self):
+        return self._fix(self._cur.fetchone())
 
-class VConn(Conn):
+    def fetchall(self):
+        return [self._fix(r) for r in self._cur.fetchall()]
+
+    def fetchmany(self, n: int = 1000):
+        return [self._fix(r) for r in self._cur.fetchmany(n)]
+
+    def __iter__(self):
+        for r in self._cur:
+            yield self._fix(r)
+
+    @property
+    def lastrowid(self):
+        return self._cur.lastrowid
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+
+class VConn:
     """The dialect bridge for the viewer's own SQL, written in the SQLite dialect it grew up in, on MariaDB/MySQL."""
 
-    def _sql(self, sql: str) -> str:
-        return super()._sql(sql).replace(" COLLATE NOCASE", "")
+    def __init__(self, raw):
+        self.raw = raw
 
-    def _params(self, params):  # text stamps stay text: no datetime coercion here
-        return tuple(params)
+    def _sql(self, sql: str) -> str:
+        sql = _INSERT_REPLACE.sub("REPLACE", _INSERT_IGNORE.sub("INSERT IGNORE", sql))
+        return sql.replace("%", "%%").replace("?", "%s").replace(" COLLATE NOCASE", "")
 
     def execute(self, sql: str, params=()):
         cur = self.raw.cursor()
-        cur.execute(self._sql(sql), self._params(params))
+        cur.execute(self._sql(sql), tuple(params))
         return _VCursor(cur)
 
     def executemany(self, sql: str, rows):
         cur = self.raw.cursor()
-        rows = [self._params(r) for r in rows]
+        rows = [tuple(r) for r in rows]
         if rows:
             cur.executemany(self._sql(sql), rows)
         return _VCursor(cur)
@@ -226,6 +230,27 @@ class VConn(Conn):
         for stmt in script.split(";"):
             if stmt.strip():
                 self.execute(stmt)
+
+    def begin_write(self):
+        self.raw.cursor().execute("START TRANSACTION")
+
+    def begin_read(self):
+        self.raw.cursor().execute("START TRANSACTION WITH CONSISTENT SNAPSHOT")
+
+    def commit(self):
+        self.raw.commit()
+
+    def rollback(self):
+        self.raw.rollback()
+
+    def close(self):
+        self.raw.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
 
 def _mysql_raw(c: dict):
@@ -279,20 +304,19 @@ def _lend(c: dict) -> _Lent:
     return _Lent(pool.borrow(), pool)
 
 
-def connect(timeout: float = 10, cfg: dict = None) -> VConn:
-    """The configured viewer database (out of the pool), or a given configuration (its own connection, for
-    tests and switching). `timeout` is kept for the callers that pass one (the server's own timeouts apply)."""
+def connect(cfg: dict = None) -> VConn:
+    """The configured viewer database (out of the pool), or a given configuration (its own connection, for tests)."""
     c = cfg or settings()
-    return VConn(_mysql_raw(c) if cfg is not None else _lend(c), True, True)
+    return VConn(_mysql_raw(c) if cfg is not None else _lend(c))
 
 
 write_lock = threading.Lock()  # one writer at a time in this process: the jobs and the requests take turns, never wait on row locks
 
 
 @contextmanager
-def reader(timeout: float = 10):
+def reader():
     """A read connection to the viewer database, closed when the block ends."""
-    con = connect(timeout=timeout)
+    con = connect()
     try:
         yield con
     finally:
@@ -300,11 +324,11 @@ def reader(timeout: float = 10):
 
 
 @contextmanager
-def writer(timeout: float = 30):
+def writer():
     """One serialised write transaction on the viewer database: committed on success, always closed.
     Every module that writes AI results, checks or bookkeeping goes through this."""
     with write_lock:
-        con = connect(timeout=timeout)
+        con = connect()
         try:
             yield con
             con.commit()
@@ -350,7 +374,7 @@ def add_missing_columns(con: VConn) -> list:
     """Every column TABLES declares that a table lacks, added with its declared definition; returns what was
     added."""
     added = []
-    for name, (cols, ddl) in TABLES.items():
+    for name, ddl in TABLES.items():
         have = set(columns(con, name))
         for col, definition in declared_columns(ddl).items():
             if col not in have:
@@ -368,7 +392,7 @@ def add_missing_columns(con: VConn) -> list:
 
 # ---- the suite's naming convention: every table pix_<name>, *_at timestamps, name/value settings, idx_/uq_ index names
 PREFIX = "pix"
-SCHEMA_VERSION = 1  # 1: the suite naming convention
+SCHEMA_VERSION = 3  # recorded in pix_schema_version; a database that records an earlier one is refused (ensure_schema)
 
 
 def table_names(con: VConn) -> set:
@@ -416,14 +440,18 @@ def dump(dst: Path, cfg: dict = None):
 
 
 def ensure_schema(con: VConn = None):
-    """Every table, idempotently, plus the columns older databases lack."""
+    """Every table, idempotently, plus the columns TABLES has gained since a table was made. A database that records
+    an earlier schema holds its library in another shape: it is refused untouched, with what to do about it."""
     own = con is None
     con = con or connect()
     try:
-        for name, (cols, ddl) in TABLES.items():
+        schema.ensure_version_table(con.raw.cursor(), PREFIX)
+        was = schema.current_version(con.raw.cursor(), PREFIX)
+        if 0 < was < SCHEMA_VERSION:
+            raise RuntimeError(f"this database is from an older ioPix (schema {was}, now {SCHEMA_VERSION}): start ioSuite 4.26.2 on it once, then this version")
+        for ddl in TABLES.values():
             con.execute(ddl)
         add_missing_columns(con)  # a column added to TABLES later reaches databases made before it
-        schema.ensure_version_table(con.raw.cursor(), PREFIX)
         schema.record_version(con.raw.cursor(), PREFIX, SCHEMA_VERSION)
         con.commit()
     finally:
@@ -432,7 +460,7 @@ def ensure_schema(con: VConn = None):
 
 
 def init():
-    """Called once at start: open the configured database and bring its schema up to date. Never raises: a
+    """Called once at start: open the configured database and make its tables. Never raises: a
     missing or unreachable database is recorded in `error` and the viewer starts in its "database needed" state."""
     global error
     error = None

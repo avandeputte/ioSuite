@@ -73,7 +73,7 @@ def page(key, a, apps, order):
     links = "".join(f'<a class="btn btn-ghost" href="{e(u)}" rel="noopener">{e(t)}</a>' for t, u in a.get("links", []))
     # Apple's badge as Apple draws it (landing/img/app-store-badge.svg), 40 px high, with a quarter of its height clear around it
     appstore = (f'<a class="appstore" href="{e(a["appstore"])}" rel="noopener"><img src="/img/app-store-badge.svg" '
-                f'alt="Download {e(a.get("appstore_name") or name)} on the App Store" width="120" height="40"></a>' if a.get("appstore") else "")
+                f'alt="Download {e(name)} on the App Store" width="120" height="40"></a>' if a.get("appstore") else "")
     phone = ""
     if a.get("phone"):
         phone = (f'<button class="phone" data-full="/img/{e(a["phone"])}" data-cap="{e(a["phone_alt"])}">'
@@ -221,7 +221,7 @@ def page(key, a, apps, order):
         <a href="{REPO}/tree/main/{key}" rel="noopener">{e(name)} on GitHub</a>
         <a href="{REPO}/blob/main/docs/CREDITS.md" rel="noopener">Photo credits</a>
       </div>
-      <p>Free and open source software, licensed under the GNU GPL v3 or later. An independent project. Apple Health, HealthKit and iPhone are trademarks of Apple Inc.; digiKam, Proxmox, Docker, MariaDB, MySQL, Monarch Money, Homebox, Mealie and Cloudflare are trademarks of their owners.</p>
+      <p>Free and open source software, licensed under the GNU GPL v3 or later. An independent project. Apple Health, HealthKit and iPhone are trademarks of Apple Inc.; Proxmox, Docker, MariaDB, MySQL, Monarch Money, Homebox, Mealie and Cloudflare are trademarks of their owners.</p>
     </div>
   </footer>
 </main>
