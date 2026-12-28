@@ -70,6 +70,34 @@ Weather. The app's page says so under **Its weather**, with the place.
 
 This is for the Tesserae the suite runs. One that runs elsewhere keeps its own weather.
 
+## ioSuite Month Ahead
+
+The app adds a widget of the suite's own to the Tesserae it runs: **ioSuite Month Ahead**, found among the widgets
+when you edit a dashboard in Tesserae. It is the catalog's *Month Ahead* drawn from the suite:
+
+- The events are ioCalendar's: the calendars shared with the family. Each event has the round badge, in the
+  person's colour with their initials, of whom it is for. An event for nobody in particular has none.
+- The weather is the start page's, in its units.
+- The side panel lists today, tomorrow and the days after until it is full, with the weather of now and of the
+  next four days above or below it.
+
+On the widget you choose the look, colour or black and white, four to six weeks, the first day of the week, how
+many events a day shows, and whether to show the badges. *Calendars* takes names separated by commas (Family,
+School) when only some should show. Nothing is set up in Tesserae's Calendar Feeds for it.
+
+## ioSuite Photos
+
+A second widget the app adds: **ioSuite Photos** shows one of ioPix's photos over its whole cell, and another at
+each refresh of the dashboard. On the widget you choose:
+
+- **Photos**: rediscovered from the whole library, taken on this day in earlier years, or one of ioPix's albums or
+  smart albums. Photos kept out of memories and walls in ioPix stay out of the first two.
+- **Scale**: fill the cell (cropped), the whole photo, or the whole photo on a blurred copy of itself.
+- **Year**: the year in a corner, or "5 years ago" for On this day. Off unless you turn it on.
+
+A photo of the cell's shape is preferred, and one of the last twelve shown is not picked again while there are
+others. ioPix may run on another machine of the suite.
+
 ## The start page's screens on its panels
 
 With ioTesserae in the suite the start page finds Tesserae by itself: Settings › TRMNL › Panels on Tesserae lists

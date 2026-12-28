@@ -13,8 +13,8 @@ KEYS = [
      "hint": "made by the suite for the Tesserae it runs; typed here for one that runs elsewhere (its sign-in page)"},
     {"name": TOKEN, "label": "Tesserae token",
      "hint": "for a Tesserae that runs elsewhere: a token from its Agent page. The one this machine runs needs none"},
-    {"name": WEATHER, "label": "Weather address key",
-     "hint": "made by the suite: part of the address the Tesserae it runs asks the suite's weather at"},
+    {"name": WEATHER, "label": "Tesserae's key to the suite",
+     "hint": "made by the suite: part of the address the Tesserae it runs asks the suite's weather and calendars at"},
 ]
 
 
