@@ -139,15 +139,21 @@ def apps_line(apps: list) -> str:
     return "" if set(apps) >= set(catalog.APPS) else ",".join(apps)
 
 
+def optional_sets() -> list:
+    """The sets of packages an app offers beside its own (its app.json: "extras"), by name."""
+    from iosuite_shared import catalog
+    return sorted({x for m in catalog.APPS.values() for x in m.get("extras") or ()})
+
+
 def extras_for(apps: list, more=()) -> str:
     """The pip extras for these apps and the optional sets chosen beside them: iostart,iocalendar,iopix-ai."""
     from iosuite_shared import catalog
     if set(apps) >= set(catalog.APPS) and not more:
         return "all"
-    allowed = {x for m in catalog.APPS.values() for x in m.get("extras") or ()}
+    allowed = optional_sets()
     bad = [x for x in more if x not in allowed]
     if bad:
-        die(f"no such set of packages: {', '.join(bad)} (there are: {', '.join(sorted(allowed)) or 'none'})")
+        die(f"no such set of packages: {', '.join(bad)} (there are: {', '.join(allowed) or 'none'})")
     return ",".join(dict.fromkeys(["all"] if set(apps) >= set(catalog.APPS) else list(apps)) | dict.fromkeys(more))
 
 
@@ -613,7 +619,10 @@ def main(a, log=print, run=sh, ask=input, secret=getpass.getpass, unit_dir: Path
     say("Packages")
     chosen = [x for x in re.split(r"[,\s]+", a.extras or "") if x]
     kept = [x for x in (base / "EXTRAS").read_text().strip().split(",") if "-" in x] if (base / "EXTRAS").exists() and a.extras is None else []
-    extras = extras_for(all_apps(base), list(dict.fromkeys(chosen + kept)))
+    gone = [x for x in kept if x not in optional_sets()]   # chosen once, and no set of this version of the suite any more
+    if gone:
+        log(f"  no longer a set of packages: {', '.join(gone)} (there are: {', '.join(optional_sets()) or 'none'}; --extras NAME adds one)")
+    extras = extras_for(all_apps(base), list(dict.fromkeys(chosen + [x for x in kept if x not in gone])))
     was = (base / "EXTRAS").read_text().strip() if (base / "EXTRAS").exists() else None
     if extras != was:
         pip_install(base, extras, run, log, kept=file)
