@@ -78,7 +78,9 @@ when you edit a dashboard in Tesserae. It is the catalog's *Month Ahead* drawn f
 - The events are ioCalendar's: the calendars shared with the family. Each event has the round badge, in the
   person's colour with their initials, of whom it is for. An event for nobody in particular has none.
 - A birthday is a small cake with candles before the name, in the place of the word "birthday".
-- The weather is the start page's, in its units.
+- The weather is the start page's, in its units: today's high and low, and the next four days. The widget's
+  **Current temperature** option adds the temperature, feels-like and wind of the moment it was drawn; it is off
+  at first, because a panel is redrawn seldom.
 - The side panel lists today, tomorrow and the days after until it is full, with the weather of now and of the
   next four days above or below it.
 

@@ -185,9 +185,9 @@ function todayPanel(data, days, look) {
   const day = days[data.today] || days[0];
   const { y, m, d } = dateOf(day.date);
   const w0 = day.wx;
-  const now = data.now;
   const date = `<div class="col ca"><div class="wd">${WD[day.weekday]}</div><div class="big">${d}</div><div class="my">${MONTHS[m]} ${y}</div></div>`;
   let weather = '';
+  const now = look.current ? data.now : null;     // the moment's readings only where asked: a panel is redrawn seldom
   if (w0 || now) {
     const code = now && now.code != null ? now.code : w0 && w0.code;
     const cond = (now && now.cond) || (w0 && w0.cond) || '';
@@ -195,8 +195,10 @@ function todayPanel(data, days, look) {
     if (now && now.feels != null) facts.push(`feels ${deg(now.feels)}`);
     if (w0 && w0.rain) facts.push(`${w0.rain}% rain`);
     if (now && now.wind != null) facts.push(`wind ${now.wind} ${esc(now.windUnit)}`);
-    weather += `<div class="now">${icon(code)}<div><div class="t">${now && now.temp != null ? deg(now.temp) : deg(w0 && w0.hi)}`
-      + `</div>${w0 ? `<div class="hl">${deg(w0.hi)}<span> / ${deg(w0.lo)}</span></div>` : ''}`
+    const big = now && now.temp != null
+      ? `<div class="t">${deg(now.temp)}</div>${w0 ? `<div class="hl">${deg(w0.hi)}<span> / ${deg(w0.lo)}</span></div>` : ''}`
+      : (w0 ? `<div class="t range">${deg(w0.hi)}<span> / ${deg(w0.lo)}</span></div>` : '');
+    weather += `<div class="now">${icon(code)}<div>${big}`
       + `<div class="c">${esc(cond)}</div>${facts.length ? `<div class="f">${facts.map((x) => `<span>${x}</span>`).join('')}</div>` : ''}</div></div>`;
   }
   if ((data.ahead || []).length) {
@@ -298,6 +300,10 @@ const CSS = `
 .now{display:flex;align-items:center;gap:22px;margin-top:30px}
 .now i{font-size:128px;flex:none}
 .now .t{font-size:84px;font-weight:700;line-height:1;white-space:nowrap}
+.now .t.range{font-size:62px}
+.now .t.range span{color:#999;font-weight:500;font-size:.62em}
+.th-poster .now .t.range span{color:#ccc}
+.tall .now .t.range{font-size:44px}
 .now .hl{font-size:30px;font-weight:700;margin-top:4px}
 .now .hl span{color:#999;font-weight:500}
 .now .c{font-size:28px;color:#ccc;margin-top:8px}
