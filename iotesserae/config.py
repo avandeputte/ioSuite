@@ -25,3 +25,4 @@ HOME = Path(_own["DATA_DIR"])   # program-<version>/ (its source and its environ
 RUN = _own["env_flag"]("RUN", True)
 PORT_OF_TESSERAE = env_int("TESSERAE_PORT", 8765)
 CHROMIUM = env("CHROMIUM")
+WEATHER = _own["env_flag"]("WEATHER", True)   # its weather widgets ask the suite (iotesserae/weather.py), not Open-Meteo

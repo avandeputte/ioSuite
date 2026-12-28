@@ -56,7 +56,19 @@ Tesserae, in the calendar's own colour, read with a read-only account the suite 
 widgets then show them, the built-in ones and those from its catalog (*Month Ahead*, for one). **Take out** removes
 the feed. Nobody's private calendar is offered.
 
-The weather in a Tesserae widget is Tesserae's own (set its place in Tesserae's settings), not the start page's.
+## The start page's weather
+
+Tesserae's own weather widgets (now, forecast, hourly and the scenic one), and the widgets built on them such as
+*Month Ahead*, show the start page's weather: its place and its source, set once under the start page's Settings ›
+Weather. The app's page says so under **Its weather**, with the place.
+
+- A place must still be picked on each weather widget in Tesserae, because the widget asks for one. It is not used.
+- The start page has five days and the next twelve hours. A widget that asks for more (48 hours, say) shows those.
+- A widget from the catalog that fetches a weather service itself keeps its own source.
+- Settings › This app › **The suite's weather in Tesserae**, turned off, gives the widgets Tesserae's own source
+  (Open-Meteo) and the place set on each again.
+
+This is for the Tesserae the suite runs. One that runs elsewhere keeps its own weather.
 
 ## The start page's screens on its panels
 

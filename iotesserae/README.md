@@ -36,6 +36,17 @@ Only suite admins can open it (the start page's gear menu, under Admin tools, an
   are offered; *Add* makes each a feed in Tesserae, read with a read-only account the suite keeps for this, with the
   calendar's own colour. Tesserae's calendar widgets then show them: the built-in ones, and *Month Ahead* and others
   from its catalog. Nobody's private calendar is offered.
+- **The suite's weather in its weather widgets.** Tesserae's own weather widgets (now, forecast, hourly, scenic)
+  fetch Open-Meteo themselves, and the widgets built on them (*Month Ahead* from the catalog, for one) show what they
+  got. For the Tesserae this machine runs, the suite writes its own address in the place of Open-Meteo's in those
+  four widgets before it starts Tesserae, and answers there as Open-Meteo does, from the start page's weather
+  (`iotesserae/weather.py`). So they show the start page's place and source, whatever place is set on the widget
+  (one must still be set: the widgets ask for it). The start page has five days and the next twelve hours; a widget
+  that asks for more gets those. The address carries a key the suite makes and keeps with its keys and tokens. The
+  setting *The suite's weather in Tesserae* turns it off, and each file is as Tesserae shipped it again. A catalog
+  widget that fetches a weather service itself keeps its own source. The files are changed again after every
+  update of Tesserae; a widget whose file is no longer as this version of the suite knows it is left alone and
+  named on the app's page.
 - **The start page's screens on its panels.** With ioTesserae in the suite, the start page finds Tesserae by itself
   (Settings › TRMNL › Panels on Tesserae, no address or token to type) and shows your screens on a panel Tesserae
   holds; see [ioStart](../iostart/).

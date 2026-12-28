@@ -25,6 +25,7 @@ app = application.create(
     prepare=(*suite_app.prepare, keys.declare),
     start=(_run,),
     where=lambda: f"Tesserae {config.VERSION} " + (f"at {client.elsewhere()}" if client.elsewhere() else f"in {config.HOME}"),
+    open_prefixes=("/api/weather/",),   # asked by Tesserae's weather widgets: the key in the address is its sign-in
     related=False, routers=(api.router,))
 
 

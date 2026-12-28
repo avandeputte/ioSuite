@@ -7,12 +7,14 @@ from iosuite_shared import credentials
 from iotesserae import config
 
 log = logging.getLogger("iotesserae.keys")
-PASSWORD, TOKEN = "admin_password", "token"
+PASSWORD, TOKEN, WEATHER = "admin_password", "token", "weather_key"
 KEYS = [
     {"name": PASSWORD, "label": "Tesserae's admin password",
      "hint": "made by the suite for the Tesserae it runs; typed here for one that runs elsewhere (its sign-in page)"},
     {"name": TOKEN, "label": "Tesserae token",
      "hint": "for a Tesserae that runs elsewhere: a token from its Agent page. The one this machine runs needs none"},
+    {"name": WEATHER, "label": "Weather address key",
+     "hint": "made by the suite: part of the address the Tesserae it runs asks the suite's weather at"},
 ]
 
 

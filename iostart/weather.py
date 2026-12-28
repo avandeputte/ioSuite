@@ -172,6 +172,13 @@ def _fetch_current() -> dict:
             "humidity": c.get("RelativeHumidity"), "uv": c.get("UVIndex"),
             "wind": {"metric": (((c.get("Wind") or {}).get("Speed") or {}).get("Metric") or {}).get("Value"),
                      "imperial": (((c.get("Wind") or {}).get("Speed") or {}).get("Imperial") or {}).get("Value")},
+            "windFrom": ((c.get("Wind") or {}).get("Direction") or {}).get("Degrees"),
+            "gust": {"metric": (((c.get("WindGust") or {}).get("Speed") or {}).get("Metric") or {}).get("Value"),
+                     "imperial": (((c.get("WindGust") or {}).get("Speed") or {}).get("Imperial") or {}).get("Value")},
+            "dew": {"metric": _temp(c.get("DewPoint"), "metric"), "imperial": _temp(c.get("DewPoint"), "imperial")},
+            "pressure": ((c.get("Pressure") or {}).get("Metric") or {}).get("Value"),       # mb
+            "visibility": ((c.get("Visibility") or {}).get("Metric") or {}).get("Value"),   # km
+            "cloud": c.get("CloudCover"),
             "observed": c.get("LocalObservationDateTime"), "link": c.get("Link")}
 
 

@@ -7,11 +7,14 @@ Who may call each route is on the route.
                                   machine runs is given a new one (for when nobody knows it any more)
     GET  /api/calendars           ioCalendar's shared calendars and the feed each has in Tesserae
     POST /api/calendars           all of them as feeds;  POST, DELETE /api/calendars/<id>: one
+    GET  /api/weather/<key>/v1/forecast   the start page's weather as Open-Meteo answers, for the weather widgets
+                                  of the Tesserae this machine runs (the key in the address is its secret)
     ANY  /api/t/<path>            Tesserae's own management API (its /api/mcp/<path>), for the suite's admins: the
                                   suite's sign-in, app passwords and roles in front of it, at the suite's address
 """
 from __future__ import annotations
 
+import hmac
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
@@ -21,7 +24,7 @@ from fastapi.responses import JSONResponse, Response
 from iosuite_shared import suite
 from iosuite_shared.http import json_body
 
-from iotesserae import access, client, config, feeds, keys
+from iotesserae import access, client, config, feeds, keys, weather
 from iotesserae.runner import RUNNER
 
 router = APIRouter(prefix="/api")
@@ -45,7 +48,8 @@ def address() -> str | None:
 def _overview() -> dict:
     s = RUNNER.state()
     out = {"elsewhere": bool(client.elsewhere()), "address": address(), "port": config.PORT_OF_TESSERAE, **s,
-           "password": bool(keys.get(keys.PASSWORD)), "token": bool(keys.get(keys.TOKEN)), "screens": None, "signIn": ""}
+           "password": bool(keys.get(keys.PASSWORD)), "token": bool(keys.get(keys.TOKEN)), "screens": None, "signIn": "",
+           "weather": None if client.elsewhere() else weather.state()}
     if s["stage"] in ("up", "elsewhere") and not s["error"]:
         try:
             out["screens"] = [{"id": d.get("id"), "name": d.get("name") or d.get("id"), "width": d.get("w"), "height": d.get("h")}
@@ -59,6 +63,18 @@ def _overview() -> dict:
 @router.get("/overview", dependencies=[access.admin])
 async def overview():
     return await run_in_threadpool(_overview)
+
+
+@router.get("/weather/{key}/v1/forecast", dependencies=[access.public])
+def weather_forecast(key: str, request: Request):
+    """Open-Meteo's forecast call, answered from the start page's weather. Asked by Tesserae's weather widgets, which
+    cannot sign in: the key in the address is what lets them."""
+    if not hmac.compare_digest(key.encode(), weather.key().encode()):
+        return JSONResponse({"error": True, "reason": "Not found"}, status_code=404)
+    try:
+        return weather.answer(dict(request.query_params))
+    except weather.Unavailable as e:
+        return JSONResponse({"error": True, "reason": str(e)}, status_code=503)
 
 
 @router.post("/restart", dependencies=[access.admin_write])
