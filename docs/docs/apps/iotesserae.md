@@ -84,6 +84,10 @@ when you edit a dashboard in Tesserae. It is the catalog's *Month Ahead* drawn f
 - The side panel lists today, tomorrow and the days after until it is full, with the weather of now and of the
   next four days above or below it.
 
+It is drawn in the panel's own inks and nothing between them: black, white, red, yellow, blue and green on a
+colour panel, each event in the ink nearest its calendar's colour. With Tesserae's own firmware or its Raspberry Pi
+client the widget's part of the screen is not dithered, so type is sharp and white stays white.
+
 On the widget you choose the look, colour or black and white, four to six weeks, the first day of the week, how
 many events a day shows, and whether to show the badges. *Calendars* takes names separated by commas (Family,
 School) when only some should show. Nothing is set up in Tesserae's Calendar Feeds for it.
