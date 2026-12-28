@@ -5,7 +5,7 @@ site_description: Self-hosted photos, notes, calendar, tasks, recipes, an invent
 repo_url: https://github.com/avandeputte/iosuite
 repo_name: GitHub
 edit_uri: ""
-copyright: © Alex Van de Putte · the ioThing apps are GPL-3.0-or-later
+copyright: © Alex Van de Putte · the ioThing apps are AGPL-3.0-or-later
 
 theme:
   name: material

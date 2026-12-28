@@ -214,4 +214,4 @@ object, backs it up, drops everything, restores it and compares.
 
 ## License
 
-GPL-3.0-or-later (the GNU General Public License, version 3 or later), see [LICENSE](../LICENSE).
+AGPL-3.0-or-later (the GNU Affero General Public License, version 3 or later), see [LICENSE](../LICENSE).

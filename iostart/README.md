@@ -494,4 +494,4 @@ start page (its Content-Security-Policy allows only its own origin), as `/api/wi
 
 ## License
 
-GPL-3.0-or-later (the GNU General Public License, version 3 or later), see [LICENSE](../LICENSE).
+AGPL-3.0-or-later (the GNU Affero General Public License, version 3 or later), see [LICENSE](../LICENSE).

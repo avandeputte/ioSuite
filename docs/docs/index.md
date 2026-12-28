@@ -56,7 +56,7 @@ Two **admin tools** come with the suite, for the person who runs the servers. On
 - **An MCP server** in ioPix, ioNote, ioCalendar, ioTask, ioRecipe, ioThings, ioMoney, ioDocs and ioContact, so an AI
   assistant such as Claude can work with them as you, with an app password; ioStart's passes on every app's tools
   through one connection. See [AI assistants](run/assistants.md).
-- **Free and open source**, GPL-3.0-or-later.
+- **Free and open source**, AGPL-3.0-or-later.
 
 ## Where to start
 

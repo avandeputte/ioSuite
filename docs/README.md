@@ -72,4 +72,4 @@ The one-time setup in Cloudflare is in [CLOUDFLARE.md](CLOUDFLARE.md).
 
 ## License
 
-GPL-3.0-or-later, like the apps.
+AGPL-3.0-or-later, like the apps.
