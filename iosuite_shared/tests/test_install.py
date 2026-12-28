@@ -99,6 +99,28 @@ def test_a_library_under_its_newer_name_is_there(monkeypatch):
     assert install.missing_system(["iopix"], run=lambda cmd, **kw: Ran(0 if cmd[-1] in have else 1)) == ["libheif1"]
 
 
+def test_a_library_with_two_names_is_asked_for_by_the_one_this_machine_has(monkeypatch):
+    """libasound2 is no longer one package on Debian 13 and Ubuntu 24.04 (two packages stand for it, so apt asks
+    which): the manifest names both, the newer first, and apt says which one it has."""
+    class Ran:
+        def __init__(self, code, out=""):
+            self.returncode, self.stdout = code, out
+    policy = {"libasound2t64": "libasound2t64:\n  Installed: (none)\n  Candidate: 1.2.11-1\n", "libasound2": "libasound2:\n  Installed: (none)\n  Candidate: (none)\n"}
+    monkeypatch.setattr(install.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setitem(catalog.APPS, "iotest", {"system": ["libnss3", "libasound2t64|libasound2", "no good; rm"]})
+    assert install.system_packages(["iotest"]) == ["libnss3", "libasound2t64|libasound2"]
+
+    def newer(cmd, **kw):
+        return Ran(0, policy.get(cmd[-1], "")) if cmd[0] == "apt-cache" else Ran(1)
+    assert install.missing_system(["iotest"], run=newer) == ["libnss3", "libasound2t64"]
+
+    def older(cmd, **kw):  # Debian 12: one package, under the old name
+        return Ran(0, "libasound2:\n  Candidate: 1.2.8-1\n" if cmd[-1] == "libasound2" else "") if cmd[0] == "apt-cache" else Ran(1)
+    assert install.missing_system(["iotest"], run=older) == ["libnss3", "libasound2"]
+    assert install.missing_system(["iotest"], run=lambda cmd, **kw: Ran(0 if cmd[-1] in ("libnss3", "libasound2") else 1)) == []
+    assert install.choice("ffmpeg") == "ffmpeg"
+
+
 def test_the_service_of_a_copy(tmp_path):
     u = install.unit(tmp_path, "iosuite")
     assert f"ExecStart={tmp_path}/.venv/bin/iosuite serve" in u and "User=iosuite" in u and "Restart=always" in u
@@ -114,7 +136,7 @@ def test_the_list_to_tick(tmp_path):
     asker = install.Asker(False, ask=lambda q: next(feed))
     asker.quiet = False
     want = install.choose(["iostart", "ionote"], asker, said.append)
-    assert want == ALL[1:] and any("(to remove)" in t for t in said) and any("x: a number from 1 to 13" in t for t in said)
+    assert want == ALL[1:] and any("(to remove)" in t for t in said) and any("x: a number from 1 to 14" in t for t in said)
     t = install.table(["iostart"], ["iostart", "iocontact"])
     assert " 1 [x] ioStart" in t and "LDAP 3890" in t and "(to add)" in t and t.count("[x]") == 2
     assert install.choose(["iostart"], install.Asker(True), said.append) == ["iostart"]  # --yes: as it is
@@ -265,7 +287,7 @@ def test_a_second_copy_on_one_machine(machine, monkeypatch):
     ran = Ran()
     rc, said = go(machine, "--yes", "--copy", "pix", ran=ran, systemd=True)  # no apps named: the ones that are better apart
     main, pix = install.read_env(machine / "config.env"), install.read_env(machine / "copies" / "pix" / "config.env")
-    assert pix["APPS"] == "iopix" and "iopix" not in main["APPS"] and main["APPS"].startswith("iostart,") and main["APPS"].count(",") == 11
+    assert pix["APPS"] == "iopix" and "iopix" not in main["APPS"] and main["APPS"].startswith("iostart,") and main["APPS"].count(",") == 12
     assert (pix["PORT"], pix["SYNC_PORT"], pix["MCP_PORT"]) == ("8081", "8082", "8083")
     assert pix["IOSUITE_DB_HOST"] == "db.lan" and pix["IOSUITE_DB_PASSWORD"] == "sh4red"  # the same suite
     assert pix["LOG_FILE"] == str(machine / "data" / "iosuite-pix.log") and pix["DATA_DIR"] == str(machine / "data")

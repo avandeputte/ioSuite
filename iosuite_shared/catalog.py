@@ -32,7 +32,9 @@ A new app: its package folder and its app.json (copy one). The manifest's fields
   media                    the path prefixes it serves at both doors, read only: what its pages and a native app both
                            show (ioPix: ["/thumb/", "/preview/"])
   order                    where it comes in lists (the website, the builder, the installer)
-  adminTool                for suite admins only (ioDNS, ioBackup)
+  adminTool                for suite admins only (ioDNS, ioBackup, ioTesserae)
+  database                 false: it keeps no database of its own (ioTesserae: what it keeps is Tesserae's, in files),
+                           so none is made for it and it has no Database setting
   heavy                    installed last (ioPix: a large image, the AI models)
   aside, otherPorts        what the installer's lists add after its name ("the start page"), and the ports it opens beside the copy's doors ("LDAP 3890")
   compose                  the Docker Compose builder: name (its sub-domain by default), what (one word)

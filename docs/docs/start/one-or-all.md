@@ -5,7 +5,7 @@ description: Run one ioSuite app or all of them, what the apps add to each other
 # One app or all of them
 
 ioSuite is **one program that runs the apps you tell it to**. Every app's code comes with it; a line in the machine's
-file says which of them this machine runs. No app needs another: pick one, or all thirteen.
+file says which of them this machine runs. No app needs another: pick one, or all fourteen.
 
 ## Just one app
 

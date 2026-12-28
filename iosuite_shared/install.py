@@ -152,25 +152,41 @@ def extras_for(apps: list, more=()) -> str:
 
 
 def system_packages(apps: list) -> list:
-    """The system packages (apt names) these apps ask for (their app.json: "system")."""
+    """The system packages (apt names) these apps ask for (their app.json: "system"). One that says two names
+    (libasound2t64|libasound2) is a library whose old name the newer systems no longer have as one package: the
+    first of them this machine's apt has is the one (choice)."""
     from iosuite_shared import catalog
     out = []
     for a in apps:
         for p in (catalog.APPS.get(a) or {}).get("system") or ():
-            if re.fullmatch(r"[a-z0-9][a-z0-9.+-]*", p) and p not in out:
+            if re.fullmatch(r"[a-z0-9][a-z0-9.+-]*(\|[a-z0-9][a-z0-9.+-]*)*", p) and p not in out:
                 out.append(p)
     return out
 
 
+def choice(entry: str, run=subprocess.run) -> str:
+    """The package an entry stands for on this machine: the first of its names apt has a package for; the first
+    where none can be told (no apt, one name)."""
+    names = entry.split("|")
+    if len(names) > 1 and shutil.which("apt-cache"):
+        for name in names:
+            got = run(["apt-cache", "policy", name], capture_output=True, text=True)
+            said = re.search(r"Candidate: (\S+)", getattr(got, "stdout", "") or "")
+            if said and said.group(1) != "(none)":
+                return name
+    return names[0]
+
+
 def missing_system(apps: list, run=subprocess.run) -> list:
-    """Those of them that are not installed (dpkg); none where there is no dpkg. A library that newer Debian and
-    Ubuntu renamed with t64 at its end (libglib2.0-0t64) is the one asked for."""
+    """Those of them that are not installed (dpkg), each under the name this machine has it by; none where there is
+    no dpkg. A library that newer Debian and Ubuntu renamed with t64 at its end (libglib2.0-0t64) is the one asked
+    for."""
     if not shutil.which("dpkg"):
         return []
 
     def there(p):
-        return any(run(["dpkg", "-s", name], capture_output=True).returncode == 0 for name in (p, p + "t64"))
-    return [p for p in system_packages(apps) if not there(p)]
+        return any(run(["dpkg", "-s", name], capture_output=True).returncode == 0 for q in p.split("|") for name in (q, q + "t64"))
+    return [choice(p, run) for p in system_packages(apps) if not there(p)]
 
 
 # ---- every copy of this folder

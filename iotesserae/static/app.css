@@ -1,0 +1,88 @@
+/* ioTesserae: the iothing look (as the suite's other apps): light by default, dark with the system or the Appearance setting.
+   The name in two colours: "io" in gold, "Tesserae" in deep steel blue (the icon's colour). */
+:root {
+  --warn: #e37400; --danger: #d93025; --ok: #1e8e3e; --star: #f9ab00;
+  --r-xs: 4px; --r-s: 8px; --r-m: 12px; --r-l: 16px; --r-pill: 999px;
+  --fs-xs: 11px; --fs-s: 12px; --fs-m: 13px; --fs-base: 14px; --fs-l: 16px; --fs-xl: 18px; --fs-xxl: 22px;
+  --bg: #ffffff; --bg2: #f1f3f4; --bg3: #e8eaed; --fg: #202124; --fg2: #5f6368; --line: #dadce0;
+  --brand: #3d5a80; --brand-deep: #2b4263; --brand-ink: #2b4263;
+  --name-io: #e2a93a; --name-nm: #2b4263;
+  --accent: #3d5a80; --accent-bg: #e6edf6; --shadow: 0 2px 10px rgba(0,0,0,.18);
+  --c-blue: #1a73e8; --c-purple: #8e44d6; --c-rose: #e0426a; --c-amber: #e8a100; --c-green: #1e8e3e; --c-teal: #0b8a9e;
+  --c-orange: #e8710a; --c-cyan: #1294b8; --c-slate: #5f6b7a; --c-indigo: #4b53c7;
+  --mix: 14%;
+  --topbar: 60px; --side: 248px; --side-bg: #f5f7fa; --nav: 0px;  /* --nav: what the docked sidebar takes from the left edge */
+  color-scheme: light;
+}
+:root[data-theme="dark"] { --warn: #fcad70; --danger: #f28b82; --ok: #81c995; --star: #fdd663; --bg: #17181b; --bg2: #24262b; --bg3: #2f3237;
+  --fg: #e8eaed; --fg2: #9aa0a6; --line: #3c4043; --brand: #9db9df; --brand-deep: #7fa0cc; --brand-ink: #d5e3f5;
+  --name-io: #f6cf72; --name-nm: #ffffff; --side-bg: #1b1f25; --accent: #a9c4e8; --accent-bg: #243347; --shadow: 0 2px 12px rgba(0,0,0,.6);
+  --c-blue: #8ab4f8; --c-purple: #c58af9; --c-rose: #ff8a9e; --c-amber: #fdd663; --c-green: #81c995; --c-teal: #78d9ec; --c-orange: #fcad70;
+  --c-cyan: #7fd1e8; --c-slate: #a8b4c2; --c-indigo: #a3a9ff; --mix: 24%; color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --warn: #fcad70; --danger: #f28b82; --ok: #81c995; --star: #fdd663; --bg: #17181b; --bg2: #24262b; --bg3: #2f3237;
+    --fg: #e8eaed; --fg2: #9aa0a6; --line: #3c4043; --brand: #9db9df; --brand-deep: #7fa0cc; --brand-ink: #d5e3f5;
+    --name-io: #f6cf72; --name-nm: #ffffff; --side-bg: #1b1f25; --accent: #a9c4e8; --accent-bg: #243347; --shadow: 0 2px 12px rgba(0,0,0,.6);
+    --c-blue: #8ab4f8; --c-purple: #c58af9; --c-rose: #ff8a9e; --c-amber: #fdd663; --c-green: #81c995; --c-teal: #78d9ec; --c-orange: #fcad70;
+    --c-cyan: #7fd1e8; --c-slate: #a8b4c2; --c-indigo: #a3a9ff; --mix: 24%; color-scheme: dark; }
+}
+
+.suitesec { grid-column: 1 / -1; padding: 8px 6px 2px; border-top: 1px solid var(--line); font-size: var(--fs-s); color: var(--fg2); }
+
+/* the app this menu is in stays in the list (one order in every app), marked; admin tools come smaller, apart */
+
+#nav a[data-v="settings"], #nav a[data-v="maint"] { color: var(--fg2); }
+#nav a[data-v="settings"].on, #nav a[data-v="maint"].on { color: var(--accent); }
+
+/* ---- main */
+#main { position: fixed; top: var(--topbar); bottom: 0; left: var(--nav); right: 0; overflow: auto; }  /* the page scrolls as a whole, its scrollbars at the window's edges */
+
+
+@media (min-width: 700px) { .tabs { flex-wrap: wrap; overflow: visible; } }  /* one Settings page has many tabs: wrap them where there is room */
+
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #323232; color: #fff; padding: 12px 18px; border-radius: var(--r-s); z-index: 100;
+  box-shadow: var(--shadow); max-width: calc(100vw - 32px); }
+
+/* ---- narrow screens: one pane at a time, the sidebar slides in */
+@media (max-width: 860px) {
+  /* phones: a bottom bar with four destinations and More, as in iopix */
+  #menubtn, #navscrim, .navhead, .navgap, .navsec, .navfoot, #nav a[data-v="who"] { display: none !important; }
+  #suitebtn:not([hidden]) { display: inline-flex; margin: 0; }
+  #topbar { gap: 6px; padding: 0 8px; left: 0; padding-top: env(safe-area-inset-top); height: calc(var(--topbar) + env(safe-area-inset-top)); }
+  #nav { top: auto; bottom: 0; left: 0; right: 0; width: auto; height: calc(56px + env(safe-area-inset-bottom)); flex-direction: row; justify-content: space-around;
+    overflow: hidden; padding: 0 0 env(safe-area-inset-bottom); gap: 0; border-top: 1px solid var(--line); background: var(--bg);
+    transform: none; visibility: visible; transition: none; box-shadow: none; z-index: 10; }
+  #nav a, #nav .navmore { flex: 1; min-width: 0; height: auto; flex-direction: column; justify-content: center; gap: 2px; padding: 8px 0 6px; border-radius: 0;
+    font-size: var(--fs-s); color: var(--fg2); }
+  #nav a .n { display: none; }
+  #nav a .ic, #nav .navmore .ic { width: 24px; height: 24px; }
+  #nav a.on { background: none; }
+  #nav .navmore { display: flex; align-items: center; }
+  #nav .navmore.on { color: var(--accent); font-weight: 600; }
+  #main { left: 0; top: calc(var(--topbar) + env(safe-area-inset-top)); bottom: calc(56px + env(safe-area-inset-bottom)); }
+  .back { display: inline-flex; }
+  .detail, .form { padding: 16px 16px 60px; }
+  .page { padding: 16px 16px 60px; }
+  #newbtn span:last-child { display: none; }
+  #newbtn { padding: 0 8px; }
+}
+
+/* ---- ioTesserae: how Tesserae is, its calendars */
+.state { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.state .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--fg2); flex: none; }
+.state.s-up .dot, .state.s-elsewhere .dot { background: var(--ok); }
+.state.s-installing .dot, .state.s-starting .dot { background: var(--warn); animation: pulse 1.2s ease-in-out infinite; }
+.state.s-down .dot, .state.s-failed .dot, .state.bad .dot { background: var(--danger); }
+.state b { font-size: var(--fs-l); }
+@keyframes pulse { 50% { opacity: .35; } }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.lines { margin: 10px 0 0; padding: 10px 12px; max-height: 260px; overflow: auto; background: var(--bg2); border-radius: var(--r-m); white-space: pre-wrap;
+  font-size: var(--fs-s); color: var(--fg2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.rows { display: flex; flex-direction: column; margin-top: 8px; }
+.rows .r { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.rows .r:first-child { border-top: 0; }
+.rows .r .nm { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rows .r .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.pillbtn.tiny { height: 28px; padding: 0 10px; font-size: var(--fs-s); }
+.secret { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; user-select: all; }
+.okmsg { color: var(--ok); }

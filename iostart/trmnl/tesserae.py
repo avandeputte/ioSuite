@@ -16,7 +16,11 @@ Tesserae's Agent page, kept with the suite's keys and tokens):
   hours start or end.
 
 What Tesserae keeps for itself: the panels (they are added there, on its own page), how often a panel on a battery
-wakes, and its own sign-in. Its address is one of the start page's settings (TESSERAE_URL).
+wakes, and its own sign-in.
+
+Which Tesserae: the suite's own where it has one (the app ioTesserae, which installs and runs it: found by itself,
+and asked without a token when it runs in this copy, since Tesserae trusts its own machine), unless the start page's
+settings name another (TESSERAE_URL, with a token from that one's Agent page).
 """
 import hashlib
 import io
@@ -28,9 +32,10 @@ import tarfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
-from iosuite_shared import admin as suite_admin, credentials, db as shared_db
+from iosuite_shared import admin as suite_admin, config as suite_config, credentials, db as shared_db, inside, suite
 from iosuite_shared.errors import Invalid
 
 from iostart import config, db
@@ -39,6 +44,8 @@ from iostart.trmnl import push as trmnlpush, server
 log = logging.getLogger("iostart.tesserae")
 APP = config.APP
 TOKEN = "tesserae_token"
+OWN = "iotesserae"   # the app that runs the suite's own Tesserae. No app imports another: what it says of its Tesserae
+#                      is read where it keeps it, in the Shared ioSuite database (its settings, its keys and tokens)
 WIDGETS = pathlib.Path(__file__).with_name("tesserae_widgets")
 SCREEN, DATA = "iosuite_screen", "iosuite_data"  # the two widgets, by the names Tesserae knows them by
 TICK = 10         # seconds between two looks at the screens Tesserae holds
@@ -46,6 +53,7 @@ CHECK = 30        # seconds between two looks at what a screen is made from
 AGAIN = 120       # seconds before a screen that still differs is sent again (Tesserae could not draw it, say)
 TIMEOUT = 60      # seconds: Tesserae draws a dashboard before it answers a push
 
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # Tesserae is on this machine or this network: no proxy
 _seen = {}        # device id -> {nudges, check, quiet, pushed}: what tick knew of it at its last look
 _lock = threading.Lock()
 
@@ -56,22 +64,60 @@ class Away(Exception):
 
 # ---- its address and token ------------------------------------------------------------------------------------------
 
-def url() -> str:
+def named() -> str:
+    """The Tesserae the start page's own settings name ('' : none, the suite's own is the one)."""
     try:
         return str(shared_db.settings_of(APP).get("TESSERAE_URL") or "").strip().rstrip("/")
     except Exception:  # noqa: BLE001 - the shared database is away
         return ""
 
 
+def own() -> dict | None:
+    """The suite's own Tesserae, as the app that runs it says: {url, token, here}. `here`: it runs in this copy, so
+    it is asked at this machine's own address, where it wants no token. None when the suite has none."""
+    try:
+        r = suite.get(OWN)
+        if not r:
+            return None
+        s = shared_db.settings_of(OWN)
+        elsewhere = str(s.get("ADDRESS") or "").strip().rstrip("/")
+        if elsewhere:
+            return {"url": elsewhere, "token": credentials.get(OWN, "token").strip(), "here": False}
+        if str(s.get("RUN") or "1") == "0":
+            return None
+        port = str(s.get("TESSERAE_PORT") or 8765)
+        if inside.runs(OWN):
+            return {"url": f"http://127.0.0.1:{port}", "token": "", "here": True}
+        host = urllib.parse.urlsplit(str(r.get("internalUrl") or "")).hostname
+        return {"url": f"http://{host}:{port}", "token": credentials.get(OWN, "token").strip(), "here": False} if host else None
+    except Exception:  # noqa: BLE001 - the shared database is away
+        return None
+
+
+def url() -> str:
+    return named() or (own() or {}).get("url") or ""
+
+
 def token() -> str:
     try:
-        return credentials.get(APP, TOKEN).strip()
+        return credentials.get(APP, TOKEN).strip() if named() else (own() or {}).get("token") or ""
     except Exception:  # noqa: BLE001 - the shared database is away
         return ""
 
 
+def here() -> bool:
+    """Whether the Tesserae in use is the one this copy runs (no token, and it reaches the start page on this machine)."""
+    return not named() and bool((own() or {}).get("here"))
+
+
 def enabled() -> bool:
-    return bool(url() and token())
+    return bool(url() and (token() or here()))
+
+
+def reach() -> str | None:
+    """Where Tesserae fetches the start page's pictures: its address in the network, or this machine's own for the
+    Tesserae this copy runs when the start page has no other."""
+    return server.local_address() or server.address() or (f"http://127.0.0.1:{suite_config.PORT}" if here() and suite_config.PORT else None)
 
 
 def save(changes: dict, by: str = None) -> None:
@@ -90,15 +136,16 @@ def save(changes: dict, by: str = None) -> None:
 def _ask(method: str, path: str, body=None, raw: bytes = None, base: str = None, tok: str = None):
     """One call of Tesserae's API: the JSON it answers. `body`: sent as JSON; `raw`: sent as it is (a widget's
     archive)."""
+    mine = base is None
     base, tok = base or url(), tok or token()
-    if not (base and tok):
+    if not base or not (tok or (mine and here())):
         raise Away("Tesserae is not set up: its address and a token from its Agent page (Settings › TRMNL)")
     data = raw if raw is not None else json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(f"{base}/api/mcp{path}", data=data, method=method, headers={
-        "Authorization": f"Bearer {tok}", "User-Agent": "ioSuite",
+        **({"Authorization": f"Bearer {tok}"} if tok else {}), "User-Agent": "ioSuite",
         **({"Content-Type": "application/gzip" if raw is not None else "application/json"} if data is not None else {})})
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:  # noqa: S310 - the address an admin gave
+        with _OPENER.open(req, timeout=TIMEOUT) as r:  # the address an admin gave, or the suite's own
             got = r.read()
     except urllib.error.HTTPError as e:
         if e.code == 401:
@@ -164,11 +211,12 @@ def _held() -> list:
 
 def state(user) -> dict:
     """What Settings › TRMNL shows of Tesserae: whether it is set up (its address to admins alone), and its panels:
-    the address it reads the start page at
-    (reach, to admins alone), and which panels show this person's screens (device: the screen's id here) or someone else's (taken)."""
+    whether it is the suite's own (own: the app ioTesserae), the address it reads the start page at (reach, to admins
+    alone), and which panels show this person's screens (device: the screen's id here) or someone else's (taken)."""
     admin = user.get("role") == "admin"
-    out = {"url": url() if admin else None, "hasToken": bool(token()), "on": enabled(), "panels": [], "error": None,
-           "reach": (server.local_address() or server.address()) if admin else None}
+    mine = not named() and own() is not None
+    out = {"url": named() if admin else None, "hasToken": bool(token()), "on": enabled(), "panels": [], "error": None,
+           "own": mine, "reach": reach() if admin else None}
     if not out["on"]:
         return out
     try:
@@ -195,8 +243,8 @@ def adopt(user, panel: str) -> dict:
     """The signed-in person puts their screens on this panel of Tesserae's: a device of this server, and in Tesserae
     a dashboard with the ioSuite screen widget filling it, bound to the panel and sent. Returns the device as
     Settings › TRMNL shows it."""
-    reach = server.local_address() or server.address()
-    if not reach:
+    at = reach()
+    if not at:
         raise Invalid("The start page has no address Tesserae could reach it at: it listens on this machine only, or has no PUBLIC_URL or INTERNAL_URL")
     with _lock:
         p = next((x for x in panels() if x["id"] == panel), None)
@@ -220,7 +268,7 @@ def adopt(user, panel: str) -> dict:
             page = _ask("POST", "/pages", {"name": f"ioSuite: {d['name']}", "w": w, "h": h})["id"]
             _ask("PUT", f"/pages/{page}/canvas", {"w": w, "h": h, "els": [{
                 "id": "iosuite", "kind": "widget", "widget": SCREEN, "fragment": "full", "x": 0, "y": 0, "w": w, "h": h,
-                "options": {"server": reach, "device": mac, "key": credentials.get(APP, server._cred(d["id"])), "panel": shows}}]})
+                "options": {"server": at, "device": mac, "key": credentials.get(APP, server._cred(d["id"])), "panel": shows}}]})
             _ask("POST", f"/pages/{page}/devices", {"device_ids": [panel]})
         except Exception:
             server._drop(d["id"])

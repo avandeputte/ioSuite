@@ -48,8 +48,9 @@ const CASES = {
   "with demo data": [answers({demo: true}), y => {
     check("the setup adds the demo", y.includes('      - "--proxies="\n      - "--demo"\n      - "--"\n'));
   }],
-  "everything, with the admin tools": [answers({apps: {iodns: true, iobackup: true}, iobackup: {folder: "/srv/backups"}, iocontact: {ldap: true}}), y => {
+  "everything, with the admin tools": [answers({apps: {iodns: true, iobackup: true, iotesserae: true}, iobackup: {folder: "/srv/backups"}, iocontact: {ldap: true}}), y => {
     check("ldap is published", y.includes('- "389:3890"'));
+    check("Tesserae's port is published", y.includes('- "8765:8765"'));
     check("the backups folder is mounted", y.includes('- "/srv/backups:/backups"'));
     check("the backups folder given is not made in the data folder", !y.includes("/opt/iosuite/backups"));
     check("every app is in the container", has(y, 'APPS: "' + C.APPS.map(a => a.key).join(",") + '"'));

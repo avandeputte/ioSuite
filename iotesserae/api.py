@@ -1,0 +1,131 @@
+"""The REST API the app's page uses (and anyone with an app password: HTTP Basic or a bearer token). JSON in and out.
+Who may call each route is on the route.
+
+    GET  /api/overview            how Tesserae is: running, being put in place, elsewhere; its address; its screens
+    POST /api/restart             start it again ({reinstall: true}: its program put in place again first)
+    GET  /api/password            its admin password (suite admins);  POST /api/password/new: the Tesserae this
+                                  machine runs is given a new one (for when nobody knows it any more)
+    GET  /api/calendars           ioCalendar's shared calendars and the feed each has in Tesserae
+    POST /api/calendars           all of them as feeds;  POST, DELETE /api/calendars/<id>: one
+    ANY  /api/t/<path>            Tesserae's own management API (its /api/mcp/<path>), for the suite's admins: the
+                                  suite's sign-in, app passwords and roles in front of it, at the suite's address
+"""
+from __future__ import annotations
+
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse, Response
+
+from iosuite_shared import suite
+from iosuite_shared.http import json_body
+
+from iotesserae import access, client, config, feeds, keys
+from iotesserae.runner import RUNNER
+
+router = APIRouter(prefix="/api")
+
+
+def who(request: Request) -> str | None:
+    u = request.state.user
+    return u["name"] if u else None
+
+
+def address() -> str | None:
+    """Where people open Tesserae's own pages: its address elsewhere, else this machine's in the network at its port."""
+    if client.elsewhere():
+        return client.elsewhere()
+    host = suite.copy_address()
+    if not host or host.startswith("127.") or host in ("localhost", "::1"):
+        return None
+    return f"http://{f'[{host}]' if ':' in host else host}:{config.PORT_OF_TESSERAE}"
+
+
+def _overview() -> dict:
+    s = RUNNER.state()
+    out = {"elsewhere": bool(client.elsewhere()), "address": address(), "port": config.PORT_OF_TESSERAE, **s,
+           "password": bool(keys.get(keys.PASSWORD)), "token": bool(keys.get(keys.TOKEN)), "screens": None, "signIn": ""}
+    if s["stage"] in ("up", "elsewhere") and not s["error"]:
+        try:
+            out["screens"] = [{"id": d.get("id"), "name": d.get("name") or d.get("id"), "width": d.get("w"), "height": d.get("h")}
+                              for d in (client.ask("GET", "/devices", timeout=6).get("devices") or [])]
+        except client.Away as e:
+            out["error"] = str(e)
+        out["signIn"] = client.signed_in()
+    return out
+
+
+@router.get("/overview", dependencies=[access.admin])
+async def overview():
+    return await run_in_threadpool(_overview)
+
+
+@router.post("/restart", dependencies=[access.admin_write])
+async def restart(request: Request):
+    b = await json_body(request) if (await request.body()).strip() else {}
+    await run_in_threadpool(RUNNER.restart, bool(b.get("reinstall")))
+    return {"ok": True}
+
+
+@router.get("/password", dependencies=[access.suite_admin])
+def password():
+    return {"password": keys.get(keys.PASSWORD)}
+
+
+@router.post("/password/new", dependencies=[access.suite_admin])
+async def new_password():
+    if client.elsewhere():
+        raise client.Away("A Tesserae that runs elsewhere keeps its own password: change it on its own pages (or with its --reset-password), then type it under Settings › Keys")
+    await run_in_threadpool(RUNNER.restart, False, True)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- the suite's calendars as Tesserae's feeds
+
+@router.get("/calendars", dependencies=[access.admin])
+async def calendars():
+    return await run_in_threadpool(feeds.state)
+
+
+@router.post("/calendars", dependencies=[access.admin_write])
+async def add_calendars():
+    return await run_in_threadpool(feeds.add_all)
+
+
+@router.post("/calendars/{cid}", dependencies=[access.admin_write])
+async def add_calendar(cid: int):
+    return await run_in_threadpool(feeds.add, cid)
+
+
+@router.delete("/calendars/{cid}", dependencies=[access.admin_write])
+async def remove_calendar(cid: int):
+    return await run_in_threadpool(feeds.remove, cid)
+
+
+# ---------------------------------------------------------------- Tesserae's management API, behind the suite's sign-in
+
+async def _through(path: str, request: Request):
+    raw = await request.body()
+    q = urlsplit(str(request.url)).query
+    ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    body = None
+    if raw and ctype == "application/json":
+        try:
+            body, raw = await request.json(), None
+        except ValueError:
+            return JSONResponse({"detail": "The request body is not JSON"}, status_code=400)
+    got = await run_in_threadpool(client.ask, request.method, f"/{path}" + (f"?{q}" if q else ""), body, raw or None, 120)
+    if isinstance(got, (bytes, bytearray)):
+        return Response(bytes(got), media_type="image/png" if bytes(got[:4]) == b"\x89PNG" else "application/octet-stream")
+    return got
+
+
+@router.get("/t/{path:path}", dependencies=[access.admin])
+async def through_read(path: str, request: Request):
+    return await _through(path, request)
+
+
+@router.api_route("/t/{path:path}", methods=["POST", "PUT", "PATCH", "DELETE"], dependencies=[access.admin_write])
+async def through_write(path: str, request: Request):
+    return await _through(path, request)

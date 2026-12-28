@@ -108,6 +108,7 @@ nav:
   - Admin tools:
       - ioDNS: apps/iodns.md
       - ioBackup: apps/iobackup.md
+      - ioTesserae: apps/iotesserae.md
   - Running it:
       - Accounts and roles: run/accounts.md
       - Reverse proxy and HTTPS: run/reverse-proxy.md

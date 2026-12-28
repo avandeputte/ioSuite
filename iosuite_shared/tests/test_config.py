@@ -138,6 +138,7 @@ def test_what_a_person_may_set():
     assert {"PUBLIC_URL", "SYNC_URL", "MCP_URL", "COOKIE_DOMAIN", "TZ"} <= whole
     mine = {d["name"] for d in config.declared("iocalendar")}
     assert {"PUBLIC_URL", "SYNC_URL", "MCP_URL", "DATA_DIR", "DB_NAME"} <= mine and "COOKIE_DOMAIN" not in mine
+    assert "DB_NAME" not in {d["name"] for d in config.declared("iotesserae")}  # it keeps no database: nothing to name
     assert config.known("iocalendar", "TZ")["name"] == "TZ" and config.known("iocalendar", "NO_SUCH") is None
     for app in ("", "iostart", "iopix"):
         for d in config.declared(app):

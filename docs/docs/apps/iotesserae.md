@@ -1,0 +1,92 @@
+---
+description: ioTesserae, the admin tool of the ioThing suite that installs and runs Tesserae, a server for e-ink dashboards, and joins it to the suite.
+---
+
+# ioTesserae <small>admin tool: e-ink dashboards</small>
+
+Installs and runs [Tesserae](https://github.com/dmellok/tesserae), a server for e-ink dashboards, and joins it to
+the suite: your start page's screens and the family's calendars on the panels Tesserae holds.
+
+Tesserae is a program of its own, by another author (AGPL-3.0-or-later): it draws dashboards for e-ink panels, has
+firmware for many boards, a catalog of community widgets, touch, and panels that stay awake. ioTesserae fetches it,
+runs it beside the suite and keeps it running. The devices on TRMNL's firmware keep asking the start page as before:
+both work side by side.
+
+!!! note "An admin tool"
+    ioTesserae is a utility for the person who runs the servers, not an app for the family. Only suite admins can
+    open it; they find it in the start page's gear menu, under Admin tools, and in the app switcher. Nobody else sees
+    it, and it takes no roles.
+
+## Turning it on
+
+```bash
+iosuite install --add iotesserae
+```
+
+or tick it in the installer's list, or in the [Docker Compose builder](https://iosuite.iothing.net/compose/). The
+installer adds the system libraries a headless browser needs. When the app first starts it fetches Tesserae, makes a
+Python environment for it, installs its packages and downloads the browser it draws with. That takes a few minutes
+and about 1 GB of disk; the app's page says which step it is at, and then **Running**.
+
+Tesserae then answers on **port 8765** of the same machine: its own pages, and where its panels ask.
+
+## What you do where
+
+| To | Go to |
+| --- | --- |
+| See whether Tesserae runs, start it again, read what it said last | ioTesserae |
+| Open Tesserae's own pages | ioTesserae › **Open Tesserae**, then its admin password (**Show** on the same page) |
+| Add a panel | Tesserae's own pages › Devices: it shows a code to type on the panel |
+| Show your start page's screens on a panel | the start page, Settings › TRMNL › **Panels on Tesserae** |
+| Show the family's calendars in Tesserae's calendar widgets | ioTesserae › **Calendars** |
+| Build a dashboard from widgets, or add one from the catalog | Tesserae's own pages |
+
+## Its sign-in
+
+Tesserae has one admin, with a password of its own. The suite makes that password when it first starts Tesserae,
+keeps it with its keys and tokens and shows it to suite admins on the app's page. Tesserae does not accept a sign-in
+sent from another site, so you type (or paste) it once per browser. If the password was changed in Tesserae and
+nobody knows it any more, **Make a new password** on the app's page clears it and makes a new one; dashboards,
+screens and settings stay.
+
+## The family's calendars
+
+The **Calendars** page lists the calendars ioCalendar shares with everyone. **Add** makes each one a Calendar Feed in
+Tesserae, in the calendar's own colour, read with a read-only account the suite keeps for this. Tesserae's calendar
+widgets then show them, the built-in ones and those from its catalog (*Month Ahead*, for one). **Take out** removes
+the feed. Nobody's private calendar is offered.
+
+The weather in a Tesserae widget is Tesserae's own (set its place in Tesserae's settings), not the start page's.
+
+## The start page's screens on its panels
+
+With ioTesserae in the suite the start page finds Tesserae by itself: Settings › TRMNL › Panels on Tesserae lists
+its panels, and **Show my screens on it** puts yours on one. The panel is then one more screen in that list, with a
+playlist, layouts, calendars, photos and quiet hours as any other, drawn by the start page and carried by Tesserae.
+
+## For other programs
+
+Tesserae's management API (widgets, dashboards, screens, rotations, schedules, previews) is passed on by the suite at
+`/tesserae/api/t/…`, for a suite admin signed in or with an app password:
+
+```bash
+curl -u alex:APP-PASSWORD https://home.example.com/tesserae/api/t/devices
+```
+
+So a script of yours drives Tesserae with the suite's accounts, without a token of Tesserae's own.
+
+## A Tesserae that runs elsewhere
+
+If Tesserae already runs on another machine or in a container of its own, give its address under Settings › This app
+(*A Tesserae that runs elsewhere*). The suite then installs and runs nothing. Type a token from Tesserae's Agent page
+and its admin password under Settings › Keys.
+
+## Before you turn it on
+
+- **Tesserae and the widgets you add to it run as the suite's account on the machine.** A widget from its catalog is
+  a program: add the ones you trust, or run Tesserae elsewhere and give its address.
+- **Port 8765 is open to your network**: the panels ask there. Keep it to the home network.
+- **It needs the internet at its first start**, and again when an update of the suite names a newer Tesserae. The
+  suite picks the version it was tested with; what Tesserae keeps is not touched by a change of version.
+- **Back up** the folder `iotesserae/data` in the suite's data folder: Tesserae keeps its dashboards and screens
+  there, in files, not in the suite's databases.

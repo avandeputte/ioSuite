@@ -6,7 +6,7 @@ description: Self-hosted apps for the family, in one program. Run one of them, o
 # The ioThing suite
 
 Small self-hosted apps for the family. ioSuite is **one program** that runs the apps you tick: one of them, a few,
-or all thirteen, each in a folder of the suite's address.
+or all fourteen, each in a folder of the suite's address.
 
 | App | What it is | Where | Source |
 | --- | --- | --- | --- |
@@ -22,12 +22,13 @@ or all thirteen, each in a folder of the suite's address.
 | [ioContact](apps/iocontact.md) | Contacts for the family, over CardDAV and LDAP | `/contacts/` | [iocontact](https://github.com/avandeputte/iosuite/tree/main/iocontact) |
 | [ioHealth](apps/iohealth.md) | Apple Health data in your own database, with a fitness web app | `/health/` | [iohealth](https://github.com/avandeputte/iosuite/tree/main/iohealth) |
 
-Two **admin tools** come with the suite, for the person who runs the servers. Only suite admins see them:
+Three **admin tools** come with the suite, for the person who runs the servers. Only suite admins see them:
 
 | Tool | What it is | Where | Source |
 | --- | --- | --- | --- |
 | [ioDNS](apps/iodns.md) | One list of the house's DNS names, kept in sync on AdGuard Home, Pi-hole, UniFi and Cloudflare | `/dns/` | [iodns](https://github.com/avandeputte/iosuite/tree/main/iodns) |
 | [ioBackup](apps/iobackup.md) | Scheduled backups of the MariaDB databases to a folder or Google Drive, and restores of exactly what you pick | `/backup/` | [iobackup](https://github.com/avandeputte/iosuite/tree/main/iobackup) |
+| [ioTesserae](apps/iotesserae.md) | Installs and runs [Tesserae](https://github.com/dmellok/tesserae), a server for e-ink dashboards, and joins it to the suite | `/tesserae/` | [iotesserae](https://github.com/avandeputte/iosuite/tree/main/iotesserae) |
 
 !!! tip "You don't need the whole suite"
     The program runs the apps you tick and nothing of the others. If all you want is a photo app, tick ioPix and
@@ -37,8 +38,8 @@ Two **admin tools** come with the suite, for the person who runs the servers. On
 ## What they have in common
 
 - **One program, one service**: a small web server (Python, FastAPI) that holds every app you run, each with its own
-  single-page web app: light and dark, a real phone layout, installable on a home screen. All thirteen run in about
-  250 MB of memory. Heavy work (ioPix's scans) can run in a
+  single-page web app: light and dark, a real phone layout, installable on a home screen. All fourteen run in about
+  250 MB of memory (Tesserae, which ioTesserae starts beside it, is a program of its own and takes its own). Heavy work (ioPix's scans) can run in a
   [copy of its own](start/several-apps.md), on the same machine or another, and it is still one suite.
 - **One address**: the start page at the address itself, every app in its folder (`/calendar/`, `/notes/`), and a
   name of its own for any app that should have one. Three ports keep the kinds of traffic apart: the pages, phones
