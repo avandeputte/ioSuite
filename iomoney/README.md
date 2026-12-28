@@ -455,4 +455,4 @@ static/            the web app: index.html, app.css, the icons, and the page's s
 
 ## License
 
-GPL-3.0-or-later (the GNU General Public License, version 3 or later), see [LICENSE](../LICENSE).
+AGPL-3.0-or-later (the GNU Affero General Public License, version 3 or later), see [LICENSE](../LICENSE).

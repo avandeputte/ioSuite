@@ -234,4 +234,4 @@ The tests need a MariaDB of their own (a Docker container they start, or `IOSUIT
 
 ## License
 
-GPL-3.0-or-later: see [LICENSE](LICENSE).
+AGPL-3.0-or-later: see [LICENSE](LICENSE).
