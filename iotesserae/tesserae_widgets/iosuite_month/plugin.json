@@ -2,7 +2,7 @@
   "tesserae_compat": "1.x",
   "tesserae_min": "0.502.0",
   "name": "ioSuite Month Ahead",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "kind": "widget",
   "description": "Month Ahead fed by ioSuite: the family's calendars from ioCalendar with a badge for the person each event is for, the start page's weather, and a today panel that goes on with the coming days. Installed by ioSuite's ioTesserae; nothing to set up.",
   "icon": "ph-calendar-dots",
@@ -14,6 +14,7 @@
     ]
   },
   "render": {
+    "dither": "none",
     "full_bleed": true
   },
   "design": {
@@ -55,18 +56,18 @@
       "name": "colour",
       "type": "select",
       "label": "Colour",
-      "default": "muted",
+      "default": "inks",
       "choices": [
         {
-          "value": "muted",
-          "label": "Muted colour, for colour panels"
+          "value": "inks",
+          "label": "Colour: the panel's six inks"
         },
         {
           "value": "mono",
           "label": "Black and white"
         }
       ],
-      "help": "Muted colour dithers soft rust, slate, ochre and sage tones, and edges every event in its calendar's colour. Black and white suits greyscale panels."
+      "help": "Everything is drawn in the panel's own inks (black, white, red, yellow, blue, green), flat and without dithering, so type stays sharp. Each event is in the ink nearest its calendar's colour."
     },
     {
       "name": "sidebar",
@@ -81,6 +82,13 @@
       "label": "Person badges",
       "default": true,
       "help": "A round badge with the initials of each family member an event is for, in that person's colour."
+    },
+    {
+      "name": "current",
+      "type": "boolean",
+      "label": "Current temperature",
+      "default": false,
+      "help": "Off: today's high and low, which stay right between refreshes. On: the temperature, feels-like and wind of the moment the panel was drawn as well."
     },
     {
       "name": "calendars",

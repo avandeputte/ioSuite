@@ -185,9 +185,9 @@ function todayPanel(data, days, look) {
   const day = days[data.today] || days[0];
   const { y, m, d } = dateOf(day.date);
   const w0 = day.wx;
-  const now = data.now;
   const date = `<div class="col ca"><div class="wd">${WD[day.weekday]}</div><div class="big">${d}</div><div class="my">${MONTHS[m]} ${y}</div></div>`;
   let weather = '';
+  const now = look.current ? data.now : null;     // the moment's readings only where asked: a panel is redrawn seldom
   if (w0 || now) {
     const code = now && now.code != null ? now.code : w0 && w0.code;
     const cond = (now && now.cond) || (w0 && w0.cond) || '';
@@ -195,8 +195,10 @@ function todayPanel(data, days, look) {
     if (now && now.feels != null) facts.push(`feels ${deg(now.feels)}`);
     if (w0 && w0.rain) facts.push(`${w0.rain}% rain`);
     if (now && now.wind != null) facts.push(`wind ${now.wind} ${esc(now.windUnit)}`);
-    weather += `<div class="now">${icon(code)}<div><div class="t">${now && now.temp != null ? deg(now.temp) : deg(w0 && w0.hi)}`
-      + `</div>${w0 ? `<div class="hl">${deg(w0.hi)}<span> / ${deg(w0.lo)}</span></div>` : ''}`
+    const big = now && now.temp != null
+      ? `<div class="t">${deg(now.temp)}</div>${w0 ? `<div class="hl">${deg(w0.hi)}<span> / ${deg(w0.lo)}</span></div>` : ''}`
+      : (w0 ? `<div class="t range">${deg(w0.hi)}<span> / ${deg(w0.lo)}</span></div>` : '');
+    weather += `<div class="now">${icon(code)}<div>${big}`
       + `<div class="c">${esc(cond)}</div>${facts.length ? `<div class="f">${facts.map((x) => `<span>${x}</span>`).join('')}</div>` : ''}</div></div>`;
   }
   if ((data.ahead || []).length) {
@@ -249,6 +251,114 @@ function grid(data, days, look) {
   return `${h}</div></div>`;
 }
 
+// ---------------------------------------------------------------- inks
+// An e-ink panel has a few inks and nothing between them. Whatever the look asks for (soft greys, tints, muted
+// colours) is drawn in the nearest ink, so that the panel shows flat colour and sharp type and has nothing to dither:
+// black, white, red, yellow, blue and green on a colour panel, black and white otherwise. Type stays readable on what
+// is behind it (never yellow on white, never an ink on itself).
+const K = [0, 0, 0];
+const WH = [255, 255, 255];
+const RED = [255, 0, 0];
+const YEL = [255, 255, 0];
+const BLU = [0, 0, 255];
+const GRN = [0, 255, 0];
+const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+const css3 = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
+
+function inkOf(r, g, b, ground, colour) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  if (!colour || max - min < 48) {
+    if (ground) return lum < 110 ? K : WH;
+    return lum > 215 ? WH : K;
+  }
+  let h;
+  if (max === r) h = ((g - b) / (max - min)) * 60;
+  else if (max === g) h = (2 + (b - r) / (max - min)) * 60;
+  else h = (4 + (r - g) / (max - min)) * 60;
+  h = (h + 360) % 360;
+  if (h < 22 || h >= 295) return RED;
+  if (h < 75) return YEL;
+  if (h < 165) return GRN;
+  return BLU;
+}
+
+function parse(v) {
+  const m = /rgba?\(([^)]+)\)/.exec(v || '');
+  if (!m) return null;
+  const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+  if (p.length > 3 && p[3] < 0.05) return null;       // nothing drawn
+  if (p.length > 3 && p[3] < 1) {                      // over white, as most of the looks have it
+    const a = p[3];
+    return [0, 1, 2].map((i) => Math.round(p[i] * a + 255 * (1 - a)));
+  }
+  return p.slice(0, 3);
+}
+
+function inks(shadow, colour) {
+  const root = shadow.querySelector('.ma');
+  if (!root) return;
+  const grounds = new Map();
+  const jobs = [];
+  const all = [root, ...root.querySelectorAll('*')];
+  // Read everything first, then write: one layout.
+  all.forEach((el) => {
+    const cs = getComputedStyle(el);
+    const svg = el instanceof SVGElement;
+    let ground = grounds.get(el.parentElement) || WH;
+    const set = {};
+    if (!svg) {
+      const bg = parse(cs.backgroundColor);
+      if (bg) {
+        ground = inkOf(bg[0], bg[1], bg[2], true, colour);
+        set.backgroundColor = css3(ground);
+      }
+      if (cs.backgroundImage && cs.backgroundImage !== 'none' && /rgb/.test(cs.backgroundImage)) {
+        set.backgroundImage = cs.backgroundImage.replace(/rgba?\([^)]+\)/g, (m) => {
+          const c = parse(m);
+          return c ? css3(inkOf(c[0], c[1], c[2], true, colour)) : m;
+        });
+      }
+    }
+    grounds.set(el, ground);
+    const onIt = (c) => {            // an ink for type or a line on this ground
+      if (!c) return null;
+      const light = same(ground, WH) || same(ground, YEL);
+      let k = inkOf(c[0], c[1], c[2], false, colour);
+      if (Math.max(...c) - Math.min(...c) < 48) k = light ? K : WH;    // a grey: whichever reads on this ground
+      if (same(k, YEL) && light) k = same(ground, YEL) ? K : RED;
+      if (same(k, WH) && same(ground, YEL)) k = K;
+      if (same(k, ground)) k = light ? K : WH;
+      return k;
+    };
+    if (svg) {
+      const f = parse(cs.fill);
+      const st = parse(cs.stroke);
+      if (f) set.fill = css3(inkOf(f[0], f[1], f[2], true, colour));
+      if (st) set.stroke = css3(inkOf(st[0], st[1], st[2], false, colour));
+    } else {
+      const fg = onIt(parse(cs.color));
+      if (fg) set.color = css3(fg);
+      ['Top', 'Right', 'Bottom', 'Left'].forEach((side) => {
+        if (parseFloat(cs[`border${side}Width`]) > 0 && cs[`border${side}Style`] !== 'none') {
+          const b = onIt(parse(cs[`border${side}Color`]));
+          if (b) set[`border${side}Color`] = css3(b);
+        }
+      });
+      if (cs.boxShadow && cs.boxShadow !== 'none') {
+        set.boxShadow = cs.boxShadow.replace(/rgba?\([^)]+\)/g, (m) => {
+          const k = onIt(parse(m));
+          return k ? css3(k) : m;
+        });
+      }
+    }
+    if (parseFloat(cs.opacity) < 1) set.opacity = '1';
+    jobs.push([el, set]);
+  });
+  jobs.forEach(([el, set]) => Object.assign(el.style, set));
+}
+
 // ---------------------------------------------------------------- render
 
 export default async function render(shadow, ctx) {
@@ -278,6 +388,7 @@ export default async function render(shadow, ctx) {
     + `<div class="${classes.join(' ')}" style="width:${DW}px;height:${DH}px;transform:scale(${W / DW})">`
     + `<div class="wrap">${look.sidebar ? todayPanel(data, days, look) : ''}${grid(data, days, look)}</div></div>`;
   fit(shadow);
+  inks(shadow, !!look.colour);
 }
 
 // ---------------------------------------------------------------- styles
@@ -298,6 +409,10 @@ const CSS = `
 .now{display:flex;align-items:center;gap:22px;margin-top:30px}
 .now i{font-size:128px;flex:none}
 .now .t{font-size:84px;font-weight:700;line-height:1;white-space:nowrap}
+.now .t.range{font-size:62px}
+.now .t.range span{color:#999;font-weight:500;font-size:.62em}
+.th-poster .now .t.range span{color:#ccc}
+.tall .now .t.range{font-size:44px}
 .now .hl{font-size:30px;font-weight:700;margin-top:4px}
 .now .hl span{color:#999;font-weight:500}
 .now .c{font-size:28px;color:#ccc;margin-top:8px}
@@ -529,6 +644,8 @@ const CSS = `
 .th-poster.tall .trip{font-size:12px;letter-spacing:.02em;line-height:1.25}
 
 /* Muted colour: dithered tones, and each event edged in its calendar's colour */
+/* Type that keeps its weight once a panel has only ink or no ink for each dot. */
+.ma .ev,.ma .ag .row,.ma .ev .tm,.ma .now .c,.ma .now .f,.ma .fc .r,.ma .fc .h span,.ma .mh .s,.ma .more{font-weight:600}
 .color{--rust:#8C2A1C;--navy:#1F2E5C;--forest:#2F5A38;--ochre:#B08A2E;--slate:#4F6A92;--blush:#F2D6CC;--cream:#F4EAC8;--sage:#DCE5D2}
 .color .ph-recycle{color:var(--forest)}
 .color .ph-sun,.color .ph-cloud-sun{color:var(--ochre)}
@@ -539,8 +656,8 @@ const CSS = `
 .color .ev.hasc{border-left:5px solid var(--ec);padding-left:7px;margin-left:-2px}
 .color .tile.today .ev.hasc{border-left-color:#fff}
 .color .tile.past .ev.hasc{border-left-color:color-mix(in srgb,var(--ec) 35%,#fff)}
-.color .trip.hasc{border-color:var(--ec);background:color-mix(in srgb,var(--ec) 22%,#fff);color:#000}
-.color .trip.cont.hasc{background:color-mix(in srgb,var(--ec) 10%,#fff);color:#444}
+.color .trip.hasc{border-color:var(--ec);background:var(--ec);color:#fff}
+.color .trip.cont.hasc{background:#fff;color:#000}
 .color .ag .what.hasc{border-left:5px solid var(--ec);padding-left:10px}
 .color.th-noir .side{background:#1d1d1d}
 .color.th-noir .big,.color.th-noir .lab{color:var(--cream)}
