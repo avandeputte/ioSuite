@@ -274,6 +274,14 @@ def test_apps_are_added_and_removed_later(machine, monkeypatch):
     assert install.read_env(machine / "config.env")["APPS"] == "" and (machine / "EXTRAS").read_text() == "all,iopix-ai\n"
     go(machine, "--yes", "--remove", "iodns", systemd=True)  # the optional packages chosen before are kept
     assert (machine / "EXTRAS").read_text().endswith(",iopix-ai\n") and "iodns" not in install.read_env(machine / "config.env")["APPS"]
+    # a set chosen under a name this version of the suite no longer has (it was renamed since): the installer goes on
+    # without it and says which there are, as the update does. Named on the command line, a set that is none stops it.
+    (machine / "EXTRAS").write_text((machine / "EXTRAS").read_text().strip() + ",iorecipe-ai\n")
+    rc, said = go(machine, "--yes", "--add", "iodns", systemd=True)
+    assert "iorecipe-ai" not in (machine / "EXTRAS").read_text() and (machine / "EXTRAS").read_text().endswith(",iopix-ai\n")
+    assert any("no longer a set of packages: iorecipe-ai" in line and "local-ai" in line for line in said)
+    with pytest.raises(SystemExit, match="no such set of packages: iorecipe-ai"):
+        go(machine, "--yes", "--extras", "iorecipe-ai", systemd=True)
     with pytest.raises(SystemExit, match="no app left"):
         go(machine, "--yes", "--apps", "", systemd=True)
 
