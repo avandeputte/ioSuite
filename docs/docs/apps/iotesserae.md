@@ -70,6 +70,21 @@ Weather. The app's page says so under **Its weather**, with the place.
 
 This is for the Tesserae the suite runs. One that runs elsewhere keeps its own weather.
 
+## ioSuite Month Ahead
+
+The app adds a widget of the suite's own to the Tesserae it runs: **ioSuite Month Ahead**, found among the widgets
+when you edit a dashboard in Tesserae. It is the catalog's *Month Ahead* drawn from the suite:
+
+- The events are ioCalendar's: the calendars shared with the family. Each event has the round badge, in the
+  person's colour with their initials, of whom it is for. An event for nobody in particular has none.
+- The weather is the start page's, in its units.
+- The side panel lists today, tomorrow and the days after until it is full, with the weather of now and of the
+  next four days above or below it.
+
+On the widget you choose the look, colour or black and white, four to six weeks, the first day of the week, how
+many events a day shows, and whether to show the badges. *Calendars* takes names separated by commas (Family,
+School) when only some should show. Nothing is set up in Tesserae's Calendar Feeds for it.
+
 ## The start page's screens on its panels
 
 With ioTesserae in the suite the start page finds Tesserae by itself: Settings › TRMNL › Panels on Tesserae lists

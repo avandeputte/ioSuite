@@ -47,6 +47,14 @@ Only suite admins can open it (the start page's gear menu, under Admin tools, an
   widget that fetches a weather service itself keeps its own source. The files are changed again after every
   update of Tesserae; a widget whose file is no longer as this version of the suite knows it is left alone and
   named on the app's page.
+- **A widget of the suite's own: ioSuite Month Ahead.** The app puts it into the Tesserae it runs at each start
+  (`iotesserae/widgets.py`, the widget in `iotesserae/tesserae_widgets/iosuite_month/`), where it is picked like any
+  other widget. It is the catalog's *Month Ahead* (github.com/dmellok/tesserae-widget-month-ahead, AGPL-3.0, with
+  its looks and fonts) changed to draw from the suite: the events are ioCalendar's, as the suite's reader sees them
+  (the calendars shared with the family), each with the round badge of whom it is for; the weather is the start
+  page's. Its side panel lists the coming days until it is full, and shows the weather large without a frame. Its
+  server part asks this app at `/api/widget/<key>/month` (`iotesserae/month.py`), with the same key as the weather.
+  Options on the widget: look, colour, weeks, week start, the calendars by name, events per day, badges, bin days.
 - **The start page's screens on its panels.** With ioTesserae in the suite, the start page finds Tesserae by itself
   (Settings › TRMNL › Panels on Tesserae, no address or token to type) and shows your screens on a panel Tesserae
   holds; see [ioStart](../iostart/).

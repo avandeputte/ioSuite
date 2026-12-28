@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from iotesserae import client, config, keys, program, weather
+from iotesserae import client, config, keys, program, weather, widgets
 
 log = logging.getLogger("iotesserae.runner")
 out = logging.getLogger("iotesserae.server")
@@ -103,6 +103,7 @@ class Runner:
                 self._set("up")
                 try:
                     client.set_up()
+                    widgets.install()
                 except client.Away as e:
                     self.error = str(e)
                 code = self._until_gone()
