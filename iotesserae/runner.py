@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from iotesserae import client, config, keys, program
+from iotesserae import client, config, keys, program, weather
 
 log = logging.getLogger("iotesserae.runner")
 out = logging.getLogger("iotesserae.server")
@@ -96,6 +96,7 @@ class Runner:
                     program.install(self._say)
                 if self._new_password:
                     self._clear_password()
+                weather.point()
                 self._set("starting", "Starting Tesserae")
                 self._spawn()
                 self._until_up()

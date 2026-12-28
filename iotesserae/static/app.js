@@ -15,6 +15,7 @@ addIcons({
   open: 'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z',
   restart: 'M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
   screen: 'M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z',
+  sun: 'M6.76 4.84l-1.8-1.79-1.41 1.41 1.79 1.79 1.42-1.41zM4 10.5H1v2h3v-2zm9-9.95h-2V3.5h2V.55zm7.45 3.91l-1.41-1.41-1.79 1.79 1.41 1.41 1.79-1.79zm-3.21 13.7l1.79 1.8 1.41-1.41-1.8-1.79-1.4 1.4zM20 10.5v2h3v-2h-3zm-8-5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm-1 16.95h2V19.5h-2v2.95zm-7.45-3.91l1.41 1.41 1.79-1.8-1.41-1.41-1.79 1.8z',
   key: 'M12.65 10A5.99 5.99 0 0 0 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6a5.99 5.99 0 0 0 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
 });
 
@@ -97,6 +98,7 @@ async function showHome(page) {
         !at && o.stage === 'up' ? h('p', { class: 'muted small' }, `Its own pages are at this machine’s address in your network, port ${o.port}.`) : null),
       ['up', 'elsewhere'].includes(o.stage) ? signInBox(o) : null,
       o.screens ? screensBox(o) : null,
+      o.weather ? weatherBox(o.weather) : null,
       !o.elsewhere && o.lines.length ? h('div', { class: 'box' }, h('h2', null, icon('list'), 'What it said last'), h('pre', { class: 'lines' }, o.lines.join('\n'))) : null);
     const pre = $('.lines', body); if (pre) pre.scrollTop = pre.scrollHeight;
     timer = setTimeout(draw, busy ? 2000 : 15000);
@@ -132,6 +134,20 @@ function screensBox(o) {
       ? h('div', { class: 'rows' }, o.screens.map((d) => h('div', { class: 'r' }, h('span', { class: 'nm' }, d.name), h('span', { class: 'muted small' }, d.width && d.height ? `${d.width} × ${d.height}` : ''))))
       : h('p', { class: 'muted' }, 'None yet. A screen is added on Tesserae’s own pages (Devices), where it shows a code to type on the panel.'),
     h('p', { class: 'muted small' }, 'To show the start page’s screens on one of them: the start page, Settings › TRMNL › Panels on Tesserae.'));
+}
+
+// the suite's weather in Tesserae's own weather widgets (iotesserae/weather.py)
+function weatherBox(w) {
+  const off = !w.wanted;
+  const waits = w.wanted && !w.on && !w.error && !w.missing.length;   // written into its files as it starts
+  return h('div', { class: 'box' }, h('h2', null, icon('sun'), 'Its weather'),
+    off ? h('p', { class: 'muted' }, 'Tesserae’s weather widgets use its own source (Open-Meteo) and the place set on each. Settings › This app: The suite’s weather in Tesserae.')
+      : waits ? h('p', { class: 'muted' }, 'Tesserae’s weather widgets ask the suite once Tesserae is in place and started.')
+        : h('p', { class: 'muted' }, 'Tesserae’s own weather widgets (now, forecast, hourly, scenic), and the ones built on them such as Month Ahead, show the start page’s weather',
+          w.place ? [' for ', h('b', null, w.place)] : null, '. A place must still be picked on each widget; it is not used.'),
+    w.problem ? h('p', { class: 'warn' }, w.problem) : null,
+    w.error ? h('p', { class: 'warn' }, w.error) : null,
+    w.missing.length ? h('p', { class: 'warn' }, `Not as this version of the suite knows them, so on their own source: ${w.missing.join(', ')}.`) : null);
 }
 
 // ------------------------------------------------------------------ calendars: the suite's, as Tesserae's feeds

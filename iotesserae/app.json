@@ -55,6 +55,14 @@
       "hint": "Its address (http://tesserae.example.com:8765) when Tesserae runs on another machine or in a container of its own. Empty: the suite installs and runs it on this machine."
     },
     {
+      "name": "WEATHER",
+      "label": "The suite's weather in Tesserae",
+      "type": "switch",
+      "default": "1",
+      "restart": true,
+      "hint": "Tesserae's own weather widgets (now, forecast, hourly, scenic), and the widgets built on them such as Month Ahead, show the start page's weather and place. Off: Tesserae's own source (Open-Meteo) and the place set on each widget."
+    },
+    {
       "name": "TESSERAE_PORT",
       "label": "Tesserae's port",
       "type": "number",

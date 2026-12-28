@@ -13,7 +13,12 @@ def _fake_accuweather(calls):
         if path.startswith("/currentconditions/v1/"):
             return [{"WeatherText": "Sunny", "WeatherIcon": 1, "IsDayTime": True, "RelativeHumidity": 40, "UVIndex": 3, "Link": "https://example.com",
                      "Temperature": {"Metric": {"Value": 20.0}, "Imperial": {"Value": 68.0}}, "RealFeelTemperature": {"Metric": {"Value": 21.0}, "Imperial": {"Value": 70.0}},
-                     "Wind": {"Speed": {"Metric": {"Value": 10.0}, "Imperial": {"Value": 6.2}}}}]
+                     "Wind": {"Direction": {"Degrees": 248, "English": "WSW"}, "Speed": {"Metric": {"Value": 10.0}, "Imperial": {"Value": 6.2}}},
+                     "WindGust": {"Speed": {"Metric": {"Value": 22.2}, "Imperial": {"Value": 13.8}}},
+                     "DewPoint": {"Metric": {"Value": 6.1}, "Imperial": {"Value": 43.0}}, "CloudCover": 15,
+                     "Pressure": {"Metric": {"Value": 1019.0, "Unit": "mb"}, "Imperial": {"Value": 30.09, "Unit": "inHg"}},
+                     "Visibility": {"Metric": {"Value": 16.1, "Unit": "km"}, "Imperial": {"Value": 10.0, "Unit": "mi"}},
+                     "LocalObservationDateTime": "2026-11-04T14:12:00-05:00"}]
         if path.startswith("/forecasts/v1/daily/5day/"):
             return {"Headline": {"Text": "Sunny week"}, "DailyForecasts": [
                 {"Date": "2026-11-04T07:00:00-05:00", "Temperature": {"Minimum": {"Value": 10.0}, "Maximum": {"Value": 18.0}}, "Day": {"Icon": 2, "IconPhrase": "Mostly sunny", "PrecipitationProbability": 5},
@@ -70,6 +75,9 @@ def test_weather_setup_and_cache(client, monkeypatch):
     assert len(calls) == n, "the place for the other apps never asks AccuWeather"
     w = client.get("/api/weather").json()
     assert w["enabled"] and w["units"] == "imperial" and w["current"]["text"] == "Sunny" and w["current"]["temp"] == {"metric": 20.0, "imperial": 68.0}
+    c = w["current"]   # what AccuWeather's details also say, for the widgets that show them (Tesserae's, through ioTesserae)
+    assert (c["windFrom"], c["gust"], c["dew"]) == (248, {"metric": 22.2, "imperial": 13.8}, {"metric": 6.1, "imperial": 43.0})
+    assert (c["pressure"], c["visibility"], c["cloud"], c["observed"]) == (1019.0, 16.1, 15, "2026-11-04T14:12:00-05:00")
     assert w["forecast"]["days"][0] == {"date": "2026-11-04", "min": 10.0, "max": 18.0, "icon": 2, "text": "Mostly sunny", "rain": 5,
                                         "sunrise": "2026-11-04T06:32:00-05:00", "sunset": "2026-11-04T16:47:00-05:00",
                                         "air": {"value": 41, "category": "Good", "level": 1, "kind": "Ozone"},

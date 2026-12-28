@@ -75,6 +75,9 @@ def env(more: dict = None) -> dict:
         out["TESSERAE_CHROMIUM_PATH"] = config.CHROMIUM
     else:
         out["PLAYWRIGHT_BROWSERS_PATH"] = str(config.HOME / "browsers")
+    if any(k.lower().endswith("_proxy") and k.lower() != "no_proxy" for k in out):   # what it asks of this machine
+        for k in ("NO_PROXY", "no_proxy"):                                             # (the suite's weather) goes direct
+            out[k] = ",".join(dict.fromkeys([*(h for h in out.get(k, "").split(",") if h), "127.0.0.1", "localhost", "::1"]))
     out.update(more or {})
     return out
 
