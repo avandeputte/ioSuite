@@ -9,6 +9,7 @@ everyone, nobody's private ones), asked as the start page's wall asks them (GET 
 weather is the start page's (iotesserae/weather.py). Either may be away: the other is still given, with `error`.
 """
 import datetime as dt
+import re
 import logging
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -51,6 +52,18 @@ def _who(o: dict) -> list:
     return out[:4]
 
 
+BIRTHDAY = re.compile(r"^(.+?)(?:['\u2019]s)?\s+birthday\b\s*(.*)$", re.I)
+
+
+def _birthday(title: str) -> tuple[str, bool]:
+    """("Ava", True) of "Ava's birthday" (ioContact's wording for the Birthdays calendar, or typed by hand; what
+    follows, an age say, is kept): the widget draws a cake before the name in the place of the word."""
+    m = BIRTHDAY.match(title.strip())
+    if not m:
+        return title, False
+    return (m.group(1).strip() + (" " + m.group(2).strip() if m.group(2).strip() else "")), True
+
+
 def _events(got: dict, first: dt.date, last: dt.date, zone, only: set) -> dict:
     """{date: [event]} from ioCalendar's days: an event of whole days is on each of its days in the window (continued
     after the first); the others at their time in the zone."""
@@ -59,7 +72,8 @@ def _events(got: dict, first: dt.date, last: dt.date, zone, only: set) -> dict:
         for o in d.get("items") or []:
             if only and str(o.get("calendar") or "").strip().lower() not in only:
                 continue
-            e = {"summary": str(o.get("title") or "(no title)")[:120], "colour": o.get("color") or "", "who": _who(o),
+            title, birthday = _birthday(str(o.get("title") or "(no title)")[:120])
+            e = {"summary": title, "birthday": birthday, "colour": o.get("color") or "", "who": _who(o),
                  "all_day": bool(o.get("allDay")), "continued": False, "time": ""}
             start = _date(o.get("start"))
             if start is None:

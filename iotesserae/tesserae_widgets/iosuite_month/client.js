@@ -93,6 +93,22 @@ function dateOf(iso) {
   return { y, m: m - 1, d };
 }
 
+// A birthday: a small cake with candles before the name, in the place of the word (drawn, so it does not depend on
+// the machine having an emoji face).
+const CAKE = '<svg class="cake" viewBox="0 0 24 24" aria-hidden="true">'
+  + '<path class="f" d="M5 4.2c0-1.3 1.5-2 1.5-3.400C7.400 1.700 8 2.900 8 4.200a1.500 1.500 0 0 1-3 0z"/>'
+  + '<path class="f" d="M10.500 4.200c0-1.300 1.500-2 1.500-3.400.900.900 1.500 2.100 1.500 3.400a1.500 1.500 0 0 1-3 0z"/>'
+  + '<path class="f" d="M16 4.200c0-1.300 1.500-2 1.500-3.400.900.900 1.500 2.100 1.500 3.400a1.500 1.500 0 0 1-3 0z"/>'
+  + '<rect class="c1" x="5.500" y="6.600" width="2" height="4.400"/><rect class="c2" x="11" y="6.600" width="2" height="4.400"/>'
+  + '<rect class="c3" x="16.500" y="6.600" width="2" height="4.400"/>'
+  + '<path class="t" d="M4 11h16a2.500 2.500 0 0 1 2.500 2.500V15.800h-21v-2.300A2.500 2.500 0 0 1 4 11z"/>'
+  + '<path class="b" d="M1.500 15.800h21V21a2.500 2.500 0 0 1-2.500 2.500H4A2.500 2.500 0 0 1 1.500 21z"/>'
+  + '</svg>';
+
+function name(e) {
+  return `${e.birthday ? CAKE : ''}${esc(e.summary)}`;
+}
+
 // Who an event is for: a round badge per person, their initials on their colour.
 function badges(e, look) {
   if (!look.badges) return '';
@@ -101,7 +117,7 @@ function badges(e, look) {
 
 function agendaRows(evs, look) {
   return evs.map((e) => `<div class="row"><div class="tm">${e.all_day ? 'all day' : esc(e.time)}</div>`
-    + `<div class="what${tint(e.colour)}"><span>${esc(e.summary)}</span>${badges(e, look)}</div></div>`).join('');
+    + `<div class="what${tint(e.colour)}"><span>${name(e)}</span>${badges(e, look)}</div></div>`).join('');
 }
 
 // Today and tomorrow, then each coming day that has something on, for as long as the panel has room (fit() takes
@@ -217,8 +233,8 @@ function grid(data, days, look) {
     let body = '';
     const evs = d.events || [];
     evs.slice(0, look.per_day || 4).forEach((e) => {
-      if (e.all_day) body += `<div class="trip${e.continued ? ' cont' : ''}${tint(e.colour)}">${e.continued ? '' : badges(e, look)}${esc(e.summary)}</div>`;
-      else body += `<div class="ev${tint(e.colour)}">${badges(e, look)}${esc(e.summary)}${e.time ? `<span class="tm">${esc(e.time)}</span>` : ''}</div>`;
+      if (e.all_day) body += `<div class="trip${e.continued ? ' cont' : ''}${tint(e.colour)}">${e.continued ? '' : badges(e, look)}${name(e)}</div>`;
+      else body += `<div class="ev${tint(e.colour)}">${badges(e, look)}${name(e)}${e.time ? `<span class="tm">${esc(e.time)}</span>` : ''}</div>`;
     });
     const extra = Math.max(0, evs.length - (look.per_day || 4)) + (d.extra || 0);
     if (extra) body += `<div class="more">+${extra} more</div>`;
@@ -328,6 +344,15 @@ const CSS = `
 .past .ev .tm{color:#bbb}
 .trip{font-size:18px;font-weight:700;border:2px solid #000;background:#fff;border-radius:10px;padding:4px 10px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .trip.cont{border-style:dashed;color:#666;font-weight:600}
+.cake{display:inline-block;width:1.2em;height:1.2em;vertical-align:-.2em;margin-right:.28em}
+.cake *{fill:currentColor}
+.color .cake *{stroke:#111;stroke-width:.9;stroke-linejoin:round;paint-order:stroke}
+.color .cake .f{fill:#f5c400}
+.color .cake .c1{fill:#1f5fd0}
+.color .cake .c2{fill:#1c8f3c}
+.color .cake .c3{fill:#1f5fd0}
+.color .cake .t{fill:#e0262d}
+.color .cake .b{fill:#f5c400}
 .more{font-size:16px;color:#777;font-weight:700;flex:none}
 .tile>.ev,.tile>.trip,.tile>.top{flex:none}
 .nosb .main{padding-left:36px}
