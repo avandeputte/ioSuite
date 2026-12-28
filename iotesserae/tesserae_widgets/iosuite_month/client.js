@@ -321,6 +321,13 @@ function inks(shadow, colour) {
         });
       }
     }
+    if (!svg && el.parentElement && (el.classList.contains('pb') || el.classList.contains('trip'))) {
+      const under = grounds.get(el.parentElement) || WH;      // a badge or a block in the ink of what it lies on
+      if (same(ground, under) && !same(under, WH) && set.backgroundColor) {
+        ground = WH;
+        set.backgroundColor = css3(WH);
+      }
+    }
     grounds.set(el, ground);
     const onIt = (c) => {            // an ink for type or a line on this ground
       if (!c) return null;
@@ -353,6 +360,11 @@ function inks(shadow, colour) {
         });
       }
     }
+    if (!svg) {                                           // dots and dashes break up on a panel: lines are solid
+      ['Top', 'Right', 'Bottom', 'Left'].forEach((side) => {
+        if (/dotted|dashed/.test(cs[`border${side}Style`])) set[`border${side}Style`] = 'solid';
+      });
+    }
     if (parseFloat(cs.opacity) < 1) set.opacity = '1';
     jobs.push([el, set]);
   });
@@ -383,9 +395,10 @@ export default async function render(shadow, ctx) {
   if (tall) classes.push('tall');
   if (!look.sidebar) classes.push('nosb');
   if (look.colour) classes.push('color');
+  if (look.large) classes.push('large');
   const css = `<link rel="stylesheet" href="/static/icons/phosphor/bold/style.css">`;
   shadow.innerHTML = `${css}<style>${CSS}</style>`
-    + `<div class="${classes.join(' ')}" style="width:${DW}px;height:${DH}px;transform:scale(${W / DW})">`
+    + `<div class="${classes.join(' ')}" style="width:${DW}px;height:${DH}px;zoom:${W / DW}">`
     + `<div class="wrap">${look.sidebar ? todayPanel(data, days, look) : ''}${grid(data, days, look)}</div></div>`;
   fit(shadow);
   inks(shadow, !!look.colour);
@@ -644,6 +657,8 @@ const CSS = `
 .th-poster.tall .trip{font-size:12px;letter-spacing:.02em;line-height:1.25}
 
 /* Muted colour: dithered tones, and each event edged in its calendar's colour */
+/* Larger type for the events, where a panel is read from across a room. */
+.large .tile .ev,.large .tile .trip,.large .tile .more,.large .ag .row{zoom:1.2}
 /* Type that keeps its weight once a panel has only ink or no ink for each dot. */
 .ma .ev,.ma .ag .row,.ma .ev .tm,.ma .now .c,.ma .now .f,.ma .fc .r,.ma .fc .h span,.ma .mh .s,.ma .more{font-weight:600}
 .color{--rust:#8C2A1C;--navy:#1F2E5C;--forest:#2F5A38;--ochre:#B08A2E;--slate:#4F6A92;--blush:#F2D6CC;--cream:#F4EAC8;--sage:#DCE5D2}

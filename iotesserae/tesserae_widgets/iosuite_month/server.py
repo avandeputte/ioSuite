@@ -66,7 +66,7 @@ def build(got: dict, options: dict) -> dict:
         "place": got.get("place") or "", "error": got.get("error") or "",
         "look": {"theme": options.get("theme") if options.get("theme") in THEMES else "noir", "colour": options.get("colour") != "mono",
                  "sidebar": options.get("sidebar", True) is not False, "badges": options.get("badges", True) is not False,
-                 "current": options.get("current") is True,
+                 "current": options.get("current") is True, "large": options.get("text") == "large",
                  "per_day": _per_day(options)},
     }
 
