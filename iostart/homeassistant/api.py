@@ -128,44 +128,63 @@ async def ha_assist_pipelines():
     return await run_in_threadpool(_ha, assist.pipelines)
 
 
-# ------------------------------------------------------------------ rooms: a wall display's own page
+# ------------------------------------------------------------------ rooms, and a wall display's own page
 
 def _is_admin(request: Request) -> bool:
     return (getattr(request.state, "user", None) or {}).get("role") == "admin"
 
 
+def _display(request: Request) -> int:
+    """The display that asks: the app password it signed in with."""
+    pw = request.state.user.get("app_password")
+    if not pw:
+        raise HTTPException(400, "A wall display has a Home page of its own once it signed in with its own app password")
+    return pw["id"]
+
+
 @router.get("/api/ha/rooms", dependencies=[access.signed_in])
 async def ha_rooms(request: Request):
-    """Home Assistant's areas, as rooms for the wall displays: {enabled, rooms: [{id, name, count, on}], canEdit}.
-    on: an admin put the room on a display, which lets the displays switch in it."""
+    """Home Assistant's areas, as rooms for a wall display to pick from: {enabled, rooms: [{id, name, count}], loose,
+    canEdit}. loose (admins): how many things Home Assistant has in no area, a room to pick from too (its id: "-")."""
     if not ha.enabled():
-        return {"enabled": False, "rooms": [], "canEdit": False}
-    return {"enabled": True, "rooms": await run_in_threadpool(_ha, ha.rooms), "canEdit": _is_admin(request)}
+        return {"enabled": False, "rooms": [], "loose": 0, "canEdit": False}
+    admin = _is_admin(request)
+    return {"enabled": True, "rooms": await run_in_threadpool(_ha, ha.rooms), "loose": await run_in_threadpool(_ha, ha.loose) if admin else 0,
+            "canEdit": admin}
 
 
 @router.get("/api/ha/rooms/{room_id}", dependencies=[access.signed_in])
 async def ha_room(room_id: str, request: Request, edit: bool = False):
-    """A room as a wall display shows it: {enabled, id, name, on, live, items}: what Home Assistant has in that area,
-    each entity with its state, as on the card (`control` true for editors and admins only, on what a tap switches).
-    edit=1 (admins' picker): what the room leaves out too, each with `how` (tap | show | hide)."""
-    if edit and not _is_admin(request):
+    """What a room has, for a wall display to pick from: {enabled, id, name, live, items}: what Home Assistant has in
+    that area and the room shows by itself, each entity with its state, as on the card, and `own`, `canTap`, `tap`
+    (homeassistant.room). edit=1 (admins): what the room leaves out too. The room "-" (admins): what is in no area."""
+    if (edit or room_id == ha.NO_ROOM) and not _is_admin(request):
         raise HTTPException(403, "Admins only")
-    d = await run_in_threadpool(_ha, ha.room, room_id[:120], edit)
-    return d if edit else _ha_card(request, d)
+    return _ha_card(request, await run_in_threadpool(_ha, ha.room, room_id[:120], edit))
 
 
-@router.put("/api/ha/rooms/{room_id}", dependencies=[access.admin])
-async def ha_room_save(room_id: str, request: Request):
-    """Admins. Puts the room on a display, or changes it. Body: {entities: {entity id: tap | show | hide}}, the
-    admin's own word where it differs from what the room does by itself (nothing: the room as it is)."""
-    return await run_in_threadpool(_ha, ha.save_room, room_id[:120], await json_body(request))
+@router.get("/api/ha/display", dependencies=[access.signed_in])
+async def ha_display(request: Request):
+    """The Home page of the wall display that asks: {enabled, live, rooms, things, not, items}: its choice and what
+    that shows, each entity with its state, as on the card (`control` true for editors and admins only, on what a tap
+    switches), the room it is in (`room`, `area`), its `device`, and `aside` (homeassistant.display)."""
+    return _ha_card(request, await run_in_threadpool(_ha, ha.display, _display(request)))
 
 
-@router.delete("/api/ha/rooms/{room_id}", dependencies=[access.admin])
-async def ha_room_delete(room_id: str):
-    """Admins. The room is on no display any more: nothing is switched in it."""
-    await run_in_threadpool(_ha, ha.delete_room, room_id[:120])
-    return {"ok": True}
+@router.put("/api/ha/display", dependencies=[access.signed_in])
+async def ha_display_save(request: Request):
+    """What the wall display that asks shows from now on. Body: {rooms: [area ids], things: [entity ids], not: [entity
+    ids]}: rooms whole, single things from anywhere, and what it leaves out of its rooms. An admin's choice is what
+    lets the displays switch what it shows; anyone else picks among what the rooms show by themselves. The page again."""
+    u = request.state.user
+    return _ha_card(request, await run_in_threadpool(_ha, ha.save_display, _display(request), u["id"], await json_body(request), _is_admin(request)))
+
+
+@router.put("/api/ha/taps", dependencies=[access.admin])
+async def ha_taps(request: Request):
+    """Admins. What a tap switches where an admin chose it for a display. Body: {entity id: true | false | null}: a
+    tap switches it, it is only shown, or by its kind again (a light by a tap, a lock only shown)."""
+    return await run_in_threadpool(_ha, ha.save_taps, await json_body(request))
 
 
 @router.post("/api/ha/{entity_id}/set", dependencies=[access.editor])
@@ -174,7 +193,7 @@ async def ha_set(entity_id: str, request: Request):
     thermostat's temperature, mode, fan, preset, swing and humidity; a cover's position and tilt; a light's brightness,
     white, color and effect; a player's volume, source and sound; a fan's or an air purifier's speed, preset and
     swing; a humidifier, a vacuum, a select, a number, a water heater (the keys: homeassistant.set_entity). On an
-    entity the admin lets the page control (on the card or in a room), each checked against what the entity offers.
+    entity the admin lets the page control (on the card or on a wall display), each checked against what the entity offers.
     Returns the entity's state right after."""
     return await run_in_threadpool(_ha, ha.set_entity, entity_id, await json_body(request))
 
