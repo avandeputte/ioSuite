@@ -17,7 +17,7 @@ from iotesserae import client, config, weather
 
 log = logging.getLogger("iotesserae.widgets")
 WIDGETS = Path(__file__).resolve().parent / "tesserae_widgets"
-NAMES = ("iosuite_month", "iosuite_photos")
+NAMES = ("iosuite_month", "iosuite_photos", "iosuite_weather")
 
 
 def link() -> dict | None:

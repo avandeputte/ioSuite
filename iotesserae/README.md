@@ -65,6 +65,13 @@ Only suite admins can open it (the start page's gear menu, under Admin tools, an
   last twelve again) and sends the photo inside the answer, no larger than the cell. ioPix is read as the suite's
   reader. Options: rediscover, on this day, an album or a smart album of ioPix's; fill, fit or fit on a blurred
   copy; the year in a corner.
+- **And ioSuite Weather.** A third widget put in the same way (`tesserae_widgets/iosuite_weather/`): the start
+  page's weather in the panel's six solid inks, not dithered. It asks this app at `/api/widget/<key>/weather`
+  (`iotesserae/outlook.py`): today's high and low, the next hours, the next days and the weather warnings, in the
+  start page's units. Options: show all of it or one part (today, hours, days, today and days); a white or black
+  ground; colour or black and white; the current temperature (off: a panel drawn seldom shows a high and low that
+  stay right); sunrise, sunset, UV, wind and air; the place name. Its icons are drawn in the widget, and its blocks
+  size themselves to the cell.
 - **The start page's screens on its panels.** With ioTesserae in the suite, the start page finds Tesserae by itself
   (Settings › TRMNL › Panels on Tesserae, no address or token to type) and shows your screens on a panel Tesserae
   holds; see [ioStart](../iostart/).

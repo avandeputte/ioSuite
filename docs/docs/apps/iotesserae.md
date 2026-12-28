@@ -106,6 +106,23 @@ each refresh of the dashboard. On the widget you choose:
 A photo of the cell's shape is preferred, and one of the last twelve shown is not picked again while there are
 others. ioPix may run on another machine of the suite.
 
+## ioSuite Weather
+
+A third widget the app adds: **ioSuite Weather** draws the start page's weather in the panel's six solid inks, with
+no dithering, so it stays sharp on e-ink. It fits any cell, from a small corner to a whole panel. On the widget you
+choose:
+
+- **Show**: today, the hours ahead and the days ahead together, or one part alone (today, the hours, the days, or
+  today with the days).
+- **Ground**: white or black.
+- **Colour**: the panel's six inks, or black and white.
+- **Current temperature**: off unless you turn it on. Off, today shows its high and low, which stay right on a
+  panel that is drawn seldom.
+- **Sunrise, sunset, UV, wind and air**, and the **place name**: each can be left out.
+
+A weather warning for your place is a red band across the top. The weather is the one set under the start page's
+Settings, Weather; there is nothing to set up in Tesserae.
+
 ## The start page's screens on its panels
 
 With ioTesserae in the suite the start page finds Tesserae by itself: Settings › TRMNL › Panels on Tesserae lists

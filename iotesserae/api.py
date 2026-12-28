@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse, Response
 from iosuite_shared import suite
 from iosuite_shared.http import json_body
 
-from iotesserae import access, client, config, feeds, keys, month, photos, program, weather
+from iotesserae import access, client, config, feeds, keys, month, outlook, photos, program, weather
 from iotesserae.runner import RUNNER
 
 router = APIRouter(prefix="/api")
@@ -81,6 +81,14 @@ def weather_forecast(key: str, request: Request):
         return weather.answer(dict(request.query_params))
     except weather.Unavailable as e:
         return JSONResponse({"error": True, "reason": str(e)}, status_code=503)
+
+
+@router.get("/widget/{key}/weather", dependencies=[access.public])
+def widget_weather(key: str):
+    """The start page's weather for the suite's weather widget in Tesserae (tesserae_widgets/iosuite_weather)."""
+    if not hmac.compare_digest(key.encode(), weather.key().encode()):
+        return JSONResponse({"error": "Not found"}, status_code=404)
+    return outlook.build()
 
 
 @router.get("/widget/{key}/month", dependencies=[access.public])
