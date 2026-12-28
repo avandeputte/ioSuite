@@ -2,7 +2,7 @@
   "tesserae_compat": "1.x",
   "tesserae_min": "0.502.0",
   "name": "ioSuite Month Ahead",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "kind": "widget",
   "description": "Month Ahead fed by ioSuite: the family's calendars from ioCalendar with a badge for the person each event is for, the start page's weather, and a today panel that goes on with the coming days. Installed by ioSuite's ioTesserae; nothing to set up.",
   "icon": "ph-calendar-dots",

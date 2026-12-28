@@ -28,6 +28,7 @@ def suite(client, monkeypatch):
         {"date": at(1, "00:00")[:10], "items": [
             {"title": "Piano lesson", "start": at(1, "16:30"), "end": at(1, "17:15"), "allDay": False, "color": "#8e44d6",
              "calendar": "Family", "who": [AVA]},
+            {"title": "Ava Calloway's birthday", "start": at(1, "00:00")[:10], "allDay": True, "color": "#e0426a", "calendar": "Birthdays", "who": []},
             {"title": "Breakfast", "start": at(1, "07:00"), "allDay": False, "color": "#8e44d6", "calendar": "Family", "who": []},
             {"title": "Staff day", "start": at(1, "09:00"), "allDay": False, "color": "#0b8a9e", "calendar": "School", "who": [THEO]}]},
         {"date": at(3, "00:00")[:10], "items": [
@@ -53,11 +54,20 @@ def test_the_month_has_the_events_with_who_they_are_for(suite):
     assert len(m["days"]) == 42 and m["days"][0]["date"] == monday.isoformat() and m["days"][m["today"]]["is_today"]
     assert ("iocalendar", f"/api/suite/tile?tz=&kind=days%3A{monday.isoformat()}%3A42") in suite["asked"]
     tue = m["days"][1]["events"]
-    assert [(e["summary"], e["time"]) for e in tue] == [("Breakfast", "7a"), ("Staff day", "9a"), ("Piano lesson", "4:30p")]
+    assert (tue[0]["summary"], tue[0]["birthday"], tue[0]["all_day"]) == ("Ava Calloway", True, True)   # a cake says the rest
+    tue = tue[1:]
+    assert [(e["summary"], e["time"], e["birthday"]) for e in tue] == [("Breakfast", "7a", False), ("Staff day", "9a", False), ("Piano lesson", "4:30p", False)]
     assert tue[2]["who"] == [{"name": "Ava Calloway", "initials": "AC", "colour": "#e8336d"}] and tue[0]["who"] == []
     assert tue[1]["who"][0]["initials"] == "T"                  # no initials given: the first letter of the name
     coast = [[(e["summary"], e["continued"]) for e in m["days"][i]["events"]] for i in (3, 4, 5, 6)]
     assert coast == [[("Coast weekend", False)], [("Coast weekend", True)], [("Coast weekend", True)], []]
+
+
+def test_a_birthday_is_the_name_alone():
+    assert month._birthday("Ava Calloway's birthday") == ("Ava Calloway", True)
+    assert month._birthday("Theo\u2019s Birthday (9)") == ("Theo (9)", True) and month._birthday("Grandma birthday") == ("Grandma", True)
+    assert month._birthday("Birthday party at the pool") == ("Birthday party at the pool", False)
+    assert month._birthday("Ava Calloway: Anniversary") == ("Ava Calloway: Anniversary", False)
 
 
 def test_weeks_week_start_and_calendars_are_the_widgets_to_choose(suite):
