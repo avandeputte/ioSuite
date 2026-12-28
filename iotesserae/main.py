@@ -9,7 +9,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from iosuite_shared import application
 
-from iotesserae import api, client, config, feeds, keys, suite_app
+from iotesserae import api, client, config, feeds, keys, program, suite_app
 from iotesserae.runner import RUNNER
 
 
@@ -24,7 +24,7 @@ app = application.create(
                 "sign-in, the suite's calendars as its feeds, and its management API behind the suite's sign-in.",
     prepare=(*suite_app.prepare, keys.declare),
     start=(_run,),
-    where=lambda: f"Tesserae {config.VERSION} " + (f"at {client.elsewhere()}" if client.elsewhere() else f"in {config.HOME}"),
+    where=lambda: f"Tesserae {program.current()} " + (f"at {client.elsewhere()}" if client.elsewhere() else f"in {config.HOME}"),
     open_prefixes=("/api/weather/", "/api/widget/"),   # asked by Tesserae's weather widgets: the key in the address is its sign-in
     related=False, routers=(api.router,))
 

@@ -215,3 +215,60 @@ def test_a_step_that_fails_says_what_it_said_last(tmp_path, monkeypatch):
     with pytest.raises(program.Failed, match="(?s)Installing failed:.*line 6"):
         program._run("Installing", [sys.executable, "-c", "import sys; [print('line', i, file=sys.stderr) for i in range(7)]; sys.exit(2)"], lambda text: None)
     program._run("Fine", [sys.executable, "-c", "pass"], lambda text: None)
+
+
+def test_the_version_that_runs_is_the_newer_of_the_suites_and_the_chosen_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "HOME", tmp_path)
+    monkeypatch.setattr(config, "VERSION", "0.581.0")
+    assert program.current() == "0.581.0" and program.folder().name == "program-0.581.0"
+    program.choose("0.582.0")
+    assert program.current() == "0.582.0" and program.folder().name == "program-0.582.0"
+    assert program.newer("0.1000.0", "0.999.9") and not program.newer("0.581.0", "0.581.0")
+    monkeypatch.setattr(config, "VERSION", "0.590.0")     # a newer suite names a newer one than was chosen
+    assert program.current() == "0.590.0"
+    (tmp_path / "version").write_text("../../etc\n")       # not a version: the suite's own
+    assert program.current() == "0.590.0"
+
+
+def test_the_newest_release_is_asked_seldom(monkeypatch):
+    asked = []
+    monkeypatch.setattr(program, "_newest", lambda: asked.append(1) or "0.582.0")
+    assert program.latest() == {"version": "0.582.0", "url": "https://github.com/dmellok/tesserae/releases/tag/v0.582.0"}
+    assert program.latest()["version"] == "0.582.0" and len(asked) == 1
+    assert program.latest(again=True)["version"] == "0.582.0" and len(asked) == 2
+    monkeypatch.setattr(program, "_newest", lambda: "<html>")     # GitHub said something else: what was known stays
+    assert program.latest(again=True)["version"] == "0.582.0"
+
+
+def test_a_newer_version_is_put_beside_the_one_that_runs_then_run(client, home, port, monkeypatch):
+    monkeypatch.setattr(runner, "AGAIN_S", 0.2)
+    new = "9.9.9"
+
+    def install(say, version):
+        say(f"Fetching Tesserae {version}")
+        here = home / f"program-{version}"
+        shutil.copytree(program.source().parent, here, symlinks=True)
+        (here / "ready").write_text(version)
+        program.choose(version)
+    monkeypatch.setattr(program, "install", install)
+    r = runner.Runner().start()
+    try:
+        until(lambda: r.stage == "up")
+        first, old = r.state()["pid"], program.folder()
+        assert r.state()["version"] == config.VERSION
+        r.update(new)
+        until(lambda: r.state()["version"] == new and r.stage == "up" and r.state()["pid"] not in (None, first))
+        assert not r.updating and not r.update_error and not old.exists() and program.folder().name == f"program-{new}"
+        with open(f"/proc/{r.state()['pid']}/cmdline", "rb") as f:
+            assert f"program-{new}".encode() in f.read()
+        # one that cannot be put in place changes nothing
+
+        def fails(say, version):
+            raise program.Failed("Fetching Tesserae failed")
+        monkeypatch.setattr(program, "install", fails)
+        pid = r.state()["pid"]
+        r.update("9.9.10")
+        until(lambda: r.update_error)
+        assert "9.9.10 could not be put in place, so 9.9.9 runs on" in r.update_error and r.state()["pid"] == pid and r.stage == "up"
+    finally:
+        r.close()

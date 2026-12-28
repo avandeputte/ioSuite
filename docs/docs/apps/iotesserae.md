@@ -134,7 +134,10 @@ and its admin password under Settings › Keys.
 - **Tesserae and the widgets you add to it run as the suite's account on the machine.** A widget from its catalog is
   a program: add the ones you trust, or run Tesserae elsewhere and give its address.
 - **Port 8765 is open to your network**: the panels ask there. Keep it to the home network.
-- **It needs the internet at its first start**, and again when an update of the suite names a newer Tesserae. The
-  suite picks the version it was tested with; what Tesserae keeps is not touched by a change of version.
+- **It needs the internet at its first start**, and again for a newer Tesserae. The suite installs the version it
+  was tested with. When Tesserae has a newer release the app's page says so, and **Update to** that version puts it
+  in place beside the one that runs, then starts Tesserae again on it. What Tesserae keeps is not touched, and a
+  version that cannot be installed changes nothing. The suite's widgets and weather were run against the version
+  the suite came with, so look at your screens after an update.
 - **Back up** the folder `iotesserae/data` in the suite's data folder: Tesserae keeps its dashboards and screens
   there, in files, not in the suite's databases.

@@ -16,9 +16,11 @@ env, env_int = _own["env"], _own["env_int"]
 
 TZ = env("TZ")
 
-# The Tesserae this version of the suite installs: the one its widgets and its calls were run against. A newer suite
-# names a newer one, and the copy replaces what it has as it starts (iotesserae/program.py).
+# The Tesserae this version of the suite installs at first: the one its widgets and its calls were run against. An
+# admin moves to a newer release from the app's page (iotesserae/program.py: current, latest), and a newer suite that
+# names a newer one than the machine has moves to it as it starts.
 VERSION = "0.581.0"
+RELEASES = "https://github.com/dmellok/tesserae/releases"   # /latest leads to the newest one, /tag/v<version> is its page
 SOURCE = "https://github.com/dmellok/tesserae/archive/refs/tags/v{version}.tar.gz"
 
 HOME = Path(_own["DATA_DIR"])   # program-<version>/ (its source and its environment), browsers/, data/, home/

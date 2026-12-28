@@ -86,3 +86,4 @@
 .pillbtn.tiny { height: 28px; padding: 0 10px; font-size: var(--fs-s); }
 .secret { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; user-select: all; }
 .okmsg { color: var(--ok); }
+.update { margin: 12px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

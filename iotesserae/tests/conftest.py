@@ -44,3 +44,13 @@ def client(_client):
     r = _client.post("/api/auth/setup", json={"name": "alex", "password": "secret123"})
     assert r.status_code == 200, r.text
     return _client
+
+
+@pytest.fixture(autouse=True)
+def _no_github(monkeypatch):
+    """No test asks GitHub for Tesserae's newest release: it says none, unless a test says otherwise."""
+    from iotesserae import program
+    monkeypatch.setattr(program, "_newest", lambda: "")
+    monkeypatch.setitem(program._latest, "at", 0.0)
+    monkeypatch.setitem(program._latest, "version", None)
+    monkeypatch.setitem(program._latest, "url", "")

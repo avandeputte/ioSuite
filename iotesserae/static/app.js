@@ -91,6 +91,11 @@ async function showHome(page) {
           h('span', { class: 'muted' }, o.elsewhere ? at : `Tesserae ${o.version}, port ${o.port}`)),
         busy && o.step ? h('p', { class: 'muted' }, o.step, o.stage === 'installing' ? '. The first time takes a few minutes: its packages and its browser come down.' : '') : null,
         o.error ? h('p', { class: 'warn' }, o.error) : null,
+        o.updating ? h('p', { class: 'muted' }, `Tesserae ${o.updating} is being put in place${o.step ? ` (${o.step})` : ''}. This one runs on until it is ready. A few minutes.`) : null,
+        o.updateError && !o.updating ? h('p', { class: 'warn' }, o.updateError) : null,
+        o.newest && !o.updating ? h('p', { class: 'update' }, h('b', null, `Tesserae ${o.newest} is out. `),
+          h('a', { href: o.newestUrl, target: '_blank', rel: 'noopener' }, 'What is new'), ' ',
+          h('button', { class: 'pillbtn primary', disabled: busy, onclick: update }, `Update to ${o.newest}`)) : null,
         h('div', { class: 'btns' },
           at && ['up', 'elsewhere'].includes(o.stage) ? h('a', { class: 'pillbtn primary', href: at, target: '_blank', rel: 'noopener' }, icon('open', 's'), 'Open Tesserae') : null,
           o.elsewhere ? null : h('button', { class: 'pillbtn', disabled: busy, onclick: () => restart(false) }, icon('restart', 's'), 'Start it again'),
@@ -101,7 +106,11 @@ async function showHome(page) {
       o.weather ? weatherBox(o.weather) : null,
       !o.elsewhere && o.lines.length ? h('div', { class: 'box' }, h('h2', null, icon('list'), 'What it said last'), h('pre', { class: 'lines' }, o.lines.join('\n'))) : null);
     const pre = $('.lines', body); if (pre) pre.scrollTop = pre.scrollHeight;
-    timer = setTimeout(draw, busy ? 2000 : 15000);
+    timer = setTimeout(draw, busy || o.updating ? 2000 : 15000);
+  };
+  const update = async () => {
+    if (!await confirmDialog(`Update to Tesserae ${S.o.newest}`, 'The new version is fetched and installed beside this one, then Tesserae is started again on it. Its dashboards, screens and settings are kept. The suite’s widgets and weather were run against the version the suite came with, so look at your screens afterwards.', 'Update')) return;
+    try { await api('api/update', { method: 'POST' }); toast('Fetching the new version'); clearTimeout(timer); timer = setTimeout(draw, 800); } catch (e) { fail(e); }
   };
   const restart = async (reinstall) => {
     if (reinstall && !await confirmDialog('Put its program in place again', 'Tesserae is stopped, fetched and installed again, then started. Its dashboards, screens and settings are kept. A few minutes.', 'Do it')) return;

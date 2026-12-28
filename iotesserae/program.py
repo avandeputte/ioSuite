@@ -7,19 +7,26 @@
     <data>/data                      what Tesserae keeps: its settings, dashboards, widgets, screens
     <data>/home                      its home folder (the account the suite runs as has none)
 
-The version is the suite's choice (config.VERSION): the one its calls and its widgets were run against. A suite that
-names another puts it beside the old one as the app starts and removes the old one once the new one is whole; what
-Tesserae keeps is not touched. Nothing here runs as root: the system libraries Chromium needs are the app's `system`
+    <data>/version                   the release an admin moved to from the app's page, when there was one
+
+The version is the suite's choice at first (config.VERSION): the one its calls and its widgets were run against. An
+admin moves to Tesserae's newest release from the app's page (latest() finds it, the runner installs it and writes
+<data>/version); the newer of that and the suite's own is the one that runs (current()). A new version is put beside
+the old one, which is removed once the new one is whole; what Tesserae keeps is not touched. Nothing here runs as root: the system libraries Chromium needs are the app's `system`
 packages (app.json), which the suite's installer and update.sh install.
 """
 import ctypes
 import logging
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import tarfile
+import threading
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -46,8 +53,70 @@ class Failed(Exception):
     """A step did not finish; str() says which, with what it said last."""
 
 
+VERSION = re.compile(r"\d{1,4}\.\d{1,5}\.\d{1,5}")
+ASK_S = 6 * 3600     # how long what GitHub said of the newest release is kept
+_latest = {"at": 0.0, "version": None, "url": ""}
+_asking = threading.Lock()
+
+
+def _parts(version: str) -> tuple:
+    return tuple(int(x) for x in version.split("."))
+
+
+def newer(a: str, b: str) -> bool:
+    """Whether release a is newer than release b."""
+    return _parts(a) > _parts(b)
+
+
+def current() -> str:
+    """The version this machine runs: the one an admin moved to, unless the suite's own is newer."""
+    try:
+        chosen = (config.HOME / "version").read_text().strip()
+    except OSError:
+        return config.VERSION
+    return chosen if VERSION.fullmatch(chosen) and newer(chosen, config.VERSION) else config.VERSION
+
+
+def choose(version: str) -> None:
+    (config.HOME / "version").write_text(version + "\n")
+
+
+class _Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def _newest() -> str:
+    """The newest release's version: where GitHub's /releases/latest leads (a page address, not its API, which
+    allows a server few calls an hour)."""
+    req = urllib.request.Request(config.RELEASES + "/latest", headers={"User-Agent": "ioSuite"}, method="HEAD")
+    try:
+        with urllib.request.build_opener(_Stay).open(req, timeout=10) as r:
+            to = r.headers.get("Location") or ""
+    except urllib.error.HTTPError as e:
+        to = e.headers.get("Location") or ""
+    return to.rsplit("/tag/v", 1)[-1] if "/tag/v" in to else ""
+
+
+def latest(again: bool = False) -> dict:
+    """{version, url} of Tesserae's newest release (asked every few hours; `again`: now). version is None when
+    GitHub did not say."""
+    with _asking:
+        if again or time.time() - _latest["at"] > ASK_S:
+            _latest["at"] = time.time()
+            try:
+                tag = _newest()
+                if VERSION.fullmatch(tag):
+                    _latest.update(version=tag, url=f"{config.RELEASES}/tag/v{tag}")
+                else:
+                    log.info("Tesserae's newest release could not be read")
+            except OSError as e:
+                log.info("Tesserae's newest release could not be asked: %s", e)
+        return {"version": _latest["version"], "url": _latest["url"]}
+
+
 def folder(version: str = None) -> Path:
-    return config.HOME / f"program-{version or config.VERSION}"
+    return config.HOME / f"program-{version or current()}"
 
 
 def python(version: str = None) -> Path:
@@ -125,7 +194,7 @@ def fetch(version: str, to: Path, say) -> None:
 def install(say=lambda text: None, version: str = None) -> None:
     """Put this version in place, whole or not at all: its source, its environment with its packages, its browser.
     Minutes the first time (a few hundred megabytes come down); `say` is told each step."""
-    version = version or config.VERSION
+    version = version or current()
     here = folder(version)
     shutil.rmtree(here, ignore_errors=True)
     for d in (here, config.HOME / "home", config.HOME / "data"):
@@ -141,10 +210,20 @@ def install(say=lambda text: None, version: str = None) -> None:
     if not config.CHROMIUM:
         _run("Fetching the browser it draws with", [py, "-m", "playwright", "install", "chromium"], say)
     (here / "ready").write_text(version + "\n")
-    for old in config.HOME.glob("program-*"):
-        if old != here:
-            shutil.rmtree(old, ignore_errors=True)
     log.info("Tesserae %s is in place (%s)", version, here)
+    if newer(version, current()):
+        choose(version)             # from here on this is the version that runs
+    else:
+        tidy()
+
+
+def tidy() -> None:
+    """Remove the versions that no longer run, once the one that does is whole. A newer one is put in place while
+    the old one still runs, so the old one goes at the next start."""
+    if ready():
+        for old in config.HOME.glob("program-*"):
+            if old != folder():
+                shutil.rmtree(old, ignore_errors=True)
 
 
 def forget() -> None:
