@@ -55,6 +55,12 @@ Only suite admins can open it (the start page's gear menu, under Admin tools, an
   page's. Its side panel lists the coming days until it is full, and shows the weather large without a frame. Its
   server part asks this app at `/api/widget/<key>/month` (`iotesserae/month.py`), with the same key as the weather.
   Options on the widget: look, colour, weeks, week start, the calendars by name, events per day, badges, bin days.
+- **And ioSuite Photos.** A second widget put in the same way (`tesserae_widgets/iosuite_photos/`): one of ioPix's
+  photos over its whole cell, a new one at each refresh. It asks this app at `/api/widget/<key>/photo`
+  (`iotesserae/photos.py`), which picks as the start page does for a wall (of the cell's shape first, not one of the
+  last twelve again) and sends the photo inside the answer, no larger than the cell. ioPix is read as the suite's
+  reader. Options: rediscover, on this day, an album or a smart album of ioPix's; fill, fit or fit on a blurred
+  copy; the year in a corner.
 - **The start page's screens on its panels.** With ioTesserae in the suite, the start page finds Tesserae by itself
   (Settings › TRMNL › Panels on Tesserae, no address or token to type) and shows your screens on a panel Tesserae
   holds; see [ioStart](../iostart/).

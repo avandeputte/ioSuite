@@ -99,24 +99,25 @@ def test_the_widget_goes_into_tesserae_once_per_version_and_address(tmp_path, mo
         if method == "GET":
             return {"widgets": [{"id": k, "version": v} for k, v in have.items()]}
         sent.append((path, raw))
-        have["iosuite_month"] = widgets.version("iosuite_month")
+        name = path.split("id=")[1]
+        have[name] = widgets.version(name)
         return {"ok": True}
 
     monkeypatch.setattr(config, "HOME", tmp_path)
     monkeypatch.setattr(tesserae, "ask", ask)
     monkeypatch.setattr(weather, "key", lambda: "the-key")
     monkeypatch.setattr(weather, "address", lambda: "http://127.0.0.1:8080/tesserae/api/weather/the-key/v1/forecast")
-    assert widgets.install() == ["iosuite_month"] and sent[0][0] == "/widgets/install?id=iosuite_month"
+    assert widgets.install() == list(widgets.NAMES) and sent[0][0] == "/widgets/install?id=iosuite_month"
     with tarfile.open(fileobj=io.BytesIO(sent[0][1]), mode="r:gz") as tar:
         names = tar.getnames()
         to = json.load(tar.extractfile("iosuite_month/link.json"))
     assert to == {"url": "http://127.0.0.1:8080/tesserae/api/widget/the-key"}
     assert {"iosuite_month/plugin.json", "iosuite_month/server.py", "iosuite_month/client.js"} <= set(names)
     assert any(n.startswith("iosuite_month/static/fonts/") for n in names)
-    assert widgets.install() == [] and len(sent) == 1           # it is there, and asks at the same address
+    assert widgets.install() == [] and len(sent) == len(widgets.NAMES)           # it is there, and asks at the same address
     monkeypatch.setattr(weather, "address", lambda: "http://127.0.0.1:9000/tesserae/api/weather/the-key/v1/forecast")
-    assert widgets.install() == ["iosuite_month"]               # another port: installed again with the new address
+    assert widgets.install() == list(widgets.NAMES)             # another port: installed again with the new address
     have.clear()
-    assert widgets.install() == ["iosuite_month"]               # a new Tesserae has none
+    assert widgets.install() == list(widgets.NAMES)             # a new Tesserae has none
     monkeypatch.setattr(weather, "address", lambda: None)
     assert widgets.install() == []

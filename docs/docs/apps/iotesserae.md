@@ -85,6 +85,19 @@ On the widget you choose the look, colour or black and white, four to six weeks,
 many events a day shows, and whether to show the badges. *Calendars* takes names separated by commas (Family,
 School) when only some should show. Nothing is set up in Tesserae's Calendar Feeds for it.
 
+## ioSuite Photos
+
+A second widget the app adds: **ioSuite Photos** shows one of ioPix's photos over its whole cell, and another at
+each refresh of the dashboard. On the widget you choose:
+
+- **Photos**: rediscovered from the whole library, taken on this day in earlier years, or one of ioPix's albums or
+  smart albums. Photos kept out of memories and walls in ioPix stay out of the first two.
+- **Scale**: fill the cell (cropped), the whole photo, or the whole photo on a blurred copy of itself.
+- **Year**: the year in a corner, or "5 years ago" for On this day. Off unless you turn it on.
+
+A photo of the cell's shape is preferred, and one of the last twelve shown is not picked again while there are
+others. ioPix may run on another machine of the suite.
+
 ## The start page's screens on its panels
 
 With ioTesserae in the suite the start page finds Tesserae by itself: Settings › TRMNL › Panels on Tesserae lists
