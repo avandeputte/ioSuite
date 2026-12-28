@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse, Response
 from iosuite_shared import suite
 from iosuite_shared.http import json_body
 
-from iotesserae import access, client, config, feeds, keys, month, photos, weather
+from iotesserae import access, client, config, feeds, keys, month, photos, program, weather
 from iotesserae.runner import RUNNER
 
 router = APIRouter(prefix="/api")
@@ -52,6 +52,10 @@ def _overview() -> dict:
     out = {"elsewhere": bool(client.elsewhere()), "address": address(), "port": config.PORT_OF_TESSERAE, **s,
            "password": bool(keys.get(keys.PASSWORD)), "token": bool(keys.get(keys.TOKEN)), "screens": None, "signIn": "",
            "weather": None if client.elsewhere() else weather.state()}
+    if not client.elsewhere():
+        new = program.latest()
+        out["newest"] = new["version"] if new["version"] and program.newer(new["version"], s["version"]) else None
+        out["newestUrl"] = new["url"] if out["newest"] else ""
     if s["stage"] in ("up", "elsewhere") and not s["error"]:
         try:
             out["screens"] = [{"id": d.get("id"), "name": d.get("name") or d.get("id"), "width": d.get("w"), "height": d.get("h")}
@@ -109,6 +113,20 @@ async def restart(request: Request):
     b = await json_body(request) if (await request.body()).strip() else {}
     await run_in_threadpool(RUNNER.restart, bool(b.get("reinstall")))
     return {"ok": True}
+
+
+@router.post("/update", dependencies=[access.admin_write])
+async def update():
+    """Move to Tesserae's newest release: put in place beside the one that runs, then started. Its data is kept."""
+    if client.elsewhere():
+        raise client.Away("A Tesserae that runs elsewhere is updated where it runs")
+    new = (await run_in_threadpool(program.latest, True))["version"]
+    if not new:
+        raise client.Away("Tesserae's newest release could not be read from GitHub: try again in a while")
+    if not program.newer(new, program.current()):
+        return {"ok": True, "version": program.current(), "newest": None}
+    await run_in_threadpool(RUNNER.update, new)
+    return {"ok": True, "version": program.current(), "newest": new}
 
 
 @router.get("/password", dependencies=[access.suite_admin])

@@ -139,7 +139,7 @@ def test_only_admins(client, t):
     users.set_role(kid["id"], "iotesserae", "viewer")
     client.cookies.clear()
     client.post("/api/auth/login", json={"name": "kid", "password": "secret123"})
-    for method, path in (("GET", "/api/overview"), ("GET", "/api/calendars"), ("POST", "/api/calendars"), ("POST", "/api/restart"),
+    for method, path in (("GET", "/api/overview"), ("GET", "/api/calendars"), ("POST", "/api/calendars"), ("POST", "/api/restart"), ("POST", "/api/update"),
                          ("GET", "/api/password"), ("POST", "/api/password/new"), ("GET", "/api/t/devices"), ("POST", "/api/t/pages")):
         assert client.request(method, path).status_code in (401, 403), path
 
@@ -148,3 +148,21 @@ def test_the_overview_without_a_tesserae(client):
     o = client.get("/api/overview").json()
     assert o["stage"] == "off" and o["screens"] is None and o["version"] == config.VERSION and o["elsewhere"] is False
     assert o["port"] == config.PORT_OF_TESSERAE and o["password"] is False
+
+
+def test_a_newer_tesserae_is_offered_and_asked_for(client, monkeypatch):
+    from iotesserae import program
+    from iotesserae.runner import RUNNER
+    o = client.get("/api/overview").json()
+    assert o["newest"] is None and o["updating"] == ""
+    r = client.post("/api/update")                       # GitHub did not say
+    assert r.status_code >= 400 and "could not be read" in r.text
+    monkeypatch.setattr(program, "_newest", lambda: "99.1.0")
+    asked = []
+    monkeypatch.setattr(RUNNER, "update", asked.append)
+    assert client.post("/api/update").json()["newest"] == "99.1.0" and asked == ["99.1.0"]
+    o = client.get("/api/overview").json()
+    assert o["newest"] == "99.1.0" and o["newestUrl"].endswith("/releases/tag/v99.1.0")
+    monkeypatch.setattr(program, "_newest", lambda: config.VERSION)      # the one that runs is the newest
+    assert client.post("/api/update").json()["newest"] is None and asked == ["99.1.0"]
+    assert client.get("/api/overview").json()["newest"] is None

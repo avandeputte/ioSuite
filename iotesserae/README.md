@@ -24,10 +24,14 @@ Only suite admins can open it (the start page's gear menu, under Admin tools, an
   One that ends is started again, a little later each time it ends soon after its start. What it writes goes to the
   suite's log, and the last lines are on the app's page. *Start it again* and *Put its program in place again* are
   there too.
-- **Keeps its version.** The suite names the Tesserae version it was run against (`iotesserae/config.py`,
-  `VERSION`). An update of the suite that names a newer one puts it beside the old one at the next start and removes
-  the old one once the new one is whole. What Tesserae keeps (dashboards, screens, widgets, settings) is not touched.
-  Tesserae's own "update" button is not needed and not used.
+- **Updates it.** The suite comes with the Tesserae version it was run against (`iotesserae/config.py`, `VERSION`)
+  and installs that one at first. The app looks every few hours for Tesserae's newest release on GitHub, and when
+  there is a newer one its page says so and offers *Update to <version>* to admins. The new version is put in place
+  beside the one that runs, which goes on until the new one is whole; then Tesserae is started again on it and the
+  old one is removed. One that cannot be put in place changes nothing, and the page says why. What Tesserae keeps
+  (dashboards, screens, widgets, settings) is not touched. A newer suite that names a newer version than the machine
+  has moves to it at its next start. Tesserae's own "update" button is not the way: it does not know where the
+  suite put the program.
 - **Keeps its sign-in.** Tesserae has one admin with a password of its own, and it refuses a sign-in sent from
   another site, so the suite cannot sign a browser in. The suite makes that password when it first starts Tesserae,
   keeps it with its keys and tokens (Settings › Keys) and shows it to suite admins on the app's page. *Make a new

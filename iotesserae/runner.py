@@ -38,6 +38,8 @@ class Runner:
         self._thread = None
         self._again = False
         self._new_password = False
+        self.updating = ""         # the newer version being put in place, while the one that runs goes on
+        self.update_error = ""
 
     # ---- what the app calls
     def start(self):
@@ -65,9 +67,31 @@ class Runner:
         self._wake.set()
         self._end()
 
+    def update(self, version: str):
+        """Move to this newer version of Tesserae: put in place beside the one that runs, which goes on until the
+        new one is whole and is then replaced by it (its data stays). One that cannot be put in place changes
+        nothing."""
+        if self.updating:
+            return
+        self.updating, self.update_error = version, ""
+        threading.Thread(target=self._update, args=(version,), name="iotesserae-update", daemon=True).start()
+
+    def _update(self, version: str):
+        try:
+            self._say(f"Putting Tesserae {version} in place")
+            program.install(self._say, version)
+        except (program.Failed, OSError) as e:
+            self.update_error = f"Tesserae {version} could not be put in place, so {program.current()} runs on. {e}"
+            log.error("%s", self.update_error)
+            return
+        finally:
+            self.updating = ""
+        self._say(f"Starting Tesserae {version}")
+        self.restart()
+
     def state(self) -> dict:
         return {"stage": self.stage, "step": self.step, "error": self.error, "since": int(self.since),
-                "version": config.VERSION, "pid": self.proc.pid if self.proc and self.proc.poll() is None else None,
+                "version": program.current(), "updating": self.updating, "updateError": self.update_error, "pid": self.proc.pid if self.proc and self.proc.poll() is None else None,
                 "lines": list(self.lines)[-40:]}
 
     # ---- the thread
@@ -96,6 +120,7 @@ class Runner:
                     program.install(self._say)
                 if self._new_password:
                     self._clear_password()
+                program.tidy()
                 weather.point()
                 self._set("starting", "Starting Tesserae")
                 self._spawn()
