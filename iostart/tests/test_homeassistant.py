@@ -3,7 +3,7 @@ allowlist for switching, the search, and what needs attention."""
 import json
 
 from iostart import homeassistant as ha
-from iosuite_shared import testing
+from iosuite_shared import db as shared_db, testing
 
 STATES = [
     {"entity_id": "light.kitchen", "state": "on", "attributes": {"friendly_name": "Kitchen", "brightness": 128}, "last_changed": "2026-11-06T04:00:00+00:00"},
@@ -45,6 +45,24 @@ def _setup(client, monkeypatch):
     s = client.post("/api/ha/settings", json={"url": "http://ha.lan:8123/", "token": "s3cret-token"}).json()
     assert s["enabled"] and s["url"] == "http://ha.lan:8123" and s["hasToken"] and "token" not in s and "s3cret" not in str(s)
     return calls
+
+
+def _a_display(client, label="Kitchen wall"):
+    """A wall display paired by whoever is signed in, and a way to ask as that display (its app password alone)."""
+    p = client.post("/api/wall/pair", json={"label": label}).json()
+    assert client.post(f"/api/wall/pair/code/{p['code']}").status_code == 200
+    h = {"Authorization": f"Bearer {client.get('/api/wall/pair/' + p['token']).json()['password']}"}
+
+    def ask(method, path, **kw):
+        kept = list(client.cookies.jar)
+        client.cookies.clear()
+        try:
+            return client.request(method, path, headers=h, **kw)
+        finally:
+            client.cookies.clear()
+            for c in kept:
+                client.cookies.jar.set_cookie(c)
+    return ask
 
 
 def test_off_until_set_up(client):
@@ -140,85 +158,111 @@ def test_search(client, monkeypatch):
     assert client.get("/api/ha/search?q=").json()["items"] == []
 
 
-def test_rooms_for_the_wall_displays(client, monkeypatch):
-    """A room is an area of Home Assistant, with what Home Assistant has in it: no second list. It shows what people
-    use of the area; a display switches in it once an admin put the room on a display; the admin's word for an entity
-    (tap, show, hide) wins over what the room does by itself."""
+def test_rooms_and_a_wall_displays_own_page(client, monkeypatch):
+    """A room is an area of Home Assistant, with what Home Assistant has in it: no second list. A wall display has a
+    Home page of its own: rooms whole, single things from any room or from none, and what it leaves out. A tap
+    switches what an admin chose for a display, by its kind or on the admin's word, and nothing else."""
     calls = []
     monkeypatch.setattr(ha, "_call", _fake_ha(calls))
     asked = []
 
     def registries():
         asked.append(1)
-        return [[{"area_id": "living_room", "name": "Living room"}, {"area_id": "attic", "name": "Attic"}],
+        return [[{"area_id": "living_room", "name": "Living room"}, {"area_id": "attic", "name": "Attic"}, {"area_id": "hall", "name": "Hall"}],
                 [{"id": "dev_lock", "area_id": "living_room"}],
                 [{"entity_id": "light.kitchen", "area_id": "living_room"}, {"entity_id": "sensor.living_temp", "area_id": "living_room"},
                  {"entity_id": "lock.front_door", "device_id": "dev_lock"},                                      # in its device's area
                  {"entity_id": "scene.movie", "area_id": "living_room", "hidden_by": "user"},                   # hidden in Home Assistant
                  {"entity_id": "switch.heater", "area_id": "living_room", "entity_category": "config"},        # kept aside there
-                 {"entity_id": "light.not_there", "area_id": "living_room"}, {"entity_id": "light.elsewhere"}]]
+                 {"entity_id": "binary_sensor.garage", "area_id": "hall"}, {"entity_id": "sensor.remote_battery", "area_id": "hall"},
+                 {"entity_id": "light.not_there", "area_id": "living_room"}, {"entity_id": "light.elsewhere"},
+                 {"entity_id": "binary_sensor.sink_leak"}]]                                                      # in no area; a person is not in the registry at all
     monkeypatch.setattr(ha, "_registries", registries)
     ha.forget(devices=True)
     assert client.get("/api/ha/rooms").json() == {"enabled": False, "rooms": [], "canEdit": False}
     client.post("/api/ha/settings", json={"url": "http://ha.lan:8123/", "token": "s3cret-token"})
+    # the rooms, each with how many things it shows as its own
     assert client.get("/api/ha/rooms").json() == {"enabled": True, "canEdit": True, "rooms": [
-        {"id": "attic", "name": "Attic", "count": 0, "on": False}, {"id": "living_room", "name": "Living room", "count": 3, "on": False}]}
+        {"id": "attic", "name": "Attic", "count": 0}, {"id": "hall", "name": "Hall", "count": 1}, {"id": "living_room", "name": "Living room", "count": 3}]}
     assert len(asked) == 1 and client.get("/api/ha/rooms").status_code == 200 and len(asked) == 1  # the registries are kept a while
-    # the room as it is by itself: what is switched before what is only read; nothing is switched before an admin put it on a display
+    # a room as it is by itself: what is switched before what is only read; nothing is switched before an admin chose it for a display
     d = client.get("/api/ha/rooms/living_room").json()
-    assert d["enabled"] and d["name"] == "Living room" and d["on"] is False
-    assert [(i["id"], i["control"]) for i in d["items"]] == [("light.kitchen", False), ("lock.front_door", False), ("sensor.living_temp", False),
-                                                             ("switch.heater", False)]
+    assert d["enabled"] and d["name"] == "Living room"
+    assert [(i["id"], i["control"], i["tap"], i["canTap"]) for i in d["items"]] == [
+        ("light.kitchen", False, True, True), ("lock.front_door", False, False, True), ("sensor.living_temp", False, False, False),
+        ("switch.heater", False, False, True)]
     assert d["items"][0]["light"]["brightness"] == 50 and d["items"][0]["light"]["dims"] is True and d["items"][2]["text"] == "21.5°C"
-    # what Home Assistant keeps aside is shown with its device and is no tile of the room; a device's things say which device
+    # what Home Assistant keeps aside is shown with its device and is no tile; a device's things say which device
     assert [i.get("aside", False) for i in d["items"]] == [False, False, False, True] and d["items"][1]["device"] == "dev_lock"
     assert client.get("/api/ha/rooms/nowhere").status_code == 404
+    # for an admin to pick from: what a room leaves out too, and what is in no room
+    assert [(i["id"], i["own"]) for i in client.get("/api/ha/rooms/hall").json()["items"]] == [("binary_sensor.garage", True)]
+    assert [(i["id"], i["own"]) for i in client.get("/api/ha/rooms/hall?edit=1").json()["items"]] == [("binary_sensor.garage", True), ("sensor.remote_battery", False)]
+    assert [(i["id"], i["own"]) for i in client.get("/api/ha/rooms/-?edit=1").json()["items"]] == [("binary_sensor.sink_leak", True), ("person.alex", False)]
     assert client.post("/api/ha/light.kitchen/toggle").status_code == 403
-    # an admin puts it on a display: the light is switched by a tap, the lock only shown
-    assert client.put("/api/ha/rooms/nowhere", json={}).status_code == 404
-    assert client.put("/api/ha/rooms/living_room", json={"entities": {"light.kitchen": "dance"}}).status_code == 400
-    assert client.put("/api/ha/rooms/living_room", json={"entities": ["light.kitchen"]}).status_code == 400
-    assert client.put("/api/ha/rooms/living_room", json={}).json() == {"id": "living_room", "name": "Living room", "on": True, "entities": {}}
-    assert [r["on"] for r in client.get("/api/ha/rooms").json()["rooms"]] == [False, True]
-    d = client.get("/api/ha/rooms/living_room").json()
-    assert d["on"] and [(i["id"], i["control"]) for i in d["items"]] == [("light.kitchen", True), ("lock.front_door", False), ("sensor.living_temp", False),
-                                                                         ("switch.heater", False)]
+    # by its kind: a script picked for a display is run by a tap, a lock or a cover is only shown, a device's own setting too
+    assert ha._tap("script.good_night", False) and not ha._tap("lock.back_door", False) and not ha._tap("cover.blind", False) and not ha._tap("switch.child_lock", True)
+    # a display is known by the app password it signed in with; a browser has no Home page of its own
+    assert client.get("/api/ha/display").status_code == 400 and client.put("/api/ha/display", json={"rooms": ["living_room"]}).status_code == 400
+    wall = _a_display(client)
+    assert wall("GET", "/api/ha/display").json() == {"enabled": True, "live": False, "rooms": [], "things": [], "not": [], "items": []}
+    assert wall("PUT", "/api/ha/display", json={"rooms": "living_room"}).status_code == 400
+    assert wall("PUT", "/api/ha/display", json={"things": ["Light Kitchen"]}).status_code == 400
+    # the living room whole but for its lock, the garage door of the hall, and a person, who is in no room: kept as it
+    # counts (a room that is not there, a thing its room shows anyway, a thing that is not there, a thing never shown)
+    d = wall("PUT", "/api/ha/display", json={"rooms": ["living_room", "nowhere"], "things": ["binary_sensor.garage", "light.kitchen", "person.alex", "light.gone"],
+                                             "not": ["lock.front_door", "sensor.remote_battery"]}).json()
+    assert (d["rooms"], d["things"], d["not"]) == (["living_room"], ["binary_sensor.garage", "person.alex"], ["lock.front_door"])
+    assert [(i["id"], i["room"], i["area"], i["control"]) for i in d["items"]] == [
+        ("light.kitchen", "Living room", "living_room", True), ("sensor.living_temp", "Living room", "living_room", False),
+        ("switch.heater", "Living room", "living_room", False), ("binary_sensor.garage", "Hall", "hall", False), ("person.alex", "", "-", False)]
+    assert d["items"][2]["aside"] is True and wall("GET", "/api/ha/display").json() == d
     assert client.get("/api/ha").json()["items"] == []  # the card has none of it
+    # an admin chose it for a display: the light is switched by a tap; the lock is not on it, a device's setting is only shown
     assert client.post("/api/ha/light.kitchen/toggle").status_code == 200
-    assert client.post("/api/ha/lock.front_door/off").status_code == 403   # in the room, only shown
-    assert client.post("/api/ha/switch.heater/toggle").status_code == 403  # a setting of its device: shown, not switched
+    assert client.post("/api/ha/lock.front_door/off").status_code == 403 and client.post("/api/ha/switch.heater/toggle").status_code == 403
     assert client.post("/api/ha/light.kitchen/set", json={"brightness": 30}).status_code == 200
     assert ("POST", "/api/services/light/turn_on", {"entity_id": "light.kitchen", "brightness_pct": 30}) in calls
     assert client.post("/api/ha/light.kitchen/set", json={"brightness": 0}).status_code == 400
-    # the admin's picker: what the room leaves out too, each with how the room has it
-    e = client.get("/api/ha/rooms/living_room?edit=1").json()["items"]
-    assert [(i["id"], i["how"], i["taps"]) for i in e] == [("light.kitchen", "tap", True), ("lock.front_door", "show", True),
-                                                             ("sensor.living_temp", "show", False), ("switch.heater", "show", True)]
-    # the admin's word: the lock and the heater by a tap, the light left out; an entity of another area is not kept
-    r = client.put("/api/ha/rooms/living_room", json={"entities": {"lock.front_door": "tap", "switch.heater": "tap", "light.kitchen": "hide", "light.elsewhere": "tap",
-                                                                    "sensor.living_temp": "show"}})   # as the room has it by itself: not kept
-    assert r.json()["entities"] == {"lock.front_door": "tap", "switch.heater": "tap", "light.kitchen": "hide"}
-    d = client.get("/api/ha/rooms/living_room").json()
-    assert [(i["id"], i["control"]) for i in d["items"]] == [("lock.front_door", True), ("sensor.living_temp", False), ("switch.heater", True)]
+    assert client.get("/api/ha/rooms/living_room").json()["items"][0]["control"] is True
+    # the admin's word: the lock and the heater by a tap (a word that says what the kind does is not kept); a sensor has nothing to tap
+    assert client.put("/api/ha/taps", json={"sensor.living_temp": True}).status_code == 400 and client.put("/api/ha/taps", json={"lock.front_door": "yes"}).status_code == 400
+    assert client.put("/api/ha/taps", json={"lock.front_door": True, "switch.heater": True, "light.kitchen": True}).json() == {"taps": {"lock.front_door": True, "switch.heater": True}}
     assert client.post("/api/ha/switch.heater/toggle").status_code == 200
-    assert client.post("/api/ha/light.kitchen/toggle").status_code == 403 and client.post("/api/ha/light.elsewhere/toggle").status_code == 403
+    assert client.post("/api/ha/lock.front_door/off").status_code == 403   # still on no display
+    d = wall("PUT", "/api/ha/display", json={"rooms": ["living_room"], "things": ["binary_sensor.garage"]}).json()
+    assert [(i["id"], i["control"]) for i in d["items"]] == [("light.kitchen", True), ("lock.front_door", True), ("sensor.living_temp", False), ("switch.heater", True),
+                                                             ("binary_sensor.garage", False)]
     assert client.post("/api/ha/lock.front_door/off").status_code == 200
-    # a viewer's display shows the room and switches nothing, and only an admin puts a room on a display or changes it
+    assert client.put("/api/ha/taps", json={"light.kitchen": False}).json()["taps"]["light.kitchen"] is False
+    assert client.post("/api/ha/light.kitchen/toggle").status_code == 403 and wall("GET", "/api/ha/display").json()["items"][0]["control"] is False
+    assert client.put("/api/ha/taps", json={"light.kitchen": None}).json() == {"taps": {"lock.front_door": True, "switch.heater": True}}
+    # a viewer's display: what the rooms show by themselves to choose from, nothing switched, and none of the admin's part
     testing.add_account(client, {"name": "kid", "password": "secret123", "role": "viewer"})
+    testing.add_account(client, {"name": "pat", "password": "secret123", "role": "editor"})
     client.post("/api/auth/logout")
     assert client.post("/api/auth/login", json={"name": "kid", "password": "secret123"}).status_code == 200
     got = client.get("/api/ha/rooms").json()
-    assert got["canEdit"] is False and [r["id"] for r in got["rooms"]] == ["attic", "living_room"]
-    assert not any(i["control"] for i in client.get("/api/ha/rooms/living_room").json()["items"])
+    assert got["canEdit"] is False and [r["id"] for r in got["rooms"]] == ["attic", "hall", "living_room"]
+    kids = _a_display(client, "Kid's room")
+    d = kids("PUT", "/api/ha/display", json={"rooms": ["living_room"], "things": ["binary_sensor.garage", "person.alex", "sensor.remote_battery"]}).json()
+    assert d["things"] == ["binary_sensor.garage"] and len(d["items"]) == 5 and not any(i["control"] for i in d["items"])
     assert client.post("/api/ha/lock.front_door/off").status_code == 403
-    assert client.put("/api/ha/rooms/living_room", json={}).status_code == 403 and client.get("/api/ha/rooms/living_room?edit=1").status_code == 403
-    assert client.delete("/api/ha/rooms/living_room").status_code == 403
-    # taken off the displays: nothing is switched in it any more
+    assert client.get("/api/ha/rooms/living_room?edit=1").status_code == 403 and client.get("/api/ha/rooms/-").status_code == 403
+    assert client.put("/api/ha/taps", json={"lock.front_door": False}).status_code == 403
+    # an editor's display switches what an admin chose for a display, and an editor's own choice lets nothing be switched
     client.post("/api/auth/logout")
-    assert client.post("/api/auth/login", json={"name": "alex", "password": "secret123"}).status_code == 200
-    assert client.delete("/api/ha/rooms/living_room").json() == {"ok": True} and client.delete("/api/ha/rooms/living_room").status_code == 404
-    assert client.post("/api/ha/lock.front_door/off").status_code == 403
-
+    assert client.post("/api/auth/login", json={"name": "pat", "password": "secret123"}).status_code == 200
+    pats = _a_display(client, "Pat's desk")
+    d = pats("PUT", "/api/ha/display", json={"rooms": ["living_room"]}).json()
+    assert [(i["id"], i["control"]) for i in d["items"]][:2] == [("light.kitchen", True), ("lock.front_door", True)]
+    assert pats("POST", "/api/ha/light.kitchen/toggle").status_code == 200
+    # the admin's display is revoked: its choice goes with its app password, and nothing is switched any more
+    pid = next(r["id"] for r in shared_db.q("SELECT id FROM ios_app_passwords WHERE label = %s", ("Kitchen wall",)))
+    shared_db.ex("DELETE FROM ios_app_passwords WHERE id = %s", (pid,))
+    ha.reload()
+    assert not any(i["control"] for i in pats("GET", "/api/ha/display").json()["items"])
+    assert pats("POST", "/api/ha/light.kitchen/toggle").status_code == 403
 
 
 def test_a_media_player(client, monkeypatch):
@@ -257,7 +301,7 @@ def test_a_media_player(client, monkeypatch):
 def test_a_purifier_and_what_else_is_set(client, monkeypatch):
     """A wall display's panels: an air purifier (a fan) with its speed, its modes and its swing, and its own settings and
     filter beside it; a thermostat's swing and humidity; a light's white and color; a vacuum; a select and a number.
-    Each checked against what the entity offers, and only where the room lets a tap in."""
+    Each checked against what the entity offers, and only where a tap is let in."""
     calls = []
     states = {s["entity_id"]: s for s in [
         {"entity_id": "fan.purifier", "state": "on", "attributes": {"friendly_name": "Purifier", "supported_features": 1 | 2 | 8 | 16 | 32, "percentage": 33,
@@ -302,9 +346,9 @@ def test_a_purifier_and_what_else_is_set(client, monkeypatch):
     monkeypatch.setattr(ha.time, "sleep", lambda s: None)
     ha.forget(devices=True)
     client.post("/api/ha/settings", json={"url": "http://ha.lan:8123", "token": "s3cret-token"})
-    assert client.get("/api/ha/rooms").json()["rooms"] == [{"id": "den", "name": "Den", "count": 7, "on": False}]   # its own things: not the purifier's settings
-    assert client.put("/api/ha/rooms/den", json={}).status_code == 200
-    by = {i["id"]: i for i in client.get("/api/ha/rooms/den").json()["items"]}
+    assert client.get("/api/ha/rooms").json()["rooms"] == [{"id": "den", "name": "Den", "count": 7}]   # its own things: not the purifier's settings
+    wall = _a_display(client)
+    by = {i["id"]: i for i in wall("PUT", "/api/ha/display", json={"rooms": ["den"]}).json()["items"]}
     assert "sensor.purifier_signal" not in by    # a signal strength is nobody's business on a wall
     assert by["fan.purifier"]["fan"] == {"speed": 33, "step": 33.333, "canSpeed": True, "oscillating": False, "canOscillate": True, "direction": None, "canDirection": False,
                                          "preset": "auto", "presets": ["auto", "sleep"]}
@@ -330,9 +374,17 @@ def test_a_purifier_and_what_else_is_set(client, monkeypatch):
     assert client.post("/api/ha/fan.purifier/set", json={"direction": "reverse"}).status_code == 400   # it turns one way only
     assert client.post("/api/ha/fan.purifier/set", json={}).status_code == 400
     # the admin lets the display into its settings
-    assert client.put("/api/ha/rooms/den", json={"entities": {"select.purifier_display": "tap", "switch.purifier_child_lock": "tap", "sensor.purifier_filter": "hide"}}).status_code == 200
-    by = {i["id"]: i for i in client.get("/api/ha/rooms/den").json()["items"]}
+    assert client.put("/api/ha/taps", json={"select.purifier_display": True, "switch.purifier_child_lock": True}).status_code == 200
+    by = {i["id"]: i for i in wall("PUT", "/api/ha/display", json={"rooms": ["den"], "not": ["sensor.purifier_filter"]}).json()["items"]}
     assert by["select.purifier_display"]["control"] and by["switch.purifier_child_lock"]["control"] and "sensor.purifier_filter" not in by
+    # a display with the purifier alone, not its room: its own settings and its filter come with it, the room's other things do not
+    desk = _a_display(client, "Desk")
+    d = desk("PUT", "/api/ha/display", json={"things": ["fan.purifier"]}).json()
+    assert [(i["id"], i.get("aside", False)) for i in d["items"]] == [("fan.purifier", False), ("switch.purifier_child_lock", True), ("select.purifier_display", True),
+                                                                      ("sensor.purifier_filter", True)]
+    d = desk("PUT", "/api/ha/display", json={"things": ["fan.purifier"], "not": ["sensor.purifier_filter", "light.lamp"]}).json()
+    assert d["not"] == ["sensor.purifier_filter"] and [i["id"] for i in d["items"]] == ["fan.purifier", "switch.purifier_child_lock", "select.purifier_display"]
+    assert desk("PUT", "/api/ha/display", json={}).json()["items"] == []
     assert client.post("/api/ha/select.purifier_display/set", json={"option": "off"}).status_code == 200
     assert did("select", "select_option", entity_id="select.purifier_display", option="off")
     assert client.post("/api/ha/select.purifier_display/set", json={"option": "disco"}).status_code == 400

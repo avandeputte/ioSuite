@@ -224,20 +224,23 @@ this day, last night's sleep…).
   to every open page (server-sent events) when something on the card or one of the alerts changes, so a light switched
   at the wall shows within a second; without the
   websocket (HA_FEED=0) the states come in one call kept five seconds.
-- **Rooms for the wall displays**: a wall display (the [ioWall](https://github.com/avandeputte/iosuite-apps/tree/main/iowall)
-  tablet) has a Home page of its own for the room it hangs in. The rooms are Home Assistant's own areas, with what it has in each (`/api/ha/rooms`), so there is no second
-  list to keep: a room shows what people use of its area (the lights, the thermostat, the players, the room's
-  temperature, its doors and windows). An admin picks the room
-  on the display, which is what lets the displays switch in it: lights, switches, fans, players and thermostats by a
-  tap, a lock or a cover only when the admin says so there; the admin may also hide an entity or show one more, room
-  by room. A light that dims takes a brightness, and a media player shows
+- **A wall display's own Home page**: a wall display (the [ioWall](https://github.com/avandeputte/iosuite-apps/tree/main/iowall)
+  tablet) has a Home page of its own (`/api/ha/display`, kept by the app password it signed in with): the rooms it
+  shows whole, and single things from any other room or from none, so a display that hangs between two rooms has
+  things of both. The rooms are Home Assistant's own areas, with what it has in each (`/api/ha/rooms`), so there is no
+  second list to keep: a whole room shows what people use of its area (the lights, the thermostat, the players, the
+  room's temperature, its doors and windows) and goes on following Home Assistant, less what the display leaves out.
+  An admin choosing for a display is what lets the displays switch what it shows: lights, switches, fans, players and
+  thermostats by a tap, as is a script or a button picked for it; a lock or a cover only when the admin says so
+  there (`/api/ha/taps`). Anyone else
+  chooses among what the rooms show by themselves, and switches what an admin chose. A light that dims takes a brightness, and a media player shows
   what it plays, with its picture (fetched by this server, with the token), play, pause, skip and volume.
   A display sets more than on and off (`/api/ha/<entity>/set`, each checked against what the entity itself offers): a
   fan's or an air purifier's speed, mode, swing and direction; a thermostat's temperature or range, mode, fan, preset,
   swing and humidity; a light's white, color and effect; a cover's position and tilt; a player's source, sound, mute,
   shuffle and repeat; a humidifier, a vacuum, a water heater, a select, a number. What Home Assistant keeps aside on a
-  device (its settings and upkeep: a purifier's child lock, its display, what is left of its filter) is no tile of the
-  room: a display shows it with its device, and sets it only once the admin says so in the room.
+  device (its settings and upkeep: a purifier's child lock, its display, what is left of its filter) is no tile:
+  a display shows it with its device, and sets it only once the admin says so.
 - **Ask Home Assistant**: Home Assistant's voice assistant (Assist), typed or spoken, for everyone signed in. A
   microphone by the search box, on the Home card and on the wall display opens a panel that listens until a pause,
   shows what Home Assistant heard and what it answers, and reads the answer aloud; the search box offers "Ask" for
@@ -383,7 +386,6 @@ iosuite set iostart HA_FEED 0    # no value: back to the default
 | `WEATHER_LOCATION`, `WEATHER_LOCATION_NAME` | the place Settings › Home page › Weather picked (AccuWeather's own key for it, and its name): that screen writes them |
 | `HA_URL` | where Home Assistant answers (`http://homeassistant.local:8123`); its token is under Settings › Keys |
 | `HA_NAME`, `HA_ENTITIES` | what Home Assistant calls the house and the things picked in Settings › Home page › Home Assistant: that screen writes them |
-| `HA_ROOMS` | the Home Assistant areas an admin put on a wall display, each with what the admin changed in it (an entity hidden, shown, or switched by a tap): a display's Settings › Room writes them |
 | `HA_BUILTIN_ALERTS` | show the warnings Home Assistant itself raises (`1` or `0`; on by default) |
 | `HA_ASSIST`, `HA_ASSIST_SPEAK`, `HA_ASSIST_PIPELINE` | Home Assistant's voice assistant on the page (`1` or `0`; on by default), its answers read aloud (`1` or `0`; on by default), and which assistant answers (empty: the one Home Assistant prefers): Settings › Home page writes them |
 | `SITE_ICONS` | fetch the bookmarked sites' icons (`1` or `0`; on by default) |
