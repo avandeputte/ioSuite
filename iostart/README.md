@@ -231,7 +231,8 @@ this day, last night's sleep…).
   second list to keep: a whole room shows what people use of its area (the lights, the thermostat, the players, the
   room's temperature, its doors and windows) and goes on following Home Assistant, less what the display leaves out.
   An admin choosing for a display is what lets the displays switch what it shows: lights, switches, fans, players and
-  thermostats by a tap, a lock, a cover or a script only when the admin says so there (`/api/ha/taps`). Anyone else
+  thermostats by a tap, as is a script or a button picked for it; a lock or a cover only when the admin says so
+  there (`/api/ha/taps`). Anyone else
   chooses among what the rooms show by themselves, and switches what an admin chose. A light that dims takes a brightness, and a media player shows
   what it plays, with its picture (fetched by this server, with the token), play, pause, skip and volume.
   A display sets more than on and off (`/api/ha/<entity>/set`, each checked against what the entity itself offers): a

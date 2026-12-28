@@ -179,10 +179,10 @@ def test_rooms_and_a_wall_displays_own_page(client, monkeypatch):
                  {"entity_id": "binary_sensor.sink_leak"}]]                                                      # in no area; a person is not in the registry at all
     monkeypatch.setattr(ha, "_registries", registries)
     ha.forget(devices=True)
-    assert client.get("/api/ha/rooms").json() == {"enabled": False, "rooms": [], "loose": 0, "canEdit": False}
+    assert client.get("/api/ha/rooms").json() == {"enabled": False, "rooms": [], "canEdit": False}
     client.post("/api/ha/settings", json={"url": "http://ha.lan:8123/", "token": "s3cret-token"})
-    # the rooms, each with how many things it shows as its own, and what is in no room (a leak sensor; a person is no thing of a room)
-    assert client.get("/api/ha/rooms").json() == {"enabled": True, "canEdit": True, "loose": 1, "rooms": [
+    # the rooms, each with how many things it shows as its own
+    assert client.get("/api/ha/rooms").json() == {"enabled": True, "canEdit": True, "rooms": [
         {"id": "attic", "name": "Attic", "count": 0}, {"id": "hall", "name": "Hall", "count": 1}, {"id": "living_room", "name": "Living room", "count": 3}]}
     assert len(asked) == 1 and client.get("/api/ha/rooms").status_code == 200 and len(asked) == 1  # the registries are kept a while
     # a room as it is by itself: what is switched before what is only read; nothing is switched before an admin chose it for a display
@@ -200,6 +200,8 @@ def test_rooms_and_a_wall_displays_own_page(client, monkeypatch):
     assert [(i["id"], i["own"]) for i in client.get("/api/ha/rooms/hall?edit=1").json()["items"]] == [("binary_sensor.garage", True), ("sensor.remote_battery", False)]
     assert [(i["id"], i["own"]) for i in client.get("/api/ha/rooms/-?edit=1").json()["items"]] == [("binary_sensor.sink_leak", True), ("person.alex", False)]
     assert client.post("/api/ha/light.kitchen/toggle").status_code == 403
+    # by its kind: a script picked for a display is run by a tap, a lock or a cover is only shown, a device's own setting too
+    assert ha._tap("script.good_night", False) and not ha._tap("lock.back_door", False) and not ha._tap("cover.blind", False) and not ha._tap("switch.child_lock", True)
     # a display is known by the app password it signed in with; a browser has no Home page of its own
     assert client.get("/api/ha/display").status_code == 400 and client.put("/api/ha/display", json={"rooms": ["living_room"]}).status_code == 400
     wall = _a_display(client)
@@ -241,7 +243,7 @@ def test_rooms_and_a_wall_displays_own_page(client, monkeypatch):
     client.post("/api/auth/logout")
     assert client.post("/api/auth/login", json={"name": "kid", "password": "secret123"}).status_code == 200
     got = client.get("/api/ha/rooms").json()
-    assert got["canEdit"] is False and got["loose"] == 0 and [r["id"] for r in got["rooms"]] == ["attic", "hall", "living_room"]
+    assert got["canEdit"] is False and [r["id"] for r in got["rooms"]] == ["attic", "hall", "living_room"]
     kids = _a_display(client, "Kid's room")
     d = kids("PUT", "/api/ha/display", json={"rooms": ["living_room"], "things": ["binary_sensor.garage", "person.alex", "sensor.remote_battery"]}).json()
     assert d["things"] == ["binary_sensor.garage"] and len(d["items"]) == 5 and not any(i["control"] for i in d["items"])

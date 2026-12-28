@@ -144,13 +144,12 @@ def _display(request: Request) -> int:
 
 @router.get("/api/ha/rooms", dependencies=[access.signed_in])
 async def ha_rooms(request: Request):
-    """Home Assistant's areas, as rooms for a wall display to pick from: {enabled, rooms: [{id, name, count}], loose,
-    canEdit}. loose (admins): how many things Home Assistant has in no area, a room to pick from too (its id: "-")."""
+    """Home Assistant's areas, as rooms for a wall display to pick from: {enabled, rooms: [{id, name, count}],
+    canEdit}. canEdit (admins): what a room leaves out by itself can be picked too, and what is in no room (the room
+    "-"), and the word on what a tap switches is theirs."""
     if not ha.enabled():
-        return {"enabled": False, "rooms": [], "loose": 0, "canEdit": False}
-    admin = _is_admin(request)
-    return {"enabled": True, "rooms": await run_in_threadpool(_ha, ha.rooms), "loose": await run_in_threadpool(_ha, ha.loose) if admin else 0,
-            "canEdit": admin}
+        return {"enabled": False, "rooms": [], "canEdit": False}
+    return {"enabled": True, "rooms": await run_in_threadpool(_ha, ha.rooms), "canEdit": _is_admin(request)}
 
 
 @router.get("/api/ha/rooms/{room_id}", dependencies=[access.signed_in])

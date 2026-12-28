@@ -19,7 +19,7 @@ configuration entities).
 A wall display has a Home page of its own (display(), save_display()): the rooms it shows whole, which go on
 following Home Assistant, and single things picked from anywhere, a room or none; a display that hangs between two
 rooms has things of both. An admin's choice for a display is what lets the displays switch what it shows: the lights,
-switches, fans, players and thermostats by themselves, a lock, a cover or a script only on the admin's word (save_taps).
+switches, fans, players and thermostats by themselves, a lock or a cover only on the admin's word (save_taps).
 
 Home Assistant is on the local network and quick: all its states are fetched in one call and kept STATES_TTL seconds
 here, so a houseful of open pages refreshing at once costs one call. The settings come from the database once every
@@ -712,10 +712,10 @@ _ROOM_KINDS = ("light", "switch", "fan", "scene", "media_player", "climate", "co
 _ROOM_SENSORS = {"sensor": ("temperature", "humidity", "carbon_dioxide", "pm25", "aqi", "illuminance"),
                  "binary_sensor": ("door", "window", "garage_door", "opening", "motion", "occupancy", "presence", "smoke", "gas", "moisture",
                                    "carbon_monoxide", "lock")}
-# and what a display may switch by itself of what an admin chose for it; a lock, a cover, a script take the admin's own
-# word (save_taps)
+# and what a display may switch by itself of what an admin chose for it (a script or a button is in no room by itself:
+# an admin picked it to be run from there); a lock or a cover takes the admin's own word (save_taps)
 _ROOM_TAPS = ("light", "switch", "fan", "scene", "media_player", "climate", "humidifier", "vacuum", "input_boolean",
-              "water_heater", "select", "input_select", "number", "input_number")
+              "water_heater", "select", "input_select", "number", "input_number", "script", "button", "input_button")
 # What Home Assistant keeps aside on a device (its settings, its upkeep: a purifier's child lock, its display, how much
 # of its filter is left) is no tile: it is shown with its device, and set there only on the admin's word.
 # Of those, by themselves: the settings, and the readings in percent or in time. A signal strength or an address is not.
@@ -792,7 +792,7 @@ def _can_tap(entity_id: str) -> bool:
 
 def _tap(entity_id: str, aside: bool) -> bool:
     """A tap switches the entity where an admin chose it for a display: the admin's word for it (save_taps), else by
-    its kind. What Home Assistant keeps aside on a device, a lock, a cover, a script: never by itself."""
+    its kind. What Home Assistant keeps aside on a device, a lock, a cover: never by itself."""
     said = _saved()["taps"].get(entity_id)
     if said is not None:
         return said and _can_tap(entity_id)
@@ -819,19 +819,10 @@ def _in_room(a: dict, every: bool = False) -> list[tuple[dict, bool]]:
     return out
 
 
-def _count(a: dict) -> int:
-    """How many things the room shows as its own (what is shown with a device is not counted)."""
-    return sum(1 for st, _ in _in_room(a) if not a["entities"][st["entity_id"]])
-
-
 def rooms() -> list[dict]:
-    """Home Assistant's areas as rooms for the wall displays to pick from, by name: [{id, name, count}]."""
-    return [{"id": a["id"], "name": a["name"], "count": _count(a)} for a in areas()]
-
-
-def loose() -> int:
-    """How many things of the kinds a room shows Home Assistant has in no area (NO_ROOM, as a room to pick from)."""
-    return _count(_no_room())
+    """Home Assistant's areas as rooms for the wall displays to pick from, by name: [{id, name, count}]. count: how
+    many things the room shows as its own (what is shown with a device is not counted)."""
+    return [{"id": a["id"], "name": a["name"], "count": sum(1 for st, _ in _in_room(a) if not a["entities"][st["entity_id"]])} for a in areas()]
 
 
 def _area(room_id: str) -> dict:
