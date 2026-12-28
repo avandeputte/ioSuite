@@ -143,8 +143,9 @@ this day, last night's sleep…).
   owner has Pair again open. Fonts: TRMNL's own and Inter (iostart/trmnl/fonts, SIL Open Font License).
 - **Your screens on panels Tesserae holds** (Settings › TRMNL › Panels on Tesserae).
   [Tesserae](https://github.com/dmellok/tesserae) is another server for e-ink panels, with firmware of its own for
-  many boards, touch and panels that stay awake. An admin gives its address and a token from its Agent page (kept
-  with the suite's keys and tokens); its panels are then listed, and *Show my screens on it* puts yours on one. The
+  many boards, touch and panels that stay awake. With [ioTesserae](../iotesserae/) in the suite, which installs and
+  runs Tesserae, nothing is typed: the start page finds it. For a Tesserae of your own, an admin gives its address and
+  a token from its Agent page (kept with the suite's keys and tokens). Its panels are then listed, and *Show my screens on it* puts yours on one. The
   start page drives Tesserae through its API: it installs two widgets of its own there, makes a dashboard for the
   panel with the *ioSuite screen* widget filling it, binds it to the panel and has it sent. The panel is then one
   more screen in the list above, with a playlist, layouts, calendars, photos and quiet hours as any other; what it

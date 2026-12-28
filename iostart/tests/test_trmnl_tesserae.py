@@ -270,3 +270,59 @@ def test_the_screens_data_for_a_dashboard_of_its_own(client, held, tmp_path):
     assert got["screen"] == "today" and "error" not in got
     assert t.data.fetch({"screen": "tasks", "device": d["mac"].lower()}, {}, ctx=ctx)["tasks"]
     assert "Add a screen" in t.data.fetch({"device": "02:00:00:00:00:00"}, {}, ctx=ctx)["error"]
+
+
+def test_the_suites_own_tesserae_needs_nothing_typed(client, monkeypatch):
+    """Where the suite runs Tesserae itself (the app ioTesserae), the start page finds it by itself: asked on this
+    machine without a token, and reached by it on this machine when the start page has no other address."""
+    import http.server
+    import threading
+    from iosuite_shared import config as suite_config, inside, suite
+    asked = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            asked.append((self.path, self.headers.get("Authorization")))
+            body = json.dumps({"devices": PANELS}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        port = srv.server_address[1]
+        assert tesserae.own() is None and not tesserae.enabled()             # no such app in this suite
+        assert client.get("/api/trmnl/tesserae").json()["own"] is False
+        suite.register("iotesserae", "ioTesserae", internal_url="http://192.168.1.20:80/tesserae", admin_tool=True)
+        shared_db.set_setting("TESSERAE_PORT", str(port), "iotesserae")
+        # in another copy, on another machine: at that machine, with the token its app keeps
+        monkeypatch.setattr(inside, "runs", lambda app: False)
+        assert tesserae.own() == {"url": f"http://192.168.1.20:{port}", "token": "", "here": False} and not tesserae.enabled()
+        # in this copy
+        monkeypatch.setattr(inside, "runs", lambda app: app == "iotesserae")
+        assert tesserae.own() == {"url": f"http://127.0.0.1:{port}", "token": "", "here": True}
+        assert tesserae.enabled() and tesserae.here() and tesserae.token() == ""
+        monkeypatch.setattr(trmnlserver, "local_address", lambda: None)
+        monkeypatch.setattr(trmnlserver, "address", lambda: None)
+        monkeypatch.setattr(suite_config, "PORT", 8080)
+        s = client.get("/api/trmnl/tesserae").json()
+        assert s["on"] and s["own"] and s["url"] == "" and s["error"] is None and s["reach"] == "http://127.0.0.1:8080"
+        assert [p["id"] for p in s["panels"]] == ["kitchen", "hall"] and asked == [("/api/mcp/devices", None)]
+        # ioTesserae told of a Tesserae elsewhere: there, with its token
+        shared_db.set_setting("ADDRESS", "http://tesserae.example.com:8765/", "iotesserae")
+        credentials.put("iotesserae", "token", "its-token")
+        assert tesserae.own() == {"url": "http://tesserae.example.com:8765", "token": "its-token", "here": False}
+        assert tesserae.reach() is None                                      # that one cannot reach this machine's own address
+        # the start page's own setting names another: that one, with the start page's token
+        client.put("/api/trmnl/tesserae", json={"url": f"http://127.0.0.1:{port}", "token": "tok-9"})
+        assert tesserae.url() == f"http://127.0.0.1:{port}" and tesserae.token() == "tok-9" and not tesserae.here()
+        s = client.get("/api/trmnl/tesserae").json()
+        assert s["own"] is False and asked[-1] == ("/api/mcp/devices", "Bearer tok-9")
+    finally:
+        srv.shutdown()
+        srv.server_close()

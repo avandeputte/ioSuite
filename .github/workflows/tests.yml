@@ -110,7 +110,8 @@ jobs:
           if [ "$PART" = iosuite_shared ]; then extras=test; else extras="$PART,test"; fi
           python -m pip install -q -e ".[$extras]"
           # what the app's manifest says it needs of the system (exiftool, tesseract, …)
-          pkgs="$([ -f "$PART/app.json" ] && python -c "import json,sys; print(' '.join(json.load(open(sys.argv[1])).get('system', [])))" "$PART/app.json" || true)"
+          # (under the name this machine has each by: iosuite_shared.install.choice)
+          pkgs="$(python -c "import sys; from iosuite_shared import install; print(' '.join(install.choice(p) for p in install.system_packages([sys.argv[1]])))" "$PART")"
           # ioDocs' tests draw made-up passports: their zone in its own font (OCR-B), as on a real one
           if [ "$PART" = iodocs ]; then pkgs="$pkgs fonts-ocr-b"; fi
           if [ -n "$pkgs" ]; then sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $pkgs >/dev/null; fi

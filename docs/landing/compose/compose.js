@@ -32,7 +32,8 @@
     {key:"iocontact", name:"ioContact", folder:"contacts", sub:"contacts", what:"contacts", sync:["/dav","/.well-known/","/cal/"]},
     {key:"iohealth", name:"ioHealth", folder:"health", sub:"health", what:"health", sync:["/v1/"]},
     {key:"iodns", name:"ioDNS", folder:"dns", sub:"dns", what:"DNS records", tool:true},
-    {key:"iobackup", name:"ioBackup", folder:"backup", sub:"backup", what:"backups", tool:true}
+    {key:"iobackup", name:"ioBackup", folder:"backup", sub:"backup", what:"backups", tool:true},
+    {key:"iotesserae", name:"ioTesserae", folder:"tesserae", sub:"tesserae", what:"e-ink dashboards", tool:true}
   ];
   // <<< suite: apps
   var IMAGE = "ghcr.io/avandeputte/iosuite";
@@ -359,6 +360,7 @@
       if (plain && hp.mcp !== DOORS.mcp) env.push("MCP_PORT: " + q(hp.mcp));
     }
     if (s.apps.iocontact && s.iocontact.ldap) ports.push(q(s.iocontact.ldapPort + ":3890") + "   # ioContact's LDAP directory for mail apps (read-only)");
+    if (s.apps.iotesserae) ports.push(q("8765:8765") + "   # Tesserae, which ioTesserae runs: its own pages, and where its panels ask");
     if (s.apps.iopix && !two) vols.push(photos);
     if (s.apps.iobackup) vols.push(q((s.iobackup.folder.trim() || under(s, "backups")) + ":/backups") + "   # where a local destination keeps the backups");
     var cmd = ["iosuite", "stack"];
@@ -508,7 +510,8 @@
               text: "Sign in as " + (s.admin.user.trim() || "the admin") + " with the password you chose: it is a suite admin, an admin of every app. " +
                     (s.demo ? "The demo family signs in as morgan, riley, ava or theo, password calloway (Morgan is a suite admin too)." : "Add the family under Settings › People › People.") + where +
                     " Calendar, reminders and contacts accounts, the native apps and widgets use the address for devices, with an app password; each app's Settings › Apps and devices shows what to type." +
-                    (s.apps.iocontact && s.iocontact.ldap ? " ioContact's LDAP directory is on port " + s.iocontact.ldapPort + "." : ""),
+                    (s.apps.iocontact && s.iocontact.ldap ? " ioContact's LDAP directory is on port " + s.iocontact.ldapPort + "." : "") +
+                    (s.apps.iotesserae ? " Tesserae is fetched at the first start (a few minutes, about 1 GB in the data folder) and then answers on port 8765; ioTesserae shows how far it is." : ""),
               code: open.join("\n")});
 
     out.push({title: "Later", head: "on the server",

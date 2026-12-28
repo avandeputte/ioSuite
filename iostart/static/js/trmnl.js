@@ -242,7 +242,8 @@ export async function setTrmnl(el) {
     const SHOWS = { color: 'colour', gray: 'grays', bw: 'black and white' };
     fill(tess,
       h('p', { class: 'muted' }, 'Tesserae is another server for e-ink panels, with its own firmware. A panel it holds can show your screens: the start page makes a dashboard for it in Tesserae and has it sent whenever its picture changes.'),
-      admin ? h('div', { class: 'grid' }, fld('Tesserae’s address', addr), fld('Token', tok)) : null,
+      T.own ? h('p', { class: 'small' }, 'The suite’s own Tesserae is used (the app ioTesserae): nothing to type here.', admin ? ' An address below names another one instead.' : '') : null,
+      admin ? h('div', { class: 'grid' }, fld(T.own ? 'Another Tesserae’s address' : 'Tesserae’s address', addr), fld('Token', tok)) : null,
       admin ? h('div', { class: 'btns left' }, h('button', { class: 'pillbtn primary noic', onclick: async () => {
         try { T = await api('api/trmnl/tesserae', { method: 'PUT', json: { url: addr.value.trim(), ...(tok.value.trim() ? { token: tok.value.trim() } : {}) } }); toast(T.error ? T.error : 'Saved'); drawTess(); } catch (e) { fail(e); }
       } }, 'Save'), T.on && !T.error ? h('span', { class: 'trmnl-state on' }, 'Connected') : null,
