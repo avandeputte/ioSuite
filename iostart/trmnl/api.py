@@ -1,5 +1,7 @@
 """The TRMNL routes: each person's screens and their pushes (iostart/trmnl/push.py), the devices that ask this server
 what to show (iostart/trmnl/server.py), and the plugin's markup and data."""
+import asyncio
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.concurrency import run_in_threadpool
@@ -63,6 +65,33 @@ def trmnl_device_current(request: Request):
     """What a TRMNL device shows now, without moving its playlist on (headers ID and Access-Token): for a client that
     only looks, as TRMNL's own apps do. {status: 200, image_url, filename, refresh_rate, ...}."""
     return _device(trmnlserver.current, request.headers, prefix.base_url(request))
+
+
+@router.get("/api/trmnl/wait", dependencies=[access.public])
+async def trmnl_device_wait(request: Request, timeout: int = 60, have: str = ""):
+    """A device that stays awake holds this open between two looks (headers ID and Access-Token; `have`: the filename
+    of the picture it shows; `timeout`: seconds, at most trmnlserver.WAIT_MAX): it is answered the moment the screen
+    it is at would look different, with that picture ({changed: true, image_url, filename}), else when the time is
+    up ({changed: false}). Not TRMNL's protocol: this server's own, for a client that does not sleep
+    (devices/inky-trmnl)."""
+    base = prefix.base_url(request)
+    try:
+        dev_id, mark, seen = await run_in_threadpool(trmnlserver.wait_begin, request.headers)
+    except trmnlserver.NotFound as e:
+        return JSONResponse({"status": 404, "message": str(e), "detail": str(e)}, status_code=404)
+    loop = asyncio.get_running_loop()
+    end = loop.time() + max(1, min(int(timeout), trmnlserver.WAIT_MAX))
+    look = loop.time()  # the first look is now: what changed while the device was busy drawing
+    while True:
+        if loop.time() >= look or trmnlserver.nudged(dev_id, seen):
+            seen = trmnlserver.nudges(dev_id)
+            got = await run_in_threadpool(trmnlserver.wait_look, dev_id, mark, base, have)
+            if got is not None:
+                return got
+            look = loop.time() + trmnlserver.WAIT_CHECK
+        if loop.time() >= end or await request.is_disconnected():
+            return {"status": 200, "changed": False}
+        await asyncio.sleep(1)
 
 
 @router.post("/api/log", dependencies=[access.public])

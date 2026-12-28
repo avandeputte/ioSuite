@@ -10,6 +10,12 @@ It calls itself a **Seeed reTerminal E1004**, the TRMNL device with the same 13.
 screens in colour at 1600 × 1200 with nothing to set up there. (An Inky Impression 7.3" Spectra 6 calls itself a
 reTerminal E1002.) Settings › TRMNL lists it as a reTerminal E1004; rename it there.
 
+**Always up to date.** A Pi does not sleep, so between two looks the device holds a question open at the start page
+(`/api/trmnl/wait`) and is answered the moment the screen it shows changes: a new event, a task ticked off, the
+weather. The panel is redrawn then, and only then. How often it moves on to the next entry of its playlist is still
+Settings › TRMNL › Looks every. A server other than the start page does not know the question; the device notices
+and looks at its refresh rate alone.
+
 **Hung upright** (portrait): choose it under Settings › TRMNL › the device › Hangs, "Upright, its top to the right"
 or "to the left", whichever side the Inky's top edge went to. The server then lays the screens out standing
 (1200 × 1600) and sends them turned to fit the panel, so nothing changes on the Pi. If the picture comes out upside
@@ -47,6 +53,7 @@ The same command again updates it. Remove it with `... | bash -s -- --uninstall`
 | `rotate` | `180` when the frame hangs upside down as it lies (hung upright: Settings › TRMNL › Hangs instead) |
 | `model` | what it calls itself (`reterminal_e1004` by default for the 13.3") |
 | `id` | the MAC address it is known by (by default Wi-Fi's, else the wired port's) |
+| `live` | `false`: it looks at its refresh rate alone. By default it also asks the start page to say when its screen changes, and shows the change within half a minute |
 | `use_buttons` | `false` leaves the buttons alone (another program uses them) |
 | `[buttons]` | what A to D (top to bottom) do: `next`, `function` (the button function of Settings › TRMNL), or one of TRMNL's `rewind`, `toggle_hold`, `identify`, `restart_playlist`, `sleep`, `send_to_me`. By default A next, B function, C rewind, D toggle_hold |
 

@@ -119,7 +119,7 @@ this day, last night's sleep…).
   humidity, UV, sunrise and sunset, air, warnings, the next twelve hours as a curve with the chance of rain, five
   days in words), the week ahead with each event's time, whole title and whose it is, today's tasks and the week's
   birthdays, and the feeds' headlines on a black card, drawn edge to edge straight in the panel's six inks (no
-  dithered tints); best hung upright. Per device: its name, how often it looks (5 minutes
+  dithered tints); best hung upright. Per device: its name, how often it looks (1 minute
   to once a day), its shades (black and white or 4 grays on a TRMNL, up to 16 grays on a TRMNL X, in color or black
   and white on a reTerminal E1002 or E1004, which run TRMNL's firmware; the E1004's panel stands, and gets its picture
   lying down as the firmware turns it), a picture of each
@@ -133,7 +133,11 @@ this day, last night's sleep…).
   The pictures are drawn in Python
   (iostart/trmnl/draw.py, no browser), from the same markup, laid out as TRMNL's framework does and held against its own
   renders in the tests (tests/trmnl_ref); an unchanged picture keeps its name, so the device does not fetch it again.
-  The device signs its requests (`/api/setup`, `/api/display`, `/api/current_screen`, `/api/log`,
+  A device that does not sleep (a Raspberry Pi with a panel: devices/inky-trmnl) may hold `/api/trmnl/wait` open
+  between two looks: it is answered the moment the screen it is at would look different (its data is read every
+  30 seconds while it waits, and at once when its owner changes its settings), so a change shows without waiting for
+  its next look. That question is this server's own, not TRMNL's.
+  The device signs its requests (`/api/setup`, `/api/display`, `/api/current_screen`, `/api/trmnl/wait`, `/api/log`,
   `/api/trmnl/image/…`, open without a
   sign-in) with a key of its own, kept with the suite's keys and tokens; a reset device gets a new key only while its
   owner has Pair again open. Fonts: TRMNL's own and Inter (iostart/trmnl/fonts, SIL Open Font License).

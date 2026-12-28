@@ -17,7 +17,7 @@ from iostart.news import api as newsapi
 from iostart.trmnl import api as trmnlapi, push as trmnlpush
 
 # a TRMNL e-ink device set to this server (iostart/trmnl/server.py) has no account: it signs its requests with its own key
-TRMNL_DEVICE = {("GET", "/api/setup"), ("GET", "/api/display"), ("GET", "/api/current_screen"), ("POST", "/api/log")}
+TRMNL_DEVICE = {("GET", "/api/setup"), ("GET", "/api/display"), ("GET", "/api/current_screen"), ("GET", "/api/trmnl/wait"), ("POST", "/api/log")}
 
 
 def _device_asks(request) -> bool:

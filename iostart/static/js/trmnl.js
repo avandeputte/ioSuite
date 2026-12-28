@@ -58,7 +58,7 @@ export async function setTrmnl(el) {
   // -- a TRMNL that asks the start page itself (iostart/trmnl/server.py): no TRMNL account, plugin or webhook
   const LAYOUT = { full: 'One screen', '1Lx1R': 'Two, side by side', '1Tx1B': 'Two, one above the other', '1Lx2R': 'One left, two right',
     '2Lx1R': 'Two left, one right', '2Tx1B': 'Two above, one below', '1Tx2B': 'One above, two below', '2x2': 'Four' };
-  const EVERY = (sec) => (sec >= 86400 ? 'day' : sec >= 3600 ? `${sec / 3600} hour${sec > 3600 ? 's' : ''}` : `${sec / 60} minutes`);
+  const EVERY = (sec) => (sec >= 86400 ? 'day' : sec >= 3600 ? `${sec / 3600} hour${sec > 3600 ? 's' : ''}` : sec <= 60 ? 'minute (on mains power)' : sec < 300 ? `${sec / 60} minutes (on mains power)` : `${sec / 60} minutes`);
   const GRAYS = { color: 'In color', 1: 'Black and white', 2: '4 grays', 4: '16 grays' };
   const BUTTON = { sleep: 'Sleeps until the morning', identify: 'Shows which screen it is', restart: 'Starts its turn over', back: 'Goes back one',
     hold: 'Stays on what it shows, or moves on again', send: 'Sends what it shows to your phone', wifi: 'Opens its Wi-Fi setup', none: 'Nothing' };
