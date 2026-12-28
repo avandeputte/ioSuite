@@ -208,6 +208,13 @@
       "byApp": true
     },
     {
+      "name": "TESSERAE_URL",
+      "label": "Tesserae address",
+      "type": "text",
+      "hint": "http://tesserae.local:8765, or wherever it answers, for the screens on its panels. Its token is under Keys and tokens. Set in Settings › TRMNL.",
+      "byApp": true
+    },
+    {
       "name": "HA_NAME",
       "label": "What Home Assistant calls the house",
       "type": "text",

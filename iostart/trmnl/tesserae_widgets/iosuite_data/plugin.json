@@ -1,0 +1,64 @@
+{
+  "tesserae_compat": "1.x",
+  "name": "ioSuite data",
+  "version": "1.0.0",
+  "kind": "widget",
+  "description": "What one of ioSuite's screens is made from, as data for a dashboard's own elements: today (events, tasks, weather), calendar, tasks, papers to renew, health, bills, weather. Meant as the source of a code or data element (key 'iosuite_data', options.screen); placed by itself it only lists what the data holds. It reads as the person a screen added from the start page belongs to (options.device: that screen's name, else the first one), so no key is typed here.",
+  "icon": "ph-squares-four",
+  "supports": {
+    "sizes": [
+      "sm",
+      "md",
+      "lg"
+    ]
+  },
+  "requires": [
+    "network:*"
+  ],
+  "cell_options": [
+    {
+      "name": "screen",
+      "type": "select",
+      "label": "Which data",
+      "default": "today",
+      "choices": [
+        {
+          "value": "today",
+          "label": "Today"
+        },
+        {
+          "value": "calendar",
+          "label": "Calendar"
+        },
+        {
+          "value": "tasks",
+          "label": "Tasks"
+        },
+        {
+          "value": "docs",
+          "label": "Papers to renew"
+        },
+        {
+          "value": "health",
+          "label": "Health"
+        },
+        {
+          "value": "money",
+          "label": "Bills"
+        },
+        {
+          "value": "weather",
+          "label": "Weather"
+        }
+      ]
+    },
+    {
+      "name": "device",
+      "type": "string",
+      "label": "Read as the screen",
+      "default": "",
+      "help": "The name of a screen added from the start page; empty: the first one."
+    }
+  ],
+  "category": "utility"
+}

@@ -52,6 +52,12 @@ framework's screen--portrait, and the markup's portrait: classes and `portrait`)
 the other way, in the panel's own size: no firmware needs to know, and a device turned to the right or the left (its
 top on that side) sees it upright.
 
+A screen Tesserae holds (trmnl/tesserae.py): a panel on Tesserae's firmware shows a dashboard of Tesserae's whose one
+widget asks here as a device does (/api/display, as a model named tesserae_...), in the size of its place on the
+dashboard. Such a device is told nothing by its looks: the start page decides when its playlist moves on (`next` in its
+state, set by trmnl/tesserae.py, which then has Tesserae draw and send the dashboard), and a place taller than wide is
+drawn standing and sent lying, turned to the right, for the widget to turn back.
+
 Left out on purpose: firmware updates (update_firmware, firmware_url). The device keeps the firmware it has; telling
 it to flash one is not something to do untested.
 """
@@ -86,7 +92,7 @@ REFRESH = (60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400)
 WAIT_MAX = 300          # seconds a device that stays awake may hold one question open (wait)
 WAIT_CHECK = 30         # seconds between two looks at what its screen is made from, while it waits
 LOG_KEEP = 20
-PATHS = ("/api/setup", "/api/display", "/api/log", "/api/current_screen", "/api/trmnl/wait", "/api/trmnl/image/")  # what a device asks, without a sign-in (main.py)
+PATHS = ("/api/setup", "/api/display", "/api/log", "/api/current_screen", "/api/trmnl/wait", "/api/trmnl/image/", "/api/trmnl/data/")  # what a device asks, without a sign-in (main.py)
 # what a double press of the device's button does (the firmware's special functions, by the names it knows); "hold"
 # is its guest_mode: here, the screen it shows stays until the next double press
 BUTTON = {"sleep": "sleep", "identify": "identify", "restart": "restart_playlist", "back": "rewind", "hold": "guest_mode",
@@ -109,7 +115,12 @@ MODELS = {
     "m5_papers3": ("M5PaperS3", (4, 2, 1), 1.0),
     "reterminal_e1001": ("reTerminal E1001", (2, 1), 1.0), "reterminal_e1002": ("reTerminal E1002", (COLOR, 1), 1.0),
     "reterminal_e1003": ("reTerminal E1003", (4, 2, 1), 1.8), "reterminal_e1004": ("reTerminal E1004", (COLOR, 1), 1.5385),
+    # a place on a dashboard of Tesserae's (trmnl/tesserae.py), by what the panel it is sent to can show; no scale of
+    # its own: by its width, as any size this server does not know
+    "tesserae_color": ("Tesserae screen", (COLOR, 1), None), "tesserae_gray": ("Tesserae screen", (4, 2, 1), None),
+    "tesserae_bw": ("Tesserae screen", (1, 2), None),
 }
+HELD = "tesserae_"  # the models of a screen Tesserae holds
 
 
 class NotFound(Exception):
@@ -218,6 +229,19 @@ def _dims(headers) -> tuple:
     return max(w, h), min(w, h)
 
 
+def held(d: dict) -> bool:
+    """A screen Tesserae holds: it asks as one of the models named tesserae_..."""
+    return str(d.get("model") or "").startswith(HELD)
+
+
+def _stands(headers) -> bool:
+    """Whether what asks is taller than wide, by the Width and Height it says."""
+    try:
+        return float(headers.get("height") or 0) > float(headers.get("width") or 0) > 0
+    except ValueError:
+        return False
+
+
 def _note(d: dict, headers) -> None:
     """What the device says about itself with every look: battery, signal, firmware, its screen."""
     def num(k):
@@ -245,6 +269,8 @@ def _note(d: dict, headers) -> None:
     if headers.get("width") and (w, h) != (d["width"], d["height"]):
         d["width"], d["height"] = w, h
         _save(d, "width", "height")
+    if held(d):
+        st["upright"] = _stands(headers)
     db.ex("UPDATE prt_trmnl_devices SET seen_at = %s WHERE id = %s", (st["seen"], d["id"]))
     _low_battery(d)
 
@@ -352,7 +378,10 @@ def _look(d: dict, base: str) -> dict:
     left = quiet_left(d)
     pressed = d["state"].get("wake") not in (None, "", "timer")  # its button: show the screen, quiet or not
     if left is None:
-        return _answer(d, _picture(d, base, stay=bool(d["state"].get("hold"))), refresh(d))
+        # a screen Tesserae holds is drawn whenever Tesserae draws its dashboard: its playlist moves on when the
+        # start page says so (`next`, trmnl/tesserae.py), not with every look
+        stay = bool(d["state"].get("hold")) or (held(d) and not d["state"].pop("next", None))
+        return _answer(d, _picture(d, base, stay=stay), refresh(d))
     if pressed:  # from the sleep screen: the screen it is at; from a screen of the playlist: the next, as by day
         return _answer(d, _picture(d, base, stay=bool(d["state"].get("hold")) or d["state"].get("kind") == "quiet"), left)
     if quiet(d)["show"] == "sleep":
@@ -398,6 +427,19 @@ def current(headers, base: str) -> dict:
     return {"status": 200, "image_url": pic["image_url"], "filename": pic["filename"],
             "refresh_rate": PENDING_EVERY if d["owner"] is None else refresh(d), "reset_firmware": False, "update_firmware": False,
             "firmware_url": None, "special_function": BUTTON.get(d["settings"].get("button"), "sleep")}
+
+
+def data(headers, screen: str) -> dict:
+    """GET /api/trmnl/data/<screen>: what one of the suite's screens is made from (trmnl.build), read as the device's
+    owner, for a client that draws it itself (a dashboard of Tesserae's: trmnl/tesserae.py)."""
+    d = _device(headers)
+    if d["owner"] is None or screen not in trmnl.SCREENS:
+        raise NotFound("No such screen, or this device is not anyone's yet")
+    conf = trmnlpush.settings(d["owner"])
+    try:
+        return trmnl.build(_asker(d), screen, conf["tz"], conf["clock"] == 24)
+    except Invalid:
+        raise NotFound("This screen cannot read your ioSuite any more: open the start page, Settings › TRMNL, and save it again") from None
 
 
 # ---- a device that stays awake (on mains power) -------------------------------------------------------------------
@@ -551,13 +593,16 @@ def grays(d: dict):
 
 def scale(d: dict) -> float:
     known = MODELS.get(d["model"])
-    if known:
+    if known and known[2]:
         return known[2]
     return 1.0 if d["width"] <= 1000 else d["width"] / 1040
 
 
 def turn(d: dict) -> str:
-    """"right" or "left": the device hangs upright, its top to that side; "" as it lies."""
+    """"right" or "left": the device hangs upright, its top to that side; "" as it lies. A screen Tesserae holds:
+    by the shape of its place on the dashboard, as it last asked."""
+    if held(d):
+        return TURNS[0] if d["state"].get("upright") else ""
     v = d["settings"].get("turn")
     return v if v in TURNS else ""
 
@@ -831,7 +876,7 @@ def public(d: dict, user=None) -> dict:
             "button": d["settings"].get("button") if d["settings"].get("button") in BUTTON else "sleep", "hold": bool(st.get("hold")),
             "clean": bool(d["settings"].get("clean")), "verbose": bool(d["settings"].get("verbose")), "resetting": bool(st.get("reset")),
             "photos": d["settings"].get("photos") or "", "calendars": d["settings"].get("calendars"), "photoLook": photo_look(d), "photoLooks": list(trmnldraw.LOOKS) + [PHOTO_COMPARE],
-            "turn": turn(d)}
+            "turn": turn(d), "held": held(d)}
 
 
 def quiet(d: dict):
@@ -1034,6 +1079,9 @@ def preview(user, dev_id: int, at: int = 0, layout: str = "", screens_: list = N
 def remove(user, dev_id: int) -> None:
     """The device is forgotten: its key goes, and it shows a code again at its next look (it is nobody's)."""
     d = _mine(user, dev_id)
+    if held(d):
+        from iostart.trmnl import tesserae
+        tesserae.let_go(d)
     _drop(d["id"])
     trmnlpush.release(user["id"])
 
