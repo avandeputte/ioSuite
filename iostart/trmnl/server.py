@@ -52,6 +52,12 @@ framework's screen--portrait, and the markup's portrait: classes and `portrait`)
 the other way, in the panel's own size: no firmware needs to know, and a device turned to the right or the left (its
 top on that side) sees it upright.
 
+A screen Tesserae holds (trmnl/tesserae.py): a panel on Tesserae's firmware shows a dashboard of Tesserae's whose one
+widget asks here as a device does (/api/display, as a model named tesserae_...), in the size of its place on the
+dashboard. Such a device is told nothing by its looks: the start page decides when its playlist moves on (`next` in its
+state, set by trmnl/tesserae.py, which then has Tesserae draw and send the dashboard), and a place taller than wide is
+drawn standing and sent lying, turned to the right, for the widget to turn back.
+
 Left out on purpose: firmware updates (update_firmware, firmware_url). The device keeps the firmware it has; telling
 it to flash one is not something to do untested.
 """
@@ -82,9 +88,11 @@ PENDING_MAX = 16        # devices nobody claimed yet (the endpoints are open to 
 PENDING_EVERY = 120     # seconds between a waiting device's looks
 PAIR_AGAIN = 10 * 60    # seconds "Pair again" stays open
 RESEND = 180            # minutes after which an unchanged picture is drawn again anyway
-REFRESH = (300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400)  # seconds a device may sleep between two looks
+REFRESH = (60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400)  # seconds a device may sleep between two looks (the short ones: for one on mains power)
+WAIT_MAX = 300          # seconds a device that stays awake may hold one question open (wait)
+WAIT_CHECK = 30         # seconds between two looks at what its screen is made from, while it waits
 LOG_KEEP = 20
-PATHS = ("/api/setup", "/api/display", "/api/log", "/api/current_screen", "/api/trmnl/image/")  # what a device asks, without a sign-in (main.py)
+PATHS = ("/api/setup", "/api/display", "/api/log", "/api/current_screen", "/api/trmnl/wait", "/api/trmnl/image/", "/api/trmnl/data/")  # what a device asks, without a sign-in (main.py)
 # what a double press of the device's button does (the firmware's special functions, by the names it knows); "hold"
 # is its guest_mode: here, the screen it shows stays until the next double press
 BUTTON = {"sleep": "sleep", "identify": "identify", "restart": "restart_playlist", "back": "rewind", "hold": "guest_mode",
@@ -107,7 +115,12 @@ MODELS = {
     "m5_papers3": ("M5PaperS3", (4, 2, 1), 1.0),
     "reterminal_e1001": ("reTerminal E1001", (2, 1), 1.0), "reterminal_e1002": ("reTerminal E1002", (COLOR, 1), 1.0),
     "reterminal_e1003": ("reTerminal E1003", (4, 2, 1), 1.8), "reterminal_e1004": ("reTerminal E1004", (COLOR, 1), 1.5385),
+    # a place on a dashboard of Tesserae's (trmnl/tesserae.py), by what the panel it is sent to can show; no scale of
+    # its own: by its width, as any size this server does not know
+    "tesserae_color": ("Tesserae screen", (COLOR, 1), None), "tesserae_gray": ("Tesserae screen", (4, 2, 1), None),
+    "tesserae_bw": ("Tesserae screen", (1, 2), None),
 }
+HELD = "tesserae_"  # the models of a screen Tesserae holds
 
 
 class NotFound(Exception):
@@ -216,6 +229,19 @@ def _dims(headers) -> tuple:
     return max(w, h), min(w, h)
 
 
+def held(d: dict) -> bool:
+    """A screen Tesserae holds: it asks as one of the models named tesserae_..."""
+    return str(d.get("model") or "").startswith(HELD)
+
+
+def _stands(headers) -> bool:
+    """Whether what asks is taller than wide, by the Width and Height it says."""
+    try:
+        return float(headers.get("height") or 0) > float(headers.get("width") or 0) > 0
+    except ValueError:
+        return False
+
+
 def _note(d: dict, headers) -> None:
     """What the device says about itself with every look: battery, signal, firmware, its screen."""
     def num(k):
@@ -243,6 +269,8 @@ def _note(d: dict, headers) -> None:
     if headers.get("width") and (w, h) != (d["width"], d["height"]):
         d["width"], d["height"] = w, h
         _save(d, "width", "height")
+    if held(d):
+        st["upright"] = _stands(headers)
     db.ex("UPDATE prt_trmnl_devices SET seen_at = %s WHERE id = %s", (st["seen"], d["id"]))
     _low_battery(d)
 
@@ -350,7 +378,10 @@ def _look(d: dict, base: str) -> dict:
     left = quiet_left(d)
     pressed = d["state"].get("wake") not in (None, "", "timer")  # its button: show the screen, quiet or not
     if left is None:
-        return _answer(d, _picture(d, base, stay=bool(d["state"].get("hold"))), refresh(d))
+        # a screen Tesserae holds is drawn whenever Tesserae draws its dashboard: its playlist moves on when the
+        # start page says so (`next`, trmnl/tesserae.py), not with every look
+        stay = bool(d["state"].get("hold")) or (held(d) and not d["state"].pop("next", None))
+        return _answer(d, _picture(d, base, stay=stay), refresh(d))
     if pressed:  # from the sleep screen: the screen it is at; from a screen of the playlist: the next, as by day
         return _answer(d, _picture(d, base, stay=bool(d["state"].get("hold")) or d["state"].get("kind") == "quiet"), left)
     if quiet(d)["show"] == "sleep":
@@ -396,6 +427,94 @@ def current(headers, base: str) -> dict:
     return {"status": 200, "image_url": pic["image_url"], "filename": pic["filename"],
             "refresh_rate": PENDING_EVERY if d["owner"] is None else refresh(d), "reset_firmware": False, "update_firmware": False,
             "firmware_url": None, "special_function": BUTTON.get(d["settings"].get("button"), "sleep")}
+
+
+def data(headers, screen: str) -> dict:
+    """GET /api/trmnl/data/<screen>: what one of the suite's screens is made from (trmnl.build), read as the device's
+    owner, for a client that draws it itself (a dashboard of Tesserae's: trmnl/tesserae.py)."""
+    d = _device(headers)
+    if d["owner"] is None or screen not in trmnl.SCREENS:
+        raise NotFound("No such screen, or this device is not anyone's yet")
+    conf = trmnlpush.settings(d["owner"])
+    try:
+        return trmnl.build(_asker(d), screen, conf["tz"], conf["clock"] == 24)
+    except Invalid:
+        raise NotFound("This screen cannot read your ioSuite any more: open the start page, Settings › TRMNL, and save it again") from None
+
+
+# ---- a device that stays awake (on mains power) -------------------------------------------------------------------
+# TRMNL's protocol has a device ask, sleep and ask again: what it shows is as old as its sleep was long. One that does
+# not sleep (a Raspberry Pi with a panel: devices/inky-trmnl) may hold a question open instead, and is answered the
+# moment the screen it shows would look different: GET /api/trmnl/wait. Its playlist still moves on with its looks
+# (/api/display, every `refresh`); between two looks the screen it is at is kept true.
+
+_nudges = {}  # device id -> a count that goes up when its owner changed something: a waiting device is answered at once
+_waits = {}   # device id -> the last question held open for it (an older one gives way)
+
+
+def nudge(dev_id: int) -> None:
+    _nudges[int(dev_id)] = _nudges.get(int(dev_id), 0) + 1
+
+
+def changed(d: dict) -> bool:
+    """Whether the playlist entry the device is at would be drawn differently now than the picture it has. Nothing is
+    drawn for this: the screens' data alone is read. A photo stays until the playlist moves on; a screen of words
+    (waiting, quiet, identify) and the quiet hours are left alone."""
+    st = d["state"]
+    if d["owner"] is None or st.get("kind") != "playlist" or quiet_left(d) is not None:
+        return False
+    items = playlist(d)
+    at = max(0, st.get("at", 0)) % len(items)
+    item = items[at]
+    if item["screens"] == [PHOTOS]:
+        return False
+    conf = trmnlpush.settings(d["owner"])
+    try:
+        who = _asker(d)
+    except Invalid:
+        return (st.get("shown") or {}).get(str(at), {}).get("digest") != "revoked"
+    if item["screens"] == [BOARD]:
+        digest = _board_digest(d, trmnlboard.data(who, conf["tz"], conf["clock"] == 24))
+    else:
+        digest = _screens_digest(d, item, [(k, trmnl.build(who, k, conf["tz"], conf["clock"] == 24)) for k in item["screens"]])
+    return (st.get("shown") or {}).get(str(at), {}).get("digest") != digest + (f"-{turn(d)}" if turn(d) else "")
+
+
+def wait_begin(headers) -> tuple:
+    """A device starts waiting: (its id, a mark for this question, the count of its nudges now)."""
+    d = _device(headers)
+    if d["owner"] is None:
+        raise NotFound("This screen is not anyone's yet: it has nothing to wait for")
+    _note(d, headers)
+    _save(d, "state")
+    mark = secrets.token_hex(4)
+    _waits[d["id"]] = mark
+    return d["id"], mark, _nudges.get(d["id"], 0)
+
+
+def wait_look(dev_id: int, mark: str, base: str, have: str = ""):
+    """One look for a waiting device: None to keep waiting; {changed: False} when a newer question of the same
+    device took its place, or the device is gone; else the picture it shows now, drawn anew ({changed: True,
+    image_url, filename}): its screen changed, or it shows another picture than the one it says it has (`have`, a
+    filename: its owner set its playlist anew, say)."""
+    d = get(dev_id)
+    if d is None or d["owner"] is None or _waits.get(dev_id) != mark:
+        return {"status": 200, "changed": False}
+    st = d["state"]
+    stale = bool(have) and st.get("kind") == "playlist" and quiet_left(d) is None and (st.get("at", -1) < 0 or st.get("name") != have)
+    if not stale and not changed(d):
+        return None
+    pic = _picture(d, base, stay=True)
+    _save(d, "state")
+    return {"status": 200, "changed": True, **pic}
+
+
+def nudges(dev_id: int) -> int:
+    return _nudges.get(int(dev_id), 0)
+
+
+def nudged(dev_id: int, seen: int) -> bool:
+    return nudges(dev_id) != seen
 
 
 def _zone(d: dict):
@@ -474,13 +593,16 @@ def grays(d: dict):
 
 def scale(d: dict) -> float:
     known = MODELS.get(d["model"])
-    if known:
+    if known and known[2]:
         return known[2]
     return 1.0 if d["width"] <= 1000 else d["width"] / 1040
 
 
 def turn(d: dict) -> str:
-    """"right" or "left": the device hangs upright, its top to that side; "" as it lies."""
+    """"right" or "left": the device hangs upright, its top to that side; "" as it lies. A screen Tesserae holds:
+    by the shape of its place on the dashboard, as it last asked."""
+    if held(d):
+        return TURNS[0] if d["state"].get("upright") else ""
     v = d["settings"].get("turn")
     return v if v in TURNS else ""
 
@@ -632,9 +754,18 @@ def _upright(d: dict, at: int, kind: str = "playlist"):
     if item["screens"] == [BOARD]:
         return _board(d, who, conf)
     datas = [(k, trmnl.build(who, k, conf["tz"], conf["clock"] == 24)) for k in item["screens"]]
-    digest = hashlib.sha256(json.dumps([item["layout"], bits, *size(d),
-                                        [[k, {a: v for a, v in x.items() if a != "updated"}] for k, x in datas]], sort_keys=True).encode()).hexdigest()
-    return picture(render(datas, item["layout"], bits, s, *size(d)), bits), digest
+    return picture(render(datas, item["layout"], bits, s, *size(d)), bits), _screens_digest(d, item, datas)
+
+
+def _screens_digest(d: dict, item: dict, datas: list) -> str:
+    """What names the picture of a playlist entry of the suite's screens: its layout, the panel, and what the screens
+    say (but not when they were read)."""
+    return hashlib.sha256(json.dumps([item["layout"], grays(d), *size(d),
+                                      [[k, {a: v for a, v in x.items() if a != "updated"}] for k, x in datas]], sort_keys=True).encode()).hexdigest()
+
+
+def _board_digest(d: dict, data: dict) -> str:
+    return hashlib.sha256(json.dumps([BOARD, grays(d), *size(d), {k: v for k, v in data.items() if k != "updated"}], sort_keys=True, default=str).encode()).hexdigest()
 
 
 def photo_look(d: dict) -> str:
@@ -690,8 +821,7 @@ def _board(d: dict, who, conf: dict):
     bits = grays(d)
     w, h = size(d)
     data = trmnlboard.data(who, conf["tz"], conf["clock"] == 24)
-    digest = hashlib.sha256(json.dumps([BOARD, bits, w, h, {k: v for k, v in data.items() if k != "updated"}], sort_keys=True, default=str).encode()).hexdigest()
-    return picture(trmnlboard.draw(data, w, h, bits), bits), digest
+    return picture(trmnlboard.draw(data, w, h, bits), bits), _board_digest(d, data)
 
 
 def _picture(d: dict, base: str, waiting: bool = False, stay: bool = False, again: bool = False, quiet: bool = False, identify: bool = False) -> dict:
@@ -746,7 +876,7 @@ def public(d: dict, user=None) -> dict:
             "button": d["settings"].get("button") if d["settings"].get("button") in BUTTON else "sleep", "hold": bool(st.get("hold")),
             "clean": bool(d["settings"].get("clean")), "verbose": bool(d["settings"].get("verbose")), "resetting": bool(st.get("reset")),
             "photos": d["settings"].get("photos") or "", "calendars": d["settings"].get("calendars"), "photoLook": photo_look(d), "photoLooks": list(trmnldraw.LOOKS) + [PHOTO_COMPARE],
-            "turn": turn(d)}
+            "turn": turn(d), "held": held(d)}
 
 
 def quiet(d: dict):
@@ -817,7 +947,7 @@ def configure(user, dev_id: int, b: dict) -> dict:
         _save(d, "name")
     if "refresh" in b:
         if b["refresh"] not in REFRESH:
-            raise Invalid("A screen looks again every 5, 10, 15 or 30 minutes, every 1, 2, 4, 6 or 12 hours, or once a day")
+            raise Invalid("A screen looks again every 1, 2, 5, 10, 15 or 30 minutes, every 1, 2, 4, 6 or 12 hours, or once a day")
         d["settings"]["refresh"] = b["refresh"]
     if "bits" in b:
         if b["bits"] not in MODELS.get(d["model"], ("", (1, 2), 1.0))[1]:
@@ -904,6 +1034,7 @@ def configure(user, dev_id: int, b: dict) -> dict:
         else:
             d["state"].pop("pairUntil", None)
     _save(d)
+    nudge(d["id"])  # one that waits (wait) shows what was set at once
     return public(d)
 
 
@@ -948,6 +1079,9 @@ def preview(user, dev_id: int, at: int = 0, layout: str = "", screens_: list = N
 def remove(user, dev_id: int) -> None:
     """The device is forgotten: its key goes, and it shows a code again at its next look (it is nobody's)."""
     d = _mine(user, dev_id)
+    if held(d):
+        from iostart.trmnl import tesserae
+        tesserae.let_go(d)
     _drop(d["id"])
     trmnlpush.release(user["id"])
 

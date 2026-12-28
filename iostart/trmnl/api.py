@@ -1,5 +1,7 @@
 """The TRMNL routes: each person's screens and their pushes (iostart/trmnl/push.py), the devices that ask this server
 what to show (iostart/trmnl/server.py), and the plugin's markup and data."""
+import asyncio
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.concurrency import run_in_threadpool
@@ -9,7 +11,7 @@ from iosuite_shared.http import json_body
 
 from iostart import auth
 from iostart import access, trmnl
-from iostart.trmnl import push as trmnlpush, server as trmnlserver
+from iostart.trmnl import push as trmnlpush, server as trmnlserver, tesserae
 
 router = APIRouter()
 
@@ -65,6 +67,33 @@ def trmnl_device_current(request: Request):
     return _device(trmnlserver.current, request.headers, prefix.base_url(request))
 
 
+@router.get("/api/trmnl/wait", dependencies=[access.public])
+async def trmnl_device_wait(request: Request, timeout: int = 60, have: str = ""):
+    """A device that stays awake holds this open between two looks (headers ID and Access-Token; `have`: the filename
+    of the picture it shows; `timeout`: seconds, at most trmnlserver.WAIT_MAX): it is answered the moment the screen
+    it is at would look different, with that picture ({changed: true, image_url, filename}), else when the time is
+    up ({changed: false}). Not TRMNL's protocol: this server's own, for a client that does not sleep
+    (devices/inky-trmnl)."""
+    base = prefix.base_url(request)
+    try:
+        dev_id, mark, seen = await run_in_threadpool(trmnlserver.wait_begin, request.headers)
+    except trmnlserver.NotFound as e:
+        return JSONResponse({"status": 404, "message": str(e), "detail": str(e)}, status_code=404)
+    loop = asyncio.get_running_loop()
+    end = loop.time() + max(1, min(int(timeout), trmnlserver.WAIT_MAX))
+    look = loop.time()  # the first look is now: what changed while the device was busy drawing
+    while True:
+        if loop.time() >= look or trmnlserver.nudged(dev_id, seen):
+            seen = trmnlserver.nudges(dev_id)
+            got = await run_in_threadpool(trmnlserver.wait_look, dev_id, mark, base, have)
+            if got is not None:
+                return got
+            look = loop.time() + trmnlserver.WAIT_CHECK
+        if loop.time() >= end or await request.is_disconnected():
+            return {"status": 200, "changed": False}
+        await asyncio.sleep(1)
+
+
 @router.post("/api/log", dependencies=[access.public])
 async def trmnl_device_log(request: Request):
     """A TRMNL device's own log lines (headers ID and Access-Token): the last few are kept with the device."""
@@ -73,6 +102,13 @@ async def trmnl_device_log(request: Request):
     except HTTPException:
         b = {}
     return _device(lambda: trmnlserver.add_log(request.headers, b) or {"status": 200})
+
+
+@router.get("/api/trmnl/data/{screen}", dependencies=[access.public])
+def trmnl_device_data(screen: str, request: Request):
+    """What one of the suite's screens is made from, for a client that draws it itself (headers ID and Access-Token:
+    read as the device's owner). Not TRMNL's protocol: this server's own, for a dashboard of Tesserae's."""
+    return _device(trmnlserver.data, request.headers, screen)
 
 
 @router.get("/api/trmnl/image/{key}.png", dependencies=[access.public])
@@ -117,6 +153,41 @@ def trmnl_device_preview(dev_id: int, request: Request, at: int = 0, layout: str
     (comma-separated, one for each place of the layout)."""
     body = _mine(trmnlserver.preview, request.state.user, dev_id, at, layout, [k for k in screens.split(",") if k])
     return Response(body, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+# Tesserae (iostart/trmnl/tesserae.py): the person's screens on panels another server holds.
+
+def _tesserae(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except tesserae.Away as e:
+        raise HTTPException(502, str(e)) from None
+    except trmnlserver.NotFound as e:
+        raise HTTPException(404, str(e)) from None
+
+
+@router.get("/api/trmnl/tesserae", dependencies=[access.signed_in])
+def trmnl_tesserae(request: Request):
+    """Settings › TRMNL › Tesserae: {on, url (admins), hasToken, reach (the address Tesserae is given for the start
+    page), error, panels: [{id, name, width, height, shows, device (the person's screen on it), taken}]}."""
+    return tesserae.state(request.state.user)
+
+
+@router.put("/api/trmnl/tesserae", dependencies=[access.admin])
+async def trmnl_tesserae_save(request: Request):
+    """Admins. Body: {url?, token?}: where Tesserae answers and a token from its Agent page (kept with the suite's
+    keys and tokens); an empty one clears it."""
+    u = request.state.user
+    tesserae.save(await json_body(request), by=u.get("name"))
+    return await run_in_threadpool(tesserae.state, u)
+
+
+@router.post("/api/trmnl/tesserae/panels", dependencies=[access.signed_in])
+async def trmnl_tesserae_adopt(request: Request):
+    """Body: {panel}: the signed-in person's screens go on this panel of Tesserae's. Returns the screen as
+    Settings › TRMNL lists it."""
+    b = await json_body(request)
+    return await run_in_threadpool(_tesserae, tesserae.adopt, request.state.user, str(b.get("panel") or ""))
 
 
 @router.post("/api/trmnl/{screen}/send", dependencies=[access.signed_in])

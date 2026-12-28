@@ -110,7 +110,7 @@ def test_claim_and_show(client, paired):
     d = s["devices"][0]
     assert d["id"] == dev and d["mac"] == MAC and d["model"] == "TRMNL" and d["battery"] == 82 and d["rssi"] == -61 and d["firmware"] == "1.6.9"
     assert [p["screens"] for p in d["playlist"]] == [[k] for k in ("today", "calendar", "tasks", "docs", "health", "money")]
-    assert {x["key"] for x in s["layouts"]} == set(trmnldraw.LAYOUTS) and s["refreshes"][0] == 300
+    assert {x["key"] for x in s["layouts"]} == set(trmnldraw.LAYOUTS) and s["refreshes"][0] == 60
     assert [p["label"] for p in apppasswords.list_for(alex["id"], "iostart")] == ["TRMNL"]  # what its screens are read with
     assert client.post("/api/trmnl/devices", json={"code": "ZZZZZZ"}).status_code == 404
     # the playlist, one entry after the other; an unchanged picture keeps its name
@@ -145,6 +145,41 @@ def test_what_changed_gets_a_new_name(client, paired, apps_answer):
     widgets.forget(), wall.forget()
     b = out.get("/api/display", headers=device(key=key)).json()
     assert b["filename"] != a["filename"] and b["filename"][:14] == a["filename"][:14]  # the same place of the playlist, drawn later
+
+
+def test_a_device_that_stays_awake_is_told_when_its_screen_changes(client, paired, apps_answer):
+    """/api/trmnl/wait: held open between two looks, answered with the picture when the screen the device is at
+    changed, and at once when its owner set its playlist anew; never moves the playlist on."""
+    from iostart import wall, widgets
+    out, key, dev = paired
+    table = apps_answer[0]
+    client.put(f"/api/trmnl/devices/{dev}", json={"playlist": [{"layout": "full", "screens": ["money"]}, {"layout": "full", "screens": ["today"]}]})
+    a = out.get("/api/display", headers=device(key=key)).json()
+    wait = lambda have, t=1: out.get("/api/trmnl/wait", params={"have": have, "timeout": t}, headers=device(key=key))  # noqa: E731
+    assert wait(a["filename"]).json() == {"status": 200, "changed": False}  # nothing changed: the time ran out
+    table[("iomoney", "/api/bills")]["items"][0]["merchant"] = "National Grid"
+    widgets.forget(), wall.forget()
+    b = wait(a["filename"], 30).json()
+    assert b["changed"] is True and b["filename"] != a["filename"] and b["filename"][:14] == a["filename"][:14]  # the same entry, drawn anew
+    assert picture(out, b["image_url"]).size == (800, 480)
+    assert wait(b["filename"]).json()["changed"] is False
+    assert trmnlserver.get(dev)["state"]["at"] == 0  # the playlist stayed where it was
+    assert out.get("/api/display", headers=device(key=key)).json()["filename"].startswith("plugin-")  # the next look: the second entry
+    assert trmnlserver.get(dev)["state"]["at"] == 1
+    # its owner sets another playlist: the device shows it without waiting for its next look
+    c = out.get("/api/display", headers=device(key=key)).json()
+    client.put(f"/api/trmnl/devices/{dev}", json={"playlist": [{"layout": "full", "screens": ["tasks"]}]})
+    e = wait(c["filename"], 30).json()
+    assert e["changed"] is True and e["filename"] != c["filename"] and trmnlserver.get(dev)["state"]["at"] == 0
+    assert wait(e["filename"]).json()["changed"] is False
+    # only the device's own key; one nobody took has nothing to wait for
+    assert out.get("/api/trmnl/wait", headers=device(key="y" * 20)).status_code == 404
+    other = out.get("/api/setup", headers=device(mac="AA:BB:CC:00:11:77")).json()
+    assert out.get("/api/trmnl/wait", headers=device(mac="AA:BB:CC:00:11:77", key=other["api_key"])).status_code == 404
+    # quiet hours: its screen is left alone
+    client.put(f"/api/trmnl/devices/{dev}", json={"quiet": {"from": "00:00", "to": "23:59"}})
+    table[("iotask", "/api/lists")]["items"][0]["color"] = "#000000"
+    assert wait(e["filename"]).json()["changed"] is False
 
 
 def test_settings(client, paired):

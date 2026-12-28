@@ -1,5 +1,5 @@
 /* Settings › TRMNL: the suite on an e-ink display. */
-import { confirmDialog, fail, fld, icon, toast } from '../../api/auth/frame.js';
+import { confirmDialog, fail, fill, fld, icon, toast } from '../../api/auth/frame.js';
 import { h } from '../../api/auth/ui.js';
 import { api, pad2, S } from './core.js';
 import { widget } from './tiles.js';
@@ -58,7 +58,7 @@ export async function setTrmnl(el) {
   // -- a TRMNL that asks the start page itself (iostart/trmnl/server.py): no TRMNL account, plugin or webhook
   const LAYOUT = { full: 'One screen', '1Lx1R': 'Two, side by side', '1Tx1B': 'Two, one above the other', '1Lx2R': 'One left, two right',
     '2Lx1R': 'Two left, one right', '2Tx1B': 'Two above, one below', '1Tx2B': 'One above, two below', '2x2': 'Four' };
-  const EVERY = (sec) => (sec >= 86400 ? 'day' : sec >= 3600 ? `${sec / 3600} hour${sec > 3600 ? 's' : ''}` : `${sec / 60} minutes`);
+  const EVERY = (sec) => (sec >= 86400 ? 'day' : sec >= 3600 ? `${sec / 3600} hour${sec > 3600 ? 's' : ''}` : sec <= 60 ? 'minute (on mains power)' : sec < 300 ? `${sec / 60} minutes (on mains power)` : `${sec / 60} minutes`);
   const GRAYS = { color: 'In color', 1: 'Black and white', 2: '4 grays', 4: '16 grays' };
   const BUTTON = { sleep: 'Sleeps until the morning', identify: 'Shows which screen it is', restart: 'Starts its turn over', back: 'Goes back one',
     hold: 'Stays on what it shows, or moves on again', send: 'Sends what it shows to your phone', wifi: 'Opens its Wi-Fi setup', none: 'Nothing' };
@@ -182,10 +182,17 @@ export async function setTrmnl(el) {
               photos ? fld('Photos from', photos) : null,
               look ? fld('Photo colors', look) : null),
             h('img', { class: 'trmnl-pic', alt: `What ${x.name} shows`, style: x.turn ? `aspect-ratio: ${x.height} / ${x.width}` : `aspect-ratio: ${x.width} / ${x.height}`, src: `api/trmnl/devices/${x.id}/preview.png?at=${at}&v=${Date.now()}` })),
-          h('div', { class: 'grid' }, fld('Name', title), fld('Hangs', hangs), fld('Looks again every', every), bits ? fld('Shades', bits) : null, fld('Two presses of its button', button)),
-          check('Quiet hours', x.quiet, (v) => device(x, { quiet: v ? q : null }), 'It sleeps through them: no flashing at night, and the battery lasts longer. A press of its button still wakes it.'),
+          // a screen on a panel of Tesserae's: how it hangs and its button are Tesserae's to say
+          h('div', { class: 'grid' }, fld('Name', title), x.held ? null : fld('Hangs', hangs), fld(x.held ? 'Moves on every' : 'Looks again every', every), bits ? fld('Shades', bits) : null, x.held ? null : fld('Two presses of its button', button)),
+          check('Quiet hours', x.quiet, (v) => device(x, { quiet: v ? q : null }), x.held ? 'Its picture stays as it is through them.' : 'It sleeps through them: no flashing at night, and the battery lasts longer. A press of its button still wakes it.'),
           x.quiet ? h('div', { class: 'grid trmnl-quiet' }, fld('From', from), fld('Until', to), fld('Meanwhile it shows', show)) : null,
-          h('details', { class: 'trmnl-more', open: open[`m-${x.id}`] ? true : null, ontoggle: (e) => { open[`m-${x.id}`] = e.target.open; } }, h('summary', null, 'The device itself'),
+          x.held ? h('details', { class: 'trmnl-more', open: open[`m-${x.id}`] ? true : null, ontoggle: (e) => { open[`m-${x.id}`] = e.target.open; } }, h('summary', null, 'The panel'),
+            h('p', { class: 'muted small' }, `${facts} · Tesserae holds this panel: how often it wakes, how it hangs and its battery are on Tesserae's own page. The start page has Tesserae send it a new picture when its turn is over or what it shows changed.`),
+            h('div', { class: 'btns left' }, h('button', { class: 'pillbtn danger noic', onclick: async () => {
+              if (!await confirmDialog('Remove the screen', `Remove ${x.name}? Its dashboard goes from Tesserae; the panel keeps what it shows until Tesserae sends it something else.`, 'Remove', true)) return;
+              try { await api(`api/trmnl/devices/${x.id}`, { method: 'DELETE' }); d.devices = d.devices.filter((o) => o.id !== x.id); toast('Removed'); drawDevices(); drawTess(); } catch (e) { fail(e); }
+            } }, 'Remove')))
+          : h('details', { class: 'trmnl-more', open: open[`m-${x.id}`] ? true : null, ontoggle: (e) => { open[`m-${x.id}`] = e.target.open; } }, h('summary', null, 'The device itself'),
             h('p', { class: 'muted small' }, facts),
             check('Draw every picture from a blank screen', x.clean, (v) => device(x, { clean: v }), 'Slower, with a flash, and no traces of the picture before.'),
             check('Have it report in detail', x.verbose, (v) => device(x, { verbose: v }), 'For when something is wrong: more in the list below, and a little more battery.'),
@@ -224,6 +231,39 @@ export async function setTrmnl(el) {
     : [h('li', null, 'In the TRMNL’s Wi-Fi setup, where it asks for the server, enter the start page’s address inside your network instead of TRMNL’s own. ',
       h('span', { class: 'muted small' }, 'This start page does not say it has one: it has no address of its own set (PUBLIC_URL), and it listens on this machine only (HOST in its config.env) or runs in a container without INTERNAL_URL. Through a reverse proxy, let ',
         d.devicePaths.map((x, i) => [i ? (i === d.devicePaths.length - 1 ? ' and ' : ', ') : '', h('code', null, x)]), ' pass without a sign-in.'))];
+  // -- Tesserae (iostart/trmnl/tesserae.py): the person's screens on panels another server holds
+  const tess = h('div');
+  let T = null;
+  async function drawTess(load) {
+    if (load || !T) { try { T = await api('api/trmnl/tesserae'); } catch (e) { T = { panels: [], error: e.message || String(e) }; } }
+    const admin = S.user.role === 'admin';
+    const addr = h('input', { class: 't', type: 'url', value: T.url || '', placeholder: 'http://tesserae.local:8765', autocomplete: 'off' });
+    const tok = h('input', { class: 't', type: 'password', placeholder: T.hasToken ? '(kept: paste another to change it)' : 'From Tesserae: Agent › New token', autocomplete: 'off' });
+    const SHOWS = { color: 'colour', gray: 'grays', bw: 'black and white' };
+    fill(tess,
+      h('p', { class: 'muted' }, 'Tesserae is another server for e-ink panels, with its own firmware. A panel it holds can show your screens: the start page makes a dashboard for it in Tesserae and has it sent whenever its picture changes.'),
+      admin ? h('div', { class: 'grid' }, fld('Tesserae’s address', addr), fld('Token', tok)) : null,
+      admin ? h('div', { class: 'btns left' }, h('button', { class: 'pillbtn primary noic', onclick: async () => {
+        try { T = await api('api/trmnl/tesserae', { method: 'PUT', json: { url: addr.value.trim(), ...(tok.value.trim() ? { token: tok.value.trim() } : {}) } }); toast(T.error ? T.error : 'Saved'); drawTess(); } catch (e) { fail(e); }
+      } }, 'Save'), T.on && !T.error ? h('span', { class: 'trmnl-state on' }, 'Connected') : null,
+      T.reach ? h('span', { class: 'muted small' }, ['Tesserae reads the start page at ', h('code', null, T.reach), '.']) : h('span', { class: 'err small' }, 'The start page has no address Tesserae could reach it at.')) : null,
+      T.error ? h('p', { class: 'err small' }, T.error) : null,
+      !T.on && !admin ? h('p', { class: 'muted small' }, 'An admin sets Tesserae’s address here first.') : null,
+      T.on && !T.error ? h('div', { class: 'trmnl-items' }, T.panels.map((p) => h('div', { class: 'trmnl-item' }, h('div', { class: 'trmnl-head' },
+        h('b', null, p.name), h('span', { class: 'trmnl-about muted small' }, `${p.width} × ${p.height} · ${SHOWS[p.shows] || p.shows}`),
+        p.device ? h('span', { class: 'trmnl-state on' }, 'Shows your screens')
+          : p.taken ? h('span', { class: 'trmnl-state' }, 'Shows someone else’s')
+            : h('button', { class: 'pillbtn noic', onclick: async (e) => {
+              e.target.disabled = true;
+              try {
+                const x = await api('api/trmnl/tesserae/panels', { method: 'POST', json: { panel: p.id } });
+                d.devices.push(x); open[`d-${x.id}`] = true; toast(`${x.name} shows your screens`);
+                if (tz && tz !== d.tz) await save({}); else drawDevices();
+                drawTess(true);
+              } catch (err) { e.target.disabled = false; fail(err); }
+            } }, 'Show my screens on it')))),
+        T.panels.length ? null : h('p', { class: 'muted' }, 'This Tesserae has no panel yet: add one on its own page first.')) : null);
+  }
   // the two ways, one at a time: the page opens on the one in use
   let way = d.devices.length || !d.screens.some((x) => x.push) ? 'own' : 'cloud';
   const own = h('div', null,
@@ -234,7 +274,8 @@ export async function setTrmnl(el) {
       h('ol', null, where,
         h('li', null, 'The device then shows a code. Type it here and it is yours: ',
           h('div', { class: 'btns left trmnl-claim' }, code, h('button', { class: 'pillbtn primary noic', onclick: claim }, 'Add a screen')),
-          h('span', { class: 'muted small' }, 'It shows your screens, read as you with an app password the start page makes for this (Settings › Account lists it as “TRMNL”).')))));
+          h('span', { class: 'muted small' }, 'It shows your screens, read as you with an app password the start page makes for this (Settings › Account lists it as “TRMNL”).')))),
+    h('details', { class: 'box trmnl-add', ontoggle: (e) => { if (e.target.open) drawTess(true); } }, h('summary', null, h('h2', null, icon('wall'), 'Panels on Tesserae')), tess));
   const cloud = h('div', { class: 'box' }, h('h2', null, icon('cloud'), 'TRMNL’s own plugins'),
     h('p', { class: 'muted' }, 'For a TRMNL that stays with TRMNL’s cloud, or with another TRMNL server. Each screen is a private plugin in TRMNL’s four sizes: open one to download it, then in TRMNL choose Plugins › Private Plugin › Import new.'),
     list,

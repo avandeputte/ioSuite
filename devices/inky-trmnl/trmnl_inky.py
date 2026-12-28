@@ -15,6 +15,14 @@ reTerminal E1004, a 7.3" Spectra 6 one (800 x 480) a reTerminal E1002. `model` i
 A picture whose filename is the one on the screen is not drawn again (the server keeps the name of a picture that
 did not change), so the panel only refreshes when there is something new: a refresh of the 13.3" takes about 40 s.
 
+Between two looks it stays awake (a Pi does not sleep), and asks the start page to say when its screen changes:
+
+    GET  /api/trmnl/wait?have=<filename>&timeout=120   held open -> {changed, image_url, filename}
+
+so a change shows within half a minute, not at the next look. That question is the start page's own, not TRMNL's: a
+server that does not know it (TRMNL's) is asked once, and the device then looks at its refresh rate alone, as before.
+`live = false` in the settings file never asks.
+
 The Inky's four buttons (A to D, top to bottom) wake it at once, as the TRMNL's button does: by default A shows the
 next screen, B does what Settings › TRMNL gives the device's button (a double press on a TRMNL), C goes back to the
 screen before, D holds the screen it shows (until D again).
@@ -34,6 +42,7 @@ import pathlib
 import re
 import socket
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -46,7 +55,7 @@ except ImportError:  # Python 3.10
 
 from PIL import Image, ImageDraw, ImageFont
 
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 log = logging.getLogger("trmnl-inky")
 
 CONFIG = "/etc/trmnl-inky.toml"
@@ -61,6 +70,8 @@ BUTTON_PINS = {"A": 5, "B": 6, "C": 25, "D": 24}
 BUTTONS = {"A": "next", "B": "function", "C": "rewind", "D": "toggle_hold"}
 RETRY = (60, 120, 300, 600, 900)  # seconds between tries while the server cannot be reached
 TIMEOUT = 40
+LIVE_HOLD = 120   # seconds one question about a change is held open
+LIVE_RETRY = 60   # seconds before asking again after the server could not be reached
 MAX_PICTURE = 16 * 1024 * 1024
 
 
@@ -292,6 +303,8 @@ class Device:
         model, self.width, self.height = MODELS.get(panel.size, ("inky", *panel.size))
         self.model = conf.get("model") or model
         self.failures, self.told, self.logs = 0, None, []
+        self.live = bool(conf.get("live", True))  # ask the server to say when the screen changes (rest)
+        self.waited = False  # the server answered that question once: it has it
 
     # what it sends with every request, as the firmware does
     def headers(self, source="timer", function=None) -> dict:
@@ -310,13 +323,13 @@ class Device:
     def url(self, path: str) -> str:
         return urllib.parse.urljoin(self.conf["server"] + "/", path.lstrip("/"))
 
-    def request(self, path: str, headers: dict, body: dict = None) -> dict:
+    def request(self, path: str, headers: dict, body: dict = None, timeout: float = TIMEOUT) -> dict:
         data = json.dumps(body).encode() if body is not None else None
         if data:
             headers = {**headers, "Content-Type": "application/json"}
         req = urllib.request.Request(self.url(path), data=data, headers=headers, method="POST" if data else "GET")
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 text = r.read(1024 * 1024)
         except urllib.error.HTTPError as e:
             if e.code == 404:
@@ -434,8 +447,71 @@ class Device:
                 return
             pressed = self.buttons.take()  # pressed while it was busy: at once
             if pressed is None:
-                pressed = self.buttons.wait(wait)
+                pressed = self.rest(wait)
             source, function = ("timer", None) if pressed is None else self.pressed(pressed)
+
+    def rest(self, seconds: float):
+        """Until the next look: the button pressed (A..D), or None when the time ran out. Meanwhile the server is
+        asked to say when the screen changes (one question held open at a time, on a thread of its own so a press
+        is never kept waiting), and a changed screen is drawn as it comes."""
+        end = time.monotonic() + max(1.0, seconds)
+        asked, got, again = None, {}, 0.0
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            ask = self.live and self.failures == 0 and self.state.get("api_key") and self.state.get("filename")
+            if not ask:
+                return self.buttons.wait(left)
+            if asked is None and time.monotonic() >= again and left > 5:
+                got = {}
+                asked = threading.Thread(target=self.changed, args=(min(LIVE_HOLD, int(left)), got), daemon=True)
+                asked.start()
+            pressed = self.buttons.wait(1)
+            if pressed is not None:
+                return pressed  # (a question still open gives way at the server to the next one)
+            if asked is not None and not asked.is_alive():
+                asked = None
+                if got.get("gone"):
+                    return None  # the server no longer knows the key: the next look sets up again
+                if got.get("failed"):
+                    again = time.monotonic() + LIVE_RETRY
+                elif got.get("image_url"):
+                    try:
+                        self.show(got["image_url"], got.get("filename"))
+                    except (OSError, ValueError, urllib.error.URLError, socket.timeout) as e:
+                        log.warning("The changed screen could not be drawn: %s", e)
+                        again = time.monotonic() + LIVE_RETRY
+
+    def changed(self, hold: int, got: dict) -> None:
+        """Asks the server whether the screen changed, held open for `hold` seconds: got = {image_url, filename} when
+        it did, {failed} when the server could not be reached, {gone} when it no longer knows the key. A server
+        that does not have the question at all (not the start page) is not asked again."""
+        q = urllib.parse.urlencode({"have": self.state.get("filename") or "", "timeout": hold})
+        try:
+            out = self.request(f"/api/trmnl/wait?{q}", self.headers("wait"), timeout=hold + TIMEOUT)
+        except Gone as e:
+            if self.waited:  # it answered before: the device was removed since
+                got["gone"] = True
+            else:
+                log.info("This server does not say when a screen changes (%s): looking at the refresh rate alone", e)
+                self.live = False
+            return
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 401, 403, 405, 501) and not self.waited:
+                log.info("This server does not say when a screen changes (HTTP %d): looking at the refresh rate alone", e.code)
+                self.live = False
+            else:
+                got["failed"] = True
+            return
+        except (OSError, ValueError, urllib.error.URLError, socket.timeout) as e:
+            log.debug("Waiting for a change: %s", e)
+            got["failed"] = True
+            return
+        self.waited = True
+        if out.get("changed") and out.get("image_url"):
+            log.info("The screen changed: %s", out.get("filename"))
+            got.update(image_url=out["image_url"], filename=out.get("filename"))
 
     def pressed(self, button: str):
         """What a press asks the server: the next screen, or one of the firmware's special functions."""

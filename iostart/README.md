@@ -119,7 +119,7 @@ this day, last night's sleep…).
   humidity, UV, sunrise and sunset, air, warnings, the next twelve hours as a curve with the chance of rain, five
   days in words), the week ahead with each event's time, whole title and whose it is, today's tasks and the week's
   birthdays, and the feeds' headlines on a black card, drawn edge to edge straight in the panel's six inks (no
-  dithered tints); best hung upright. Per device: its name, how often it looks (5 minutes
+  dithered tints); best hung upright. Per device: its name, how often it looks (1 minute
   to once a day), its shades (black and white or 4 grays on a TRMNL, up to 16 grays on a TRMNL X, in color or black
   and white on a reTerminal E1002 or E1004, which run TRMNL's firmware; the E1004's panel stands, and gets its picture
   lying down as the firmware turns it), a picture of each
@@ -133,10 +133,29 @@ this day, last night's sleep…).
   The pictures are drawn in Python
   (iostart/trmnl/draw.py, no browser), from the same markup, laid out as TRMNL's framework does and held against its own
   renders in the tests (tests/trmnl_ref); an unchanged picture keeps its name, so the device does not fetch it again.
-  The device signs its requests (`/api/setup`, `/api/display`, `/api/current_screen`, `/api/log`,
-  `/api/trmnl/image/…`, open without a
+  A device that does not sleep (a Raspberry Pi with a panel: devices/inky-trmnl) may hold `/api/trmnl/wait` open
+  between two looks: it is answered the moment the screen it is at would look different (its data is read every
+  30 seconds while it waits, and at once when its owner changes its settings), so a change shows without waiting for
+  its next look. That question is this server's own, not TRMNL's.
+  The device signs its requests (`/api/setup`, `/api/display`, `/api/current_screen`, `/api/trmnl/wait`, `/api/log`,
+  `/api/trmnl/image/…`, `/api/trmnl/data/…`, open without a
   sign-in) with a key of its own, kept with the suite's keys and tokens; a reset device gets a new key only while its
   owner has Pair again open. Fonts: TRMNL's own and Inter (iostart/trmnl/fonts, SIL Open Font License).
+- **Your screens on panels Tesserae holds** (Settings › TRMNL › Panels on Tesserae).
+  [Tesserae](https://github.com/dmellok/tesserae) is another server for e-ink panels, with firmware of its own for
+  many boards, touch and panels that stay awake. An admin gives its address and a token from its Agent page (kept
+  with the suite's keys and tokens); its panels are then listed, and *Show my screens on it* puts yours on one. The
+  start page drives Tesserae through its API: it installs two widgets of its own there, makes a dashboard for the
+  panel with the *ioSuite screen* widget filling it, binds it to the panel and has it sent. The panel is then one
+  more screen in the list above, with a playlist, layouts, calendars, photos and quiet hours as any other; what it
+  shows is still drawn by the start page, in the panel's size and inks, and arrives pixel for pixel. Tesserae draws
+  a dashboard when it is told to, not when a panel asks, so the start page tells it: when the screen's turn is over
+  (*Moves on every*), when what it shows would look different (read every 30 seconds), when you change its
+  settings and when its quiet hours start or end. How often a panel on a battery wakes, how it hangs and its own
+  buttons stay Tesserae's. The second widget, *ioSuite data*, gives a dashboard built in Tesserae the data of the
+  suite's screens (today, calendar, tasks, papers, health, bills, weather) as the source of its own elements, read as
+  the person whose screen was added (`/api/trmnl/data/<screen>`, signed with that screen's key). Removing the screen
+  here removes its dashboard there. The devices on TRMNL's firmware keep asking the start page as before.
 - **A dot by each app's name**: green when the app answers its `/api/status`, red when it does not. Bookmarks the
   server cannot reach get a red dot too. The server asks each app once a minute and pings each bookmark every five (HEAD, redirects not followed; never its own address or a link-local one).
 - **Three layouts** (Customize the page › Layout, per person or per device; the third is *My own grid*, below). *A card for each app*: each app with something to show
@@ -460,8 +479,9 @@ inbox/             the suite's inbox by email: __init__.py what is kept, what ki
 homeassistant/     Home Assistant: __init__.py the settings, the chosen entities and their state, switching them, the search, the
                    alerts; api.py its routes (/api/ha); assist.py the voice assistant (Assist); feed.py its websocket: state changes folded into the copy, streamed to the pages
 trmnl/             TRMNL e-ink screens: __init__.py the screens and their data; api.py the routes; push.py the pushes to TRMNL's
-                   cloud; server.py the devices that ask this server; draw.py the screens drawn without a browser; markup/, fonts/
-keys.py            its keys and tokens (Home Assistant, AccuWeather, the mailbox password), kept with the suite's (Settings › Keys)
+                   cloud; server.py the devices that ask this server; draw.py the screens drawn without a browser; markup/, fonts/;
+                   tesserae.py the screens on panels Tesserae holds, tesserae_widgets/ the two widgets it installs there
+keys.py            its keys and tokens (Home Assistant, Tesserae, AccuWeather, the mailbox password), kept with the suite's (Settings › Keys)
 persondata.py      what a person keeps here, counted or removed when their account is deleted
 db.py              MariaDB access and the schema (prt_state: what it wrote down for itself; the bookmarks)
 config.py          the settings: the suite's standard names (iosuite_shared.config) and ioStart's own

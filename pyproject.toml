@@ -75,4 +75,4 @@ include = ["iosuite_shared*", "iosuite_demo*", "io*"]
 exclude = ["*.tests", "*.tests.*"]
 
 [tool.setuptools.package-data]
-"*" = ["app.json", "static/**/*", "*.liquid", "markup/**/*", "fonts/*", "recipes/*"]
+"*" = ["app.json", "static/**/*", "*.liquid", "markup/**/*", "fonts/*", "recipes/*", "tesserae_widgets/*/*"]
