@@ -75,6 +75,15 @@ Only suite admins can open it (the start page's gear menu, under Admin tools, an
 - **The start page's screens on its panels.** With ioTesserae in the suite, the start page finds Tesserae by itself
   (Settings › TRMNL › Panels on Tesserae, no address or token to type) and shows your screens on a panel Tesserae
   holds; see [ioStart](../iostart/).
+- **And seven smaller ones.** `iosuite_tasks`, `iosuite_agenda`, `iosuite_bills`, `iosuite_dates`,
+  `iosuite_headlines`, `iosuite_hourly` and `iosuite_daily`: one thing each, to arrange on a dashboard. What they show
+  is made in `iotesserae/cards.py` (GET `/api/widget/<key>/card/<name>`; the two weather ones ask `/weather`), read
+  from ioTask, ioCalendar, ioMoney, ioContact and the start page as the suite's reader: what everyone shares. Their
+  folders hold a manifest and a page script only; `tesserae_widgets/_kit/` has what they share (one `server.py`,
+  which asks by the name of the folder it is put in, the page scripts' `kit.js` and the face), and
+  `widgets.files()` puts it into each as it is installed. A widget is installed again when any of its files changes,
+  the kit's included (`widgets.stamp`). Bills show no amounts unless the cell asks. Headlines are the start page's
+  GET `/api/news/family`, which answers the suite's own apps only.
 - **Tesserae's API behind the suite's sign-in.** Tesserae's management API (its widgets, dashboards, screens,
   rotations, schedules, previews: `/api/mcp/…` there) is passed on at `api/t/…` here, for a suite admin signed in or
   with an app password: `GET /tesserae/api/t/devices`, `POST /tesserae/api/t/pages/<id>/push`. Reading takes the

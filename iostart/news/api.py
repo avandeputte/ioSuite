@@ -38,6 +38,16 @@ def card(request: Request, n: int = 5, folder: str = ""):
     return news.card(u["id"], n, folder.strip()[:60] or None) if users.is_member(u) else {"items": [], "unread": 0, "feeds": 0}
 
 
+@router.get("/api/news/family", dependencies=[access.signed_in])
+def family(request: Request, n: int = 8, days: int = 3):
+    """The headlines for a screen that is nobody's: the newest articles of the feeds anyone keeps on their start page's
+    card. For the suite's own apps (their reader accounts, iosuite_shared.links: ioTesserae asks for its headlines
+    widget); a person has their own card and is told so."""
+    if not request.state.user.get("service"):
+        raise HTTPException(403, "This is for the suite's own apps; your own headlines are GET /api/news/card")
+    return news.family(n, days)
+
+
 @router.post("/api/news/feeds", dependencies=[access.member])
 async def add_feed(request: Request):
     """Follow a feed: {url (the feed's address, or its site's: the server finds the feed), folder?} → {feed, new}."""

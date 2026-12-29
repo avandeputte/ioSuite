@@ -123,6 +123,31 @@ choose:
 A weather warning for your place is a red band across the top. The weather is the one set under the start page's
 Settings, Weather; there is nothing to set up in Tesserae.
 
+## The smaller ioSuite widgets
+
+Seven more widgets come with the app, each for one thing, to arrange on a dashboard as you like. All are drawn in the
+panel's six solid inks with no dithering, fit any cell (a wide cell flows its list into a second column), and have a
+**Title bar**, **Text** (normal or large), **Ground** (white or black) and **Colour** (inks, or black and white)
+choice. There is nothing to set up in Tesserae: each reads the suite as the month widget does, so it shows what
+everyone shares and nobody's private lists, calendars, accounts or address books.
+
+- **ioSuite Tasks**: ioTask's open tasks on the shared lists, the late ones first, then today and day by day, each
+  with whom it is for. Show late and today, the week ahead as well, or every open task.
+- **ioSuite Agenda**: today and the days after it from ioCalendar (one day to two weeks), each event with its time
+  and whom it is for, whole-day events as solid blocks, a birthday with its cake, and the day's weather beside its
+  name.
+- **ioSuite Bills**: the household's bills in ioMoney that fall due within a week, two weeks, a month or two. It says
+  what is due and when. **Amounts** is off unless you turn it on, so no money shows on the wall by itself.
+- **ioSuite Birthdays**: the birthdays and other dates of ioContact's shared address books that come up next, with
+  ages if you want them. A birthday whose "Remind me" box is unchecked is left out.
+- **ioSuite Headlines**: the newest headlines of the feeds people keep on their start page's headlines card, every
+  feed once, or one feed alone. Nothing is marked as read by it.
+- **ioSuite Hourly Weather**: the next 6, 8 or 12 hours as a graph, the temperature as a line and the chance of rain
+  as bars.
+- **ioSuite Week Weather**: the days ahead, a row a day, with low and high on one scale and the chance of rain.
+
+An app that is not installed, or does not answer, shows as one line in its widget's place.
+
 ## The start page's screens on its panels
 
 With ioTesserae in the suite the start page finds Tesserae by itself: Settings › TRMNL › Panels on Tesserae lists

@@ -17,7 +17,9 @@ from iotesserae import client, config, weather
 
 log = logging.getLogger("iotesserae.widgets")
 WIDGETS = Path(__file__).resolve().parent / "tesserae_widgets"
-NAMES = ("iosuite_month", "iosuite_photos", "iosuite_weather")
+NAMES = ("iosuite_month", "iosuite_photos", "iosuite_weather", "iosuite_tasks", "iosuite_agenda", "iosuite_bills", "iosuite_dates",
+         "iosuite_headlines", "iosuite_hourly", "iosuite_daily")
+KIT = WIDGETS / "_kit"   # what the smaller widgets share: put into each one that has no server.py of its own
 
 
 def link() -> dict | None:
@@ -26,18 +28,39 @@ def link() -> dict | None:
     return {"url": a[:a.rindex("/api/weather/")] + f"/api/widget/{weather.key()}"} if a else None
 
 
+def files(name: str) -> dict:
+    """{path in the widget: the file}: its own folder, and for a widget without a server.py of its own the kit's
+    (server.py beside the manifest; the page script's kit.js and the face under static/, which is what Tesserae
+    serves of a widget besides client.js)."""
+    own = {f.relative_to(WIDGETS / name).as_posix(): f for f in sorted((WIDGETS / name).rglob("*")) if f.is_file() and "__pycache__" not in f.parts}
+    if "server.py" not in own:
+        own["server.py"] = KIT / "server.py"
+        own["static/kit.js"] = KIT / "kit.js"
+        for f in sorted((KIT / "static").rglob("*")):
+            if f.is_file():
+                own["static/" + f.relative_to(KIT / "static").as_posix()] = f
+    return own
+
+
 def archive(name: str, link_to: dict) -> bytes:
-    """The widget as Tesserae takes it: a .tar.gz of its folder, with its link.json."""
+    """The widget as Tesserae takes it: a .tar.gz of its files, with its link.json."""
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w:gz") as tar:
-        for f in sorted((WIDGETS / name).rglob("*")):
-            if f.is_file() and "__pycache__" not in f.parts:
-                tar.add(f, arcname=f"{name}/{f.relative_to(WIDGETS / name).as_posix()}")
+        for path, f in sorted(files(name).items()):
+            tar.add(f, arcname=f"{name}/{path}")
         body = json.dumps(link_to).encode()
         info = tarfile.TarInfo(f"{name}/link.json")
         info.size = len(body)
         tar.addfile(info, io.BytesIO(body))
     return out.getvalue()
+
+
+def stamp(name: str) -> str:
+    """What changes when any file of the widget does (the kit's too, which no widget's version says)."""
+    h = hashlib.sha256()
+    for path, f in sorted(files(name).items()):
+        h.update(path.encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()[:16]
 
 
 def version(name: str) -> str:
@@ -57,7 +80,7 @@ def install() -> list:
     have = {w.get("id"): w.get("version") for w in client.ask("GET", "/widgets?origin=authored").get("widgets") or []}
     done = []
     for name in NAMES:
-        want = version(name) + " " + hashlib.sha256(to["url"].encode()).hexdigest()[:16]
+        want = version(name) + " " + hashlib.sha256(to["url"].encode()).hexdigest()[:16] + " " + stamp(name)
         mark = _mark(name)
         if have.get(name) == version(name) and mark.is_file() and mark.read_text().strip() == want:
             continue
