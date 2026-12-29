@@ -505,7 +505,7 @@ def card(user_id: int, n: int = 5, folder: str | None = None) -> dict:
 
 
 def family(n: int = 8, days: int = 3) -> dict:
-    """The headlines for a screen that is nobody's (a panel the suite's ioTesserae draws): {items: [{title, feed, at}]},
+    """The headlines for a screen that is nobody's (an e-ink panel Tesserae draws: iostart/tesserae): {items: [{title, feed, at}]},
     the newest articles of the last `days` days from the feeds anyone keeps on their start page's card, each feed once
     however many follow it, an article once. Nothing here is read or not: no person is asking."""
     n = max(1, min(int(n or 8), 30))

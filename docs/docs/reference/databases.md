@@ -41,8 +41,6 @@ database, and nothing else on the server.
 | ioMoney | `iomoney` | `mny_` |
 | ioDocs | `iodocs` | `doc_` |
 
-ioTesserae keeps no database: what it keeps is Tesserae's own, in files under its data folder.
-
 An app's database can have another name: its `DB_NAME` setting (Settings › Apps › All settings). Every table
 carries its app's prefix. The tables are created on the first start; a later version adds the columns and indexes it
 needs by itself when it starts.

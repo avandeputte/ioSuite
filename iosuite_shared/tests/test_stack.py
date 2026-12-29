@@ -26,8 +26,6 @@ def test_the_databases_are_those_of_this_container_s_apps(login):
     db.set_setting("DB_NAME", "kalender", "iocalendar")  # a name stored for it under Settings
     stack.provision_here("root", "10.0.0.%", log=QUIET, run=run)
     assert seen["names"] == ["iostart", "kalender"] and seen["client"] == "10.0.0.%"
-    from iosuite_shared import provision
-    assert provision.databases(["iostart", "iotesserae", "iocalendar"]) == ["iostart", "kalender"]  # one that keeps no database has none made
 
 
 def test_a_database_that_is_still_starting_is_waited_for(login):

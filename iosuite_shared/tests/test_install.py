@@ -84,7 +84,8 @@ def test_the_packages_of_the_apps():
         for x in m.get("extras") or ():
             assert x in known, f"{k}/app.json names the extra {x}, which pyproject.toml does not have"
     assert install.system_packages(["iodocs", "iorecipe"]) == ["tesseract-ocr", "tesseract-ocr-eng", "poppler-utils"]
-    assert "ffmpeg" in install.system_packages(["iopix"]) and install.system_packages(["iostart", "iotask"]) == []
+    assert "ffmpeg" in install.system_packages(["iopix"]) and install.system_packages(["iocalendar", "iotask"]) == []
+    assert "libnss3" in install.system_packages(["iostart"])   # what the browser of Tesserae needs (the e-ink panels)
 
 
 def test_a_library_under_its_newer_name_is_there(monkeypatch):
@@ -132,11 +133,11 @@ def test_the_service_of_a_copy(tmp_path):
 
 def test_the_list_to_tick(tmp_path):
     said = []
-    feed = iter(["2 13", "x", "1", "a", "1", ""])
+    feed = iter(["2 12", "x", "1", "a", "1", ""])
     asker = install.Asker(False, ask=lambda q: next(feed))
     asker.quiet = False
     want = install.choose(["iostart", "ionote"], asker, said.append)
-    assert want == ALL[1:] and any("(to remove)" in t for t in said) and any("x: a number from 1 to 14" in t for t in said)
+    assert want == ALL[1:] and any("(to remove)" in t for t in said) and any("x: a number from 1 to 13" in t for t in said)
     t = install.table(["iostart"], ["iostart", "iocontact"])
     assert " 1 [x] ioStart" in t and "LDAP 3890" in t and "(to add)" in t and t.count("[x]") == 2
     assert install.choose(["iostart"], install.Asker(True), said.append) == ["iostart"]  # --yes: as it is
@@ -295,7 +296,7 @@ def test_a_second_copy_on_one_machine(machine, monkeypatch):
     ran = Ran()
     rc, said = go(machine, "--yes", "--copy", "pix", ran=ran, systemd=True)  # no apps named: the ones that are better apart
     main, pix = install.read_env(machine / "config.env"), install.read_env(machine / "copies" / "pix" / "config.env")
-    assert pix["APPS"] == "iopix" and "iopix" not in main["APPS"] and main["APPS"].startswith("iostart,") and main["APPS"].count(",") == 12
+    assert pix["APPS"] == "iopix" and "iopix" not in main["APPS"] and main["APPS"].startswith("iostart,") and main["APPS"].count(",") == 11
     assert (pix["PORT"], pix["SYNC_PORT"], pix["MCP_PORT"]) == ("8081", "8082", "8083")
     assert pix["IOSUITE_DB_HOST"] == "db.lan" and pix["IOSUITE_DB_PASSWORD"] == "sh4red"  # the same suite
     assert pix["LOG_FILE"] == str(machine / "data" / "iosuite-pix.log") and pix["DATA_DIR"] == str(machine / "data")

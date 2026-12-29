@@ -12,7 +12,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 APPS = sorted(p.parent.name for p in ROOT.glob("*/app.json"))
 ORDER = ["iosuite_shared", "iostart", "iocalendar", "iotask", "iocontact", "ionote", "iorecipe", "iothings", "iomoney",
-         "iodocs", "iohealth", "iodns", "iobackup", "iotesserae", "iopix"]
+         "iodocs", "iohealth", "iodns", "iobackup", "iopix"]
 NOT_THE_PROGRAM = ("docs/", "devices/", "cloudflare/", "proxmox/")  # each has checks of its own, or none to run
 
 

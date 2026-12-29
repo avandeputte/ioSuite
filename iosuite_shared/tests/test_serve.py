@@ -380,3 +380,14 @@ def test_a_restart_stops_the_copy_as_the_service_manager_would(tmp_path, stuck):
         if proc.poll() is None:
             proc.kill()
 
+
+
+def test_an_app_the_machines_file_names_that_is_no_longer_one_is_left_out(monkeypatch):
+    """APPS kept from an older version may name an app this one no longer has: the others run. Asked for on the
+    command line, an app that is none is still an error."""
+    import pytest
+    from iosuite_shared import config, host
+    monkeypatch.setattr(config, "APPS", ["iostart", "iogone", "iocalendar"])
+    assert host.names() == ["iostart", "iocalendar"]
+    with pytest.raises(SystemExit):
+        host.names(["iostart", "iogone"])

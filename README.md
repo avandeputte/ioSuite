@@ -2,7 +2,7 @@
 
 *Self-hosted apps for the family, with one sign-in: one program that runs the apps it is told to.*
 
-This repository is ioSuite as **one program**. The fourteen apps are packages of it; a copy of the program runs the
+This repository is ioSuite as **one program**. The thirteen apps are packages of it; a copy of the program runs the
 ones it is told to, and several copies against the same Shared ioSuite database are one suite (ioPix on a server of
 its own, the rest on another, say).
 
@@ -43,7 +43,6 @@ Cloudflare, AI assistants (MCP), updates, configuration, and a page for each app
 | [`iopix/`](iopix/) | ioPix | the photo library | `/pix/` |
 | [`iodns/`](iodns/) | ioDNS | admin tool: the DNS console | `/dns/` |
 | [`iobackup/`](iobackup/) | ioBackup | admin tool: database backups | `/backup/` |
-| [`iotesserae/`](iotesserae/) | ioTesserae | admin tool: installs and runs [Tesserae](https://github.com/dmellok/tesserae), the e-ink dashboard server | `/tesserae/` |
 | [`iosuite_shared/`](iosuite_shared/) | | what every app uses: accounts, sign-in, roles, settings, the host, the `iosuite` command | |
 | [`iosuite_demo/`](iosuite_demo/) | | the demo data (a made-up family of four) | |
 

@@ -98,8 +98,17 @@ this day, last night's sleep…).
   data, for the wall displays that show them beside the wall (the Tab5 and 7B displays, ioWall tablets). A display
   reads `GET /api/trmnl` for the views there are and `GET /api/trmnl/<view>?tz=&clock=12|24` for one, with an app
   password of its owner; a view is there when its app is. The address says trmnl because these were first the
-  screens of TRMNL e-ink displays, and the displays in homes ask it by that name. E-ink panels are Tesserae's now:
-  [ioTesserae](../iotesserae/) installs and runs it, with widgets of the suite's own.
+  screens of TRMNL e-ink displays, and the displays in homes ask it by that name. E-ink panels are Tesserae's now
+  (below).
+- **Tesserae for the e-ink panels** (iostart/tesserae): the start page installs and runs
+  [Tesserae](https://github.com/dmellok/tesserae), the server that draws the dashboards of e-ink panels, beside the
+  suite: it fetches the program and its browser into `<data>/iostart/tesserae` at the first start (about 1 GB; the
+  setting *Tesserae: run it on this machine* turns it off), keeps it running and updates it when an admin says so.
+  It adds eleven widgets of the suite's own to it (the month, photos, weather, tasks, agenda, bills, birthdays,
+  headlines, On this day), gives Tesserae's own weather widgets the start page's weather, and offers the family's
+  shared calendars as its feeds. Admins see it under **Settings › Tesserae**; `/api/tesserae/t/…` passes Tesserae's
+  management API on behind the suite's sign-in. An install that ran the earlier app ioTesserae carries its Tesserae
+  over once with `tools/tesserae_into_start.py`.
 - **A dot by each app's name**: green when the app answers its `/api/status`, red when it does not. Bookmarks the
   server cannot reach get a red dot too. The server asks each app once a minute and pings each bookmark every five (HEAD, redirects not followed; never its own address or a link-local one).
 - **Three layouts** (Customize the page › Layout, per person or per device; the third is *My own grid*, below). *A card for each app*: each app with something to show

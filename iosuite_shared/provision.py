@@ -56,9 +56,8 @@ def target() -> dict:
 
 def databases(apps) -> list:
     """The database of each of these apps: the name stored for it (Settings: DB_NAME) when the Shared ioSuite
-    database can already be read, else the app's key. An app that keeps none (app.json: "database": false) has none."""
-    from iosuite_shared import catalog, db
-    apps = [a for a in apps if (catalog.APPS.get(a) or {}).get("database", True)]
+    database can already be read, else the app's key."""
+    from iosuite_shared import db
     stored = {}
     try:
         stored = {r["app"]: r["value"] for r in db.q("SELECT app, value FROM ios_settings WHERE name = 'DB_NAME' AND app != ''")}

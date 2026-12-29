@@ -240,11 +240,58 @@
       "type": "text",
       "hint": "Which of Home Assistant's assistants answers; empty for the one it prefers. Set in Settings › Home page.",
       "byApp": true
+    },
+    {
+      "name": "TESSERAE",
+      "label": "Tesserae: run it on this machine",
+      "type": "switch",
+      "default": "1",
+      "restart": true,
+      "hint": "Tesserae draws the e-ink panels' dashboards. The suite puts it in place (about 1 GB, with its browser), starts it with the start page and starts it again when it ends. Off: nothing is started here."
+    },
+    {
+      "name": "TESSERAE_ADDRESS",
+      "label": "Tesserae: one that runs elsewhere",
+      "type": "text",
+      "default": "",
+      "hint": "Its address (http://tesserae.example.com:8765) when Tesserae runs on another machine or in a container of its own. Empty: the suite installs and runs it on this machine."
+    },
+    {
+      "name": "TESSERAE_OWN_ADDRESS",
+      "label": "Tesserae's own address",
+      "type": "text",
+      "default": "",
+      "hint": "The address people open Tesserae at when it has a name of its own, such as a reverse proxy's (https://dash.example.com). Settings › Tesserae links there, and Tesserae is told it as its Public URL, starting again by itself to take it. Empty: this machine's address in your network, at Tesserae's port."
+    },
+    {
+      "name": "TESSERAE_WEATHER",
+      "label": "Tesserae: the suite's weather in it",
+      "type": "switch",
+      "default": "1",
+      "restart": true,
+      "hint": "Tesserae's own weather widgets (now, forecast, hourly, scenic), and the widgets built on them such as Month Ahead, show the start page's weather and place. Off: Tesserae's own source (Open-Meteo) and the place set on each widget."
+    },
+    {
+      "name": "TESSERAE_PORT",
+      "label": "Tesserae's port",
+      "type": "number",
+      "default": "8765",
+      "restart": true,
+      "hint": "Where the Tesserae this machine runs answers: its own pages, and the panels that fetch their pictures."
+    },
+    {
+      "name": "TESSERAE_CHROMIUM",
+      "label": "Tesserae: a Chromium of this machine",
+      "type": "text",
+      "default": "",
+      "restart": true,
+      "hint": "The path of a Chromium this machine already has (/usr/bin/chromium). Empty: the one Tesserae downloads for itself as it is installed."
     }
   ],
   "limits": {
     "json": 2,
-    "import": 20
+    "import": 20,
+    "widget": 32
   },
   "bodies": [
     {
@@ -258,7 +305,37 @@
     {
       "path": "/dav/*",
       "limit": "import"
+    },
+    {
+      "path": "/api/tesserae/t/*",
+      "limit": "widget"
     }
   ],
-  "mcp": "The suite's one MCP server: an AI assistant connected here with an ioStart app password uses every app's tools as you (each app's own MCP server has to be on), and suite admins can update every app at once."
+  "mcp": "The suite's one MCP server: an AI assistant connected here with an ioStart app password uses every app's tools as you (each app's own MCP server has to be on), and suite admins can update every app at once.",
+  "system": [
+    "libnss3",
+    "libnspr4",
+    "libatk1.0-0",
+    "libatk-bridge2.0-0",
+    "libatspi2.0-0",
+    "libcups2",
+    "libdbus-1-3",
+    "libdrm2",
+    "libgbm1",
+    "libglib2.0-0",
+    "libpango-1.0-0",
+    "libcairo2",
+    "libx11-6",
+    "libxcb1",
+    "libxcomposite1",
+    "libxdamage1",
+    "libxext6",
+    "libxfixes3",
+    "libxkbcommon0",
+    "libxrandr2",
+    "libasound2t64|libasound2",
+    "fonts-liberation",
+    "fonts-noto-color-emoji"
+  ],
+  "otherPorts": "Tesserae 8765"
 }

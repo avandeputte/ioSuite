@@ -399,7 +399,7 @@ def declared(app: str = "") -> list:
         return [dict(d) for d in SUITE]
     from iosuite_shared import catalog
     m = catalog.APPS.get(app) or {}
-    return [dict(d) for d in COMMON if d["name"] != "DB_NAME" or m.get("database", True)] + [dict(d) for d in m.get("settings") or []]
+    return [dict(d) for d in COMMON] + [dict(d) for d in m.get("settings") or []]
 
 
 def live(app: str, name: str, default: str = "") -> str:

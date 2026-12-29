@@ -12,7 +12,7 @@ late), docs (ioDocs' to renew), health (steps, rings, last night's sleep, the we
 week, accounts running low, links behind), weather (the start page's own: now, the next hours, the coming days).
 
 The address says trmnl because these were first the start page's screens for TRMNL e-ink displays, and the wall
-displays in people's homes ask it by that name. E-ink panels are Tesserae's now (the app ioTesserae, with widgets of
+displays in people's homes ask it by that name. E-ink panels are Tesserae's now (iostart/tesserae, with widgets of
 its own), and nothing of TRMNL's is left here.
 
 The data is read as the person, with what they may see in each app and nothing more (widgets.fetch: the apps'

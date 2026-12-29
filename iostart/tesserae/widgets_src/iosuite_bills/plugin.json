@@ -1,0 +1,111 @@
+{
+  "tesserae_compat": "1.x",
+  "tesserae_min": "0.502.0",
+  "name": "ioSuite Bills",
+  "version": "1.0.0",
+  "kind": "widget",
+  "description": "The household's bills that fall due in the coming days, from ioMoney, in the panel's solid inks. Amounts are left off unless asked for. Installed and kept up to date by ioSuite.",
+  "icon": "ph-receipt",
+  "category": "utility",
+  "supports": {
+    "sizes": [
+      "sm",
+      "md",
+      "lg"
+    ]
+  },
+  "render": {
+    "dither": "none",
+    "full_bleed": true
+  },
+  "requires": [
+    "network:*"
+  ],
+  "cell_options": [
+    {
+      "name": "days",
+      "type": "select",
+      "label": "Due within",
+      "default": "14",
+      "choices": [
+        {
+          "value": "7",
+          "label": "A week"
+        },
+        {
+          "value": "14",
+          "label": "Two weeks"
+        },
+        {
+          "value": "30",
+          "label": "A month"
+        },
+        {
+          "value": "60",
+          "label": "Two months"
+        }
+      ]
+    },
+    {
+      "name": "amounts",
+      "type": "boolean",
+      "label": "Amounts",
+      "default": false,
+      "help": "What each bill comes to, and their total. Off, the screen says what is due and when, and no money shows on the wall."
+    },
+    {
+      "name": "title",
+      "type": "boolean",
+      "label": "Title bar",
+      "default": true
+    },
+    {
+      "name": "size",
+      "type": "select",
+      "label": "Text",
+      "default": "normal",
+      "choices": [
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "large",
+          "label": "Large"
+        }
+      ]
+    },
+    {
+      "name": "ground",
+      "type": "select",
+      "label": "Ground",
+      "default": "white",
+      "choices": [
+        {
+          "value": "white",
+          "label": "White"
+        },
+        {
+          "value": "black",
+          "label": "Black"
+        }
+      ]
+    },
+    {
+      "name": "colour",
+      "type": "select",
+      "label": "Colour",
+      "default": "inks",
+      "choices": [
+        {
+          "value": "inks",
+          "label": "Colour: the panel's six inks"
+        },
+        {
+          "value": "mono",
+          "label": "Black and white"
+        }
+      ]
+    }
+  ]
+}

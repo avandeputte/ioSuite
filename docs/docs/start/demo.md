@@ -44,7 +44,6 @@ with a colour, linked to their card in ioContact and their face in ioPix.
   back), birth and marriage certificates, the home and car insurance, the car's registration, health cards and the wills.
 - **ioHealth**: three months of steps, heart rate, sleep, weight, activity rings and workouts (with routes) for each.
 - **ioDNS** and **ioBackup**: example names, servers and jobs, all turned off, so nothing is synced or run.
-- **ioTesserae**: nothing. Tesserae starts empty.
 
 The dates follow the day the demo is made: the events are this week and the next, the health data ends yesterday.
 
