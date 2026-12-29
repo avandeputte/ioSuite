@@ -17,7 +17,7 @@ from typing import Any
 TIMEOUT = 40
 HERE = Path(__file__).resolve().parent
 ROUTES = {"iosuite_tasks": "card/tasks", "iosuite_agenda": "card/agenda", "iosuite_bills": "card/bills", "iosuite_dates": "card/dates",
-          "iosuite_headlines": "card/headlines", "iosuite_hourly": "weather", "iosuite_daily": "weather"}
+          "iosuite_headlines": "card/headlines", "iosuite_onthisday": "card/onthisday", "iosuite_hourly": "weather", "iosuite_daily": "weather"}
 
 
 def _ask(path: str) -> dict:

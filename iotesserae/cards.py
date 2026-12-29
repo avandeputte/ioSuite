@@ -6,6 +6,7 @@ _headlines): the family's side of each app, short enough for a cell.
     bills(query)      {bills: [{day, date, name, amount, soon}], more, total, error}
     dates(query)      {items: [{name, birthday, label, turns, day, date, soon}], more, error}
     headlines(query)  {items: [{title, feed, ago}], error}
+    onthisday(query)  {date, kind, items: [{year, name, text}], error}   (Wikipedia's, read by the start page)
 
 Each app is read as the suite's own reader (iosuite_shared.links: what everyone shares, nobody's private lists,
 calendars, accounts or address books), the way the month widget reads ioCalendar. An app that is not in this suite or
@@ -228,3 +229,14 @@ def headlines(query: dict) -> dict:
     if want:
         items = [i for i in items if i["feed"].lower() == want]
     return {"items": items[:20], "feeds": feeds, "error": "" if items else "No headlines yet: the feeds people keep on their start page show here"}
+
+
+def onthisday(query: dict) -> dict:
+    """On this day in history, from Wikipedia through the start page (its GET /api/onthisday): for each entry its
+    year, its name and the sentence that tells it. `type`: events, births, deaths or holidays; `count`: how many."""
+    kind = query.get("type") if query.get("type") in ("events", "births", "deaths", "holidays") else "events"
+    got, error = _ask("iostart", "/api/onthisday", {"type": kind, "n": _int(query.get("count"), 8, 1, 30), "tz": config.TZ or ""})
+    if got is None:
+        return {"date": "", "kind": kind, "items": [], "error": error}
+    items = [{"year": x.get("year"), "name": str(x.get("name") or "")[:200], "text": str(x.get("text") or "")[:400]} for x in got.get("items") or [] if x.get("name")]
+    return {"date": str(got.get("date") or ""), "kind": kind, "items": items, "error": "" if items else str(got.get("error") or "Nothing for this day")}

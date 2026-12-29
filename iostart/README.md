@@ -90,6 +90,10 @@ this day, last night's sleep…).
   of its own instead, once it has shown the wall: "As above", or the same list ticked for that display alone. A
   wall page in a browser has the setup of that browser, "This device only"); the picture button on the wall goes to the next background. It keeps the screen on where the
   browser allows it; Escape or the ✕ (shown on a touch) goes back.
+- **On this day in history** (iostart/onthisday.py): a card with what happened on this day of the year, from
+  Wikipedia: the year, the name of each event and the sentence that tells it; a row opens its article. It is not on
+  a page until you put it there (Customize the page: *Off the page*, or a block in your own grid). `GET
+  /api/onthisday?type=events|births|deaths|holidays&n=&tz=`; Wikimedia's feed is asked once a day and kind.
 - **The views beside the wall** (iostart/views.py): Today, Calendar, Tasks, Papers, Health, Money and Weather as
   data, for the wall displays that show them beside the wall (the Tab5 and 7B displays, ioWall tablets). A display
   reads `GET /api/trmnl` for the views there are and `GET /api/trmnl/<view>?tz=&clock=12|24` for one, with an app

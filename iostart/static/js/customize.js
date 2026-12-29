@@ -3,7 +3,7 @@ import { confirmDialog, dialog, fail, fld, icon, toast } from '../../api/auth/fr
 import { h } from '../../api/auth/ui.js';
 import { $, api, appName, dragSort, newId, S } from './core.js';
 import { everyText, STRIP_DEFAULT, STRIP_EVERY, STRIP_MOVES } from './cards.js';
-import { applyLook, CARD_NAMES, cardOrder, CARDS, deviceGuess, deviceId, loadApps, newDeviceId, NO_LAYOUT, saveLayout, showHome, sizeOf, STYLES, TOP_PARTS } from './home.js';
+import { applyLook, ASKED_FOR, CARD_NAMES, cardOrder, CARDS, deviceGuess, deviceId, loadApps, newDeviceId, NO_LAYOUT, saveLayout, showHome, sizeOf, STYLES, TOP_PARTS } from './home.js';
 import { gridFrom } from './grid.js';
 import { onRoute, route } from './main.js';
 import { askName, BLANK, PAGES_MOST, pageHref, pageId, pagesOf, pageView, putPage } from './pages.js';
@@ -495,11 +495,12 @@ export function arrangeBar() {
   } }, 'Start over') : null;
   // what is off the page: a tap puts it back (in the person's own grid a card is a block: the Add list has them)
   const has = (k) => items.some((a) => a.key === k && !a.adminTool);
-  const there = { home: true, birthdays: has('iocontact'), week: has('iocalendar'), strip: has('iopix'), news: true, bookmarks: true };
-  const back = (key) => () => { L.hidden = L.hidden.filter((k) => k !== key); arrangeRedraw(); };
+  const there = { home: true, birthdays: has('iocontact'), week: has('iocalendar'), strip: has('iopix'), news: true, history: true, bookmarks: true };
+  const asked = (k) => !ASKED_FOR.includes(k) || L.cards.includes(k);  // a card a page has only once it was put there
+  const back = (key) => () => { L.hidden = L.hidden.filter((k) => k !== key); if (!asked(key)) L.cards = [...cardOrder(L).filter((k) => asked(k)), key]; arrangeRedraw(); };
   const chip = (key, kids, name) => h('button', { class: 'arrchip', title: `Put ${name} back on the page`, onclick: back(key) }, kids, icon('add', 's'));
   const off = [...items.filter((a) => !a.adminTool && L.hidden.includes(a.key)).map((a) => chip(a.key, [h('img', { src: a.icon, alt: '' }), a.name], a.name)),
-    ...(own ? [] : CARDS.filter((k) => L.hidden.includes(k) && there[k]).map((k) => chip(k, CARD_NAMES[k], CARD_NAMES[k]))),
+    ...(own ? [] : CARDS.filter((k) => (L.hidden.includes(k) || !asked(k)) && there[k]).map((k) => chip(k, CARD_NAMES[k], CARD_NAMES[k]))),
     ...Object.keys(TOP_PARTS).filter((k) => L.hidden.includes(k)).map((k) => chip(k, TOP_PARTS[k], TOP_PARTS[k]))];
   const hint = own ? 'Drag a block by its handle, pull its corner to make it wider or taller. Its cog sets what it shows, and when.'
     : 'Drag a tile or a card by its handle to move it. The clock sets when it shows, the eye takes it off the page.';
@@ -530,7 +531,7 @@ export function arrangeWire(page) {
 /** Puts `key` before or after `target` among the tiles (or the cards) of the copy being arranged. */
 function arrangeMove(kind, key, target, after) {
   const L = S.arrange.L;
-  const keys = (kind === 'tile' ? S.apps.map((a) => a.key) : cardOrder(L)).filter((k) => k !== key);
+  const keys = (kind === 'tile' ? S.apps.map((a) => a.key) : cardOrder(L).filter((k) => !ASKED_FOR.includes(k) || L.cards.includes(k))).filter((k) => k !== key);
   const i = keys.indexOf(target);
   if (i < 0) return false;
   keys.splice(i + (after ? 1 : 0), 0, key);

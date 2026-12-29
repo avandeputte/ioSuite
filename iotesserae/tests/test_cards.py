@@ -16,7 +16,7 @@ from iotesserae import cards, config, weather, widgets
 from .test_weather import START
 
 AVA = {"id": 2, "name": "ava", "displayName": "Ava Calloway", "initials": "AC", "color": "#e8336d", "hasFace": False}
-NEW = ("iosuite_tasks", "iosuite_agenda", "iosuite_bills", "iosuite_dates", "iosuite_headlines", "iosuite_hourly", "iosuite_daily")
+NEW = ("iosuite_tasks", "iosuite_agenda", "iosuite_bills", "iosuite_dates", "iosuite_headlines", "iosuite_hourly", "iosuite_daily", "iosuite_onthisday")
 
 
 @pytest.fixture()
@@ -48,6 +48,9 @@ def suite(client, monkeypatch):
         "iostart": {"/api/news/family": {"items": [
             {"title": "Bike  lanes approved", "feed": "Local Ledger", "at": time.time() - 1500},
             {"title": "Deep sea mapped", "feed": "Science Daily", "at": time.time() - 7300}]},
+                    "/api/onthisday": {"date": "28 December", "kind": "events", "error": "", "items": [
+                        {"year": 2014, "name": "Indonesia AirAsia Flight 8501", "text": "It crashes into the Karimata Strait.", "url": "https://en.wikipedia.org/wiki/x"},
+                        {"year": 1895, "name": "A sentence with no article.", "text": "", "url": ""}]},
                     "/api/weather": START},
     }
     asked = []
@@ -106,9 +109,17 @@ def test_headlines_are_the_familys_or_one_feeds(suite):
     assert [x["feed"] for x in cards.headlines({"feed": "science daily"})["items"]] == ["Science Daily"]
 
 
+def test_on_this_day_is_the_start_pages(suite):
+    d = cards.onthisday({"type": "births", "count": "5"})
+    assert d["date"] == "28 December" and d["kind"] == "births" and d["error"] == ""
+    assert d["items"] == [{"year": 2014, "name": "Indonesia AirAsia Flight 8501", "text": "It crashes into the Karimata Strait."},
+                          {"year": 1895, "name": "A sentence with no article.", "text": ""}]
+    assert ("iostart", "/api/onthisday?type=births&n=5&tz=") in suite["asked"]
+
+
 def test_an_app_that_is_away_says_so(suite, monkeypatch):
     monkeypatch.setattr(links, "available", lambda provider: False)
-    for build in (cards.tasks, cards.bills, cards.dates, cards.headlines):
+    for build in (cards.tasks, cards.bills, cards.dates, cards.headlines, cards.onthisday):
         assert "not one of this suite's apps" in build({})["error"]
     assert cards.agenda({})["days"][0]["events"] == []
 

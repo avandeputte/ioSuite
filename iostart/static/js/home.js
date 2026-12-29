@@ -2,7 +2,7 @@
 import { h } from '../../api/auth/ui.js';
 import { api, dayKey, S } from './core.js';
 import { badgeRow, refreshBadges } from './badges.js';
-import { capAgenda, drawBirthdays, drawBookmarks, drawStrip, drawWeather, drawWeek } from './cards.js';
+import { capAgenda, drawBirthdays, drawBookmarks, drawHistory, drawStrip, drawWeather, drawWeek } from './cards.js';
 import { arrangeBar, arrangeGo, arrangeRedraw, arrangeStart, arrangeWire, arrMark, customize } from './customize.js';
 import { drawGrid, gridFrom } from './grid.js';
 import { drawHomeCard, haSubscribe } from './homeassistant.js';
@@ -64,7 +64,7 @@ export function applyLook(L) {
 /** How an app stands in the layout with a card for each: 'card' (always), 'tile' (always low), '' (by itself). */
 export const sizeOf = (key, L = S.layout) => (L && L.sizes && L.sizes[key]) || '';
 export const TOP_PARTS = { greeting: 'The greeting', search: 'The search box', weather: 'The weather' };
-export const CARD_NAMES = { home: 'Home (Home Assistant)', birthdays: 'Birthdays (ioContact)', week: 'This week (ioCalendar)', strip: 'The photo strip (ioPix)', news: 'Headlines (your feeds)', bookmarks: 'Bookmarks' };
+export const CARD_NAMES = { home: 'Home (Home Assistant)', birthdays: 'Birthdays (ioContact)', week: 'This week (ioCalendar)', strip: 'The photo strip (ioPix)', news: 'Headlines (your feeds)', history: 'On this day in history (Wikipedia)', bookmarks: 'Bookmarks' };
 
 /* The setup holds one page or several (static/js/pages.js): S.full is all of it, S.pid the page shown ('' the first)
    and S.layout that page as it is drawn: the person's own part (the colour, the units, the photos) with what the page
@@ -208,6 +208,8 @@ function drawClassic({ page, col, side, got, L, A, shows, onlyWith }) {
     week: shows('week') && has('iocalendar') ? card('week', 'card capped week', drawWeek) : null,
     strip: shows('strip') && stripKind !== 'off' && has('iopix') ? card('strip', 'strip', (c) => drawStrip(c, stripKind)) : null,
     news: shows('news') ? () => { const c = arrMark(h('div', { class: 'card newscard', hidden: !A }), 'card', 'news', CARD_NAMES.news); news.drawNewsCard(c, !!A); return c; } : null,  // there once the person follows a feed
+    // not on a page by itself: there once the person put it there (Customize: it is then in their order of cards)
+    history: shows('history') && (L.cards || []).includes('history') ? card('history', 'card capped history', drawHistory) : null,
     bookmarks: shows('bookmarks') ? card('bookmarks', 'bookmarks', drawBookmarks) : null,
   };
   // a card with the rule "only while it has something to show" stays off the page until it says it has (core.js quiet)
@@ -229,7 +231,8 @@ function drawClassic({ page, col, side, got, L, A, shows, onlyWith }) {
 }
 
 // ------------------------------------------------------------------ the cards there are, the styles of the page
-export const CARDS = ['home', 'birthdays', 'week', 'strip', 'news', 'bookmarks'];
+export const CARDS = ['home', 'birthdays', 'week', 'strip', 'news', 'history', 'bookmarks'];
+export const ASKED_FOR = ['history'];  // cards a page has only once the person put them there
 // how the apps are laid out (Customize › Layout; layout.style, null: cards)
 export const STYLES = { cards: 'A card for each app', today: 'One Today card, the apps in a row', grid: 'My own grid: blocks where I put them' };
 /** The cards' order: the viewer's, then any the viewer's list does not name, in the usual order. */

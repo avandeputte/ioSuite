@@ -18,7 +18,7 @@ from iotesserae import client, config, weather
 log = logging.getLogger("iotesserae.widgets")
 WIDGETS = Path(__file__).resolve().parent / "tesserae_widgets"
 NAMES = ("iosuite_month", "iosuite_photos", "iosuite_weather", "iosuite_tasks", "iosuite_agenda", "iosuite_bills", "iosuite_dates",
-         "iosuite_headlines", "iosuite_hourly", "iosuite_daily")
+         "iosuite_headlines", "iosuite_hourly", "iosuite_daily", "iosuite_onthisday")
 KIT = WIDGETS / "_kit"   # what the smaller widgets share: put into each one that has no server.py of its own
 
 
