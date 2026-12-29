@@ -504,6 +504,25 @@ def card(user_id: int, n: int = 5, folder: str | None = None) -> dict:
     return {"items": got["items"], "unread": unread, "feeds": feeds["n"]}
 
 
+def family(n: int = 8, days: int = 3) -> dict:
+    """The headlines for a screen that is nobody's (a panel the suite's ioTesserae draws): {items: [{title, feed, at}]},
+    the newest articles of the last `days` days from the feeds anyone keeps on their start page's card, each feed once
+    however many follow it, an article once. Nothing here is read or not: no person is asking."""
+    n = max(1, min(int(n or 8), 30))
+    since = int(time.time()) - max(1, min(int(days or 3), 14)) * 86400
+    rows = db.q("SELECT i.id, i.title, i.at, COALESCE(f.title, f.url) AS feed FROM prt_feed_items i JOIN prt_feeds f ON f.id = i.feed_id "
+                "WHERE i.at >= %s AND i.feed_id IN (SELECT feed_id FROM prt_feed_subs WHERE on_start = 1) "
+                "ORDER BY i.at DESC, i.id DESC LIMIT %s", (since, n * 4))
+    out, seen = [], set()
+    for r in rows:
+        key = " ".join(str(r["title"] or "").lower().split())
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append({"title": r["title"], "feed": r["feed"], "at": r["at"]})
+    return {"items": out[:n]}
+
+
 # ------------------------------------------------------------------ OPML in and out
 
 def opml_out(user_id: int) -> bytes:

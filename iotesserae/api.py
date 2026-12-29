@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse, Response
 from iosuite_shared import suite
 from iosuite_shared.http import json_body
 
-from iotesserae import access, client, config, feeds, keys, month, outlook, photos, program, weather
+from iotesserae import access, cards, client, config, feeds, keys, month, outlook, photos, program, weather
 from iotesserae.runner import RUNNER
 
 router = APIRouter(prefix="/api")
@@ -114,6 +114,18 @@ def widget_photo_sources(key: str):
     if not hmac.compare_digest(key.encode(), weather.key().encode()):
         return JSONResponse({"error": "Not found"}, status_code=404)
     return {"sources": photos.sources()}
+
+
+CARDS = {"tasks": cards.tasks, "agenda": cards.agenda, "bills": cards.bills, "dates": cards.dates, "headlines": cards.headlines}
+
+
+@router.get("/widget/{key}/card/{name}", dependencies=[access.public])
+def widget_card(key: str, name: str, request: Request):
+    """What one of the suite's smaller widgets in Tesserae shows (iotesserae/cards.py: tasks, agenda, bills, dates,
+    headlines), by the key."""
+    if not hmac.compare_digest(key.encode(), weather.key().encode()) or name not in CARDS:
+        return JSONResponse({"error": "Not found"}, status_code=404)
+    return CARDS[name](dict(request.query_params))
 
 
 @router.post("/restart", dependencies=[access.admin_write])
