@@ -611,8 +611,7 @@ const CSS = `
 /* Ledger: monospaced, dotted rules */
 .th-ledger,.th-ledger .big,.th-ledger .my,.th-ledger .mh .m,.th-ledger .num{font-family:'MA Plex Mono',monospace}
 .th-ledger .side{background:#fff;color:#000;border-right:3px dotted #000}
-.th-ledger .wd{color:#000;letter-spacing:.1em;font-weight:600}
-.th-ledger .wd::before{content:"> "}
+.th-ledger .wd{color:#000;letter-spacing:.1em;font-weight:700}
 .th-ledger .big{font-weight:700;font-size:230px;letter-spacing:-.04em;line-height:1;margin-top:10px}
 .th-ledger .my{font-size:34px;text-transform:uppercase;letter-spacing:.08em}
 .th-ledger .now .t{font-size:70px}
@@ -621,7 +620,8 @@ const CSS = `
 .th-ledger .now .f{font-size:18px;letter-spacing:-.03em}
 .th-ledger .now .c,.th-ledger .now .f,.th-ledger .ag .tm,.th-ledger .fc .d,.th-ledger .fc .r,.th-ledger .lab{color:#555}
 .th-ledger .fc .h{font-size:21px;letter-spacing:-.05em}
-.th-ledger .lab::before{content:"// "}
+.th-ledger .lab{font-weight:700;font-size:24px;letter-spacing:.1em}
+.th-ledger.tall .lab{font-size:20px}
 .th-ledger .ag{font-size:24px}
 .th-ledger .binnote{background:#fff;border:3px dashed #000;border-radius:0;font-size:21px}
 .th-ledger .mh .m{font-size:50px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
