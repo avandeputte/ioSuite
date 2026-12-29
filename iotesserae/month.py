@@ -82,7 +82,9 @@ def _events(got: dict, first: dt.date, last: dt.date, zone, only: set) -> dict:
                 end = _date(o.get("end")) or start + dt.timedelta(days=1)       # the day after its last
                 day, began = max(start, first), start
                 while day < max(end, start + dt.timedelta(days=1)) and day <= last:
-                    by.setdefault(day.isoformat(), []).append({**e, "continued": day > began, "_at": -1})
+                    by.setdefault(day.isoformat(), []).append({**e, "continued": day > began, "_at": -1,
+                                                               "_long": (start.isoformat(), -(end - start).days, title.lower(), id(o))
+                                                               if (end - start).days > 1 else None})
                     day += dt.timedelta(days=1)
                 continue
             try:
@@ -112,6 +114,43 @@ def _weather() -> dict:
            "wind": None if wind is None else round(wind), "windUnit": "mph" if imperial else "km/h", "humidity": cur.get("humidity"),
            "cond": cur.get("text") or "", "code": weather.WMO.get(cur.get("icon"))}
     return {"units": unit, "place": w.get("location") or "", "now": now, "days": days}
+
+
+def _lanes(week: list) -> dict:
+    """{event of several days: its row} for one week of the grid, so that it sits at the same height on each of its
+    days: the one that starts first (then the longer one) takes the lowest row that is free on all its days."""
+    days_of: dict = {}
+    for i, evs in enumerate(week):
+        for e in evs:
+            if e.get("_long"):
+                days_of.setdefault(e["_long"], set()).add(i)
+    taken: list = []                     # per row, the days of the week it holds something
+    rows = {}
+    for key in sorted(days_of, key=lambda k: (min(days_of[k]), k[:3])):
+        row = next((n for n, held in enumerate(taken) if not held & days_of[key]), len(taken))
+        if row == len(taken):
+            taken.append(set())
+        taken[row] |= days_of[key]
+        rows[key] = row
+    return rows
+
+
+def _in_lanes(evs: list, lanes: dict) -> list:
+    """A day's events with those of several days in their rows: the rows between are filled with the day's other
+    whole-day events, or left empty ({gap: True}) when there are none left."""
+    long = {lanes[e["_long"]]: e for e in evs if e.get("_long") in lanes}
+    if not long:
+        return evs
+    rest = [e for e in evs if e.get("_long") not in lanes]
+    out = []
+    for row in range(max(long) + 1):
+        if row in long:
+            out.append(long[row])
+        elif rest and rest[0]["_at"] == -1:
+            out.append(rest.pop(0))
+        else:
+            out.append({"gap": True})
+    return out + rest
 
 
 def build(query: dict) -> dict:
@@ -145,9 +184,14 @@ def build(query: dict) -> dict:
     for i in range(weeks * 7):
         day = first + dt.timedelta(days=i)
         iso = day.isoformat()
-        evs = sorted(by.get(iso, []), key=lambda e: (e["_at"], e["summary"].lower()))
+        if i % 7 == 0:
+            lanes = _lanes([by.get((day + dt.timedelta(days=k)).isoformat(), []) for k in range(7)])
+        evs = _in_lanes(sorted(by.get(iso, []), key=lambda e: (e["_at"], e["summary"].lower())), lanes)
+        shown = evs[:PER_DAY]
+        while shown and shown[-1].get("gap"):
+            shown.pop()
         days.append({"date": iso, "day": day.day, "weekday": (day.weekday() + 1) % 7, "is_today": day == today,
-                     "events": [{k: v for k, v in e.items() if k != "_at"} for e in evs[:PER_DAY]], "extra": max(0, len(evs) - PER_DAY),
-                     "wx": wx["days"].get(iso)})
+                     "events": [{k: v for k, v in e.items() if not k.startswith("_")} for e in shown],
+                     "extra": sum(1 for e in evs[PER_DAY:] if not e.get("gap")), "wx": wx["days"].get(iso)})
     return {"days": days, "today": (today - first).days, "now": wx["now"], "units": wx["units"], "place": wx["place"],
             "ahead": [wx["days"][k] for k in sorted(wx["days"]) if k > today.isoformat()][:4], "error": "; ".join(errors)}
