@@ -65,6 +65,12 @@
       "default": true
     },
     {
+      "name": "date",
+      "type": "boolean",
+      "label": "The date in the title bar",
+      "default": false
+    },
+    {
       "name": "size",
       "type": "select",
       "label": "Text",

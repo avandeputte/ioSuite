@@ -1,5 +1,5 @@
 /* ioSuite Headlines: the newest headlines of the feeds the family keeps on their start pages. */
-import { esc, useFace, head, mount, none, unit, size } from './static/kit.js';
+import { esc, useFace, head, headUnit, mount, none, unit, size } from './static/kit.js';
 
 const CSS = `
 .rows{column-width:24em}
@@ -19,12 +19,12 @@ export default async function render(shadow, ctx) {
   const items = d.items || [];
   const title = look.feed ? look.feed : 'Headlines';
   if (!items.length) {
-    none(shadow, look, title, d.error || 'No headlines yet', u);
+    none(shadow, look, title, d.error || 'No headlines yet', u, headUnit(W, H));
     return;
   }
   const rows = items.map((x) => `<div class="row">${look.source === false ? '' : `<span class="src">${look.feed ? '' : esc(x.feed)}<i${look.feed ? ' style="margin-left:0"' : ''}>${esc(x.ago)}</i></span>`}
     <span class="nm">${esc(x.title)}</span></div>`).join('');
-  const root = mount(shadow, look, CSS, `${head(look, title)}<div class="rows">${rows}</div>`, u);
+  const root = mount(shadow, look, CSS, `${head(look, title, '', false, headUnit(W, H))}<div class="rows">${rows}</div>`, u);
   const box = root.querySelector('.rows');
   // whole headlines only, and no count of the ones left out: there are always more
   while (box.lastElementChild) {

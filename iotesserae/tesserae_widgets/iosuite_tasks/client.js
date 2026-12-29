@@ -1,5 +1,5 @@
 /* ioSuite Tasks: the family's open tasks, the late ones first, then day by day. */
-import { esc, useFace, ink, badges, head, mount, none, fit, unit, size } from './static/kit.js';
+import { esc, useFace, ink, badges, head, headUnit, mount, none, fit, unit, size } from './static/kit.js';
 
 const CSS = `
 .box{flex:0 0 auto;width:1em;height:1em;border:.17em solid var(--k);background:var(--g)}
@@ -23,12 +23,12 @@ export default async function render(shadow, ctx) {
   await useFace();
   const groups = d.groups || [];
   if (!groups.length) {
-    none(shadow, look, 'Tasks', d.error || (look.range === 'today' ? 'Nothing due today' : 'Nothing to do'), u);
+    none(shadow, look, 'Tasks', d.error || (look.range === 'today' ? 'Nothing due today' : 'Nothing to do'), u, headUnit(W, H));
     return;
   }
   const rows = groups.map((g) => `<div class="grp${g.late ? ' bad' : ''}"><span class="l">${esc(g.label)}</span></div>${g.items.map((t) => `
     <div class="row${t.late ? ' late' : ''}"><span class="box i-${ink(t.colour)}"></span>${t.high ? '<span class="hi">!</span>' : ''}
       <span class="nm">${look.badges === false ? '' : badges(t.who)}${esc(t.title)}</span>${t.time || t.day ? `<span class="end">${esc(t.time || t.day)}</span>` : ''}</div>`).join('')}`).join('');
-  const root = mount(shadow, look, CSS, `${head(look, 'Tasks', d.overdue ? `${d.overdue} late` : `${d.count}`, !!d.overdue)}<div class="rows">${rows}</div>`, u);
+  const root = mount(shadow, look, CSS, `${head(look, 'Tasks', d.overdue ? `${d.overdue} late` : `${d.count}`, !!d.overdue, headUnit(W, H))}<div class="rows">${rows}</div>`, u);
   fit(root);
 }

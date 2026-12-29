@@ -167,7 +167,13 @@ export function classes(look) {
   return `w${look && look.ground === 'black' ? ' black' : ''}${look && look.colour === 'mono' ? ' mono' : ''}`;
 }
 
-/* The title bar; px gives it a size of its own where the widget's unit is not a list's. */
+/* The size of a title bar's type: by the cell's width alone, so the bars of widgets side by side or one over the other
+   on a panel are the same, whatever each one's Text size and height. Only a very low cell gets a smaller one. */
+export function headUnit(W, H) {
+  return Math.round(Math.max(12, Math.min(Math.max(17, W / 34), 27, H / 6)) * 2) / 2;
+}
+
+/* The title bar, in type of px (see headUnit). */
 export function head(look, title, note = '', bad = false, px = 0) {
   if (look && look.title === false) return '';
   return `<div class="head"${px ? ` style="font-size:${px}px"` : ''}><b>${esc(title)}</b>${note ? `<span class="note${bad ? ' bad' : ''}">${esc(note)}</span>` : ''}</div>`;
@@ -179,8 +185,8 @@ export function mount(shadow, look, css, html, u) {
   return shadow.querySelector('.w');
 }
 
-export function none(shadow, look, title, message, u) {
-  return mount(shadow, look, '', `${head(look, title)}<div class="none">${esc(message)}</div>`, u);
+export function none(shadow, look, title, message, u, px = 0) {
+  return mount(shadow, look, '', `${head(look, title, '', false, px)}<div class="none">${esc(message)}</div>`, u);
 }
 
 /* Keep the rows that fit: a list flows down its cell and into a next column where the cell is wide; whatever would
