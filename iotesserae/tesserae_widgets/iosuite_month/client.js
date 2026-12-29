@@ -477,7 +477,7 @@ const CSS = `
 .col{display:contents}
 /* landscape: one column, in reading order (the column groups only matter in portrait) */
 .now{order:1}.plans{order:2}.binnote{order:3}.fc{order:4}
-.wd{font-size:28px;font-weight:700;letter-spacing:.32em;color:#bbb}
+.wd{font-size:36px;font-weight:700;letter-spacing:.2em;color:#bbb;white-space:nowrap}
 .big{font-family:'MA Fraunces',Georgia,serif;font-weight:800;font-size:250px;line-height:.9;margin:6px 0 0 -8px;font-variant-numeric:lining-nums}
 .my{font-family:'MA Fraunces',Georgia,serif;font-weight:400;font-size:46px;margin-top:8px}
 .now{display:flex;align-items:center;gap:22px;margin-top:30px}
@@ -580,7 +580,7 @@ const CSS = `
 /* Poster: heavy grotesk, hard edges */
 .th-poster{font-family:'MA Archivo',sans-serif}
 .th-poster .side{background:#fff;color:#000;border-right:10px solid #000}
-.th-poster .wd{color:#000;font-weight:900;font-size:40px;letter-spacing:.02em}
+.th-poster .wd{color:#000;font-weight:900;font-size:48px;letter-spacing:.02em}
 .th-poster .big,.th-poster .my,.th-poster .mh .m,.th-poster .num{font-family:'MA Archivo',sans-serif}
 .th-poster .big{font-weight:900;font-size:330px;letter-spacing:-.06em;line-height:.8;margin-top:14px}
 .th-poster .my{font-weight:900;font-size:40px;text-transform:uppercase}
@@ -611,7 +611,7 @@ const CSS = `
 /* Ledger: monospaced, dotted rules */
 .th-ledger,.th-ledger .big,.th-ledger .my,.th-ledger .mh .m,.th-ledger .num{font-family:'MA Plex Mono',monospace}
 .th-ledger .side{background:#fff;color:#000;border-right:3px dotted #000}
-.th-ledger .wd{color:#000;letter-spacing:.1em;font-weight:700}
+.th-ledger .wd{color:#000;letter-spacing:.06em;font-weight:700;font-size:44px}
 .th-ledger .big{font-weight:700;font-size:230px;letter-spacing:-.04em;line-height:1;margin-top:10px}
 .th-ledger .my{font-size:34px;text-transform:uppercase;letter-spacing:.08em}
 .th-ledger .now .t{font-size:70px}
@@ -641,7 +641,7 @@ const CSS = `
 .th-soft,.th-soft .big,.th-soft .my,.th-soft .mh .m,.th-soft .num{font-family:'MA Manrope',sans-serif}
 .ma.th-soft{background:#f2f2f2}
 .th-soft .side{background:#ddd;color:#000;margin:24px 0 24px 24px;border-radius:36px;padding:40px 36px}
-.th-soft .wd{color:#555;font-weight:500;letter-spacing:.2em}
+.th-soft .wd{color:#555;font-weight:500;letter-spacing:.16em}
 .th-soft .big{font-weight:300;font-size:270px;letter-spacing:-.05em}
 .th-soft .my{font-weight:300;font-size:42px}
 .th-soft .now .t{font-weight:300;font-size:90px}
