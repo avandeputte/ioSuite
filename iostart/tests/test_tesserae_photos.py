@@ -7,7 +7,7 @@ from PIL import Image
 
 from iosuite_shared import links
 
-from iotesserae import config, photos, weather
+from iostart.tesserae import config, photos, weather
 
 
 def _jpeg(w, h):
@@ -95,7 +95,7 @@ def test_no_photos_or_no_answer_is_said(pix, monkeypatch):
 def test_the_address_has_the_suites_key(client, pix):
     k = weather.key()
     client.cookies.clear()
-    assert client.get(f"/api/widget/{k}/photo?w=800&h=480").json()["id"] in (1, 2)
-    assert len(client.get(f"/api/widget/{k}/photo-sources").json()["sources"]) == 4
-    assert client.get("/api/widget/not-the-key/photo").status_code == 404
-    assert client.get("/api/widget/not-the-key/photo-sources").status_code == 404
+    assert client.get(f"/api/tesserae/widget/{k}/photo?w=800&h=480").json()["id"] in (1, 2)
+    assert len(client.get(f"/api/tesserae/widget/{k}/photo-sources").json()["sources"]) == 4
+    assert client.get("/api/tesserae/widget/not-the-key/photo").status_code == 404
+    assert client.get("/api/tesserae/widget/not-the-key/photo-sources").status_code == 404

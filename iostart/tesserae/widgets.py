@@ -1,8 +1,8 @@
-"""The suite's own widgets in the Tesserae it runs (tesserae_widgets/): put in through Tesserae's management API when
+"""The suite's own widgets in the Tesserae it runs (widgets_src/): put in through Tesserae's management API when
 it has none or another version of them, each with the address it asks the suite at.
 
 A widget's server part runs inside Tesserae and cannot sign in to the suite, so it asks this app at an address with
-the suite's key in it (iotesserae/weather.py: key; the routes are /api/widget/<key>/...). That address travels with
+the suite's key in it (iostart/tesserae/weather.py: key; the routes are /api/tesserae/widget/<key>/...). That address travels with
 the widget as its link.json, written into what is installed; when it changes (a new key, another port) the widget is
 installed again.
 """
@@ -13,19 +13,19 @@ import logging
 import tarfile
 from pathlib import Path
 
-from iotesserae import category, client, config, weather
+from iostart.tesserae import category, client, config, weather
 
-log = logging.getLogger("iotesserae.widgets")
-WIDGETS = Path(__file__).resolve().parent / "tesserae_widgets"
+log = logging.getLogger("iostart.tesserae.widgets")
+WIDGETS = Path(__file__).resolve().parent / "widgets_src"
 NAMES = ("iosuite_month", "iosuite_photos", "iosuite_weather", "iosuite_tasks", "iosuite_agenda", "iosuite_bills", "iosuite_dates",
          "iosuite_headlines", "iosuite_hourly", "iosuite_daily", "iosuite_onthisday")
 KIT = WIDGETS / "_kit"   # what the smaller widgets share: put into each one that has no server.py of its own
 
 
 def link() -> dict | None:
-    """Where the widgets ask: {url: .../api/widget/<key>}; None when this copy has no address to give."""
+    """Where the widgets ask: {url: .../api/tesserae/widget/<key>}; None when this copy has no address to give."""
     a = weather.address()
-    return {"url": a[:a.rindex("/api/weather/")] + f"/api/widget/{weather.key()}"} if a else None
+    return {"url": a[:a.rindex("/api/tesserae/weather/")] + f"/api/tesserae/widget/{weather.key()}"} if a else None
 
 
 def files(name: str) -> dict:

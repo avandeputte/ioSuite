@@ -5,7 +5,7 @@ import tarfile
 
 import pytest
 
-from iotesserae import category, config, program, widgets
+from iostart.tesserae import category, config, program, widgets
 
 PICKER = '''CATEGORIES: list[tuple[str, str]] = [
     ("time", "Time & dates"),
@@ -16,7 +16,7 @@ SCHEMA = '{"category": {"enum": ["time", "plans", "weather", "utility"]}}'
 
 @pytest.fixture
 def source(tmp_path, monkeypatch):
-    given = {"ADDRESS": ""}
+    given = {"TESSERAE_ADDRESS": ""}
     monkeypatch.setattr(config, "live", lambda name, default="": given.get(name, default))
     monkeypatch.setattr(program, "source", lambda version=None: tmp_path)
     monkeypatch.setitem(category._state, "on", False)
@@ -49,7 +49,7 @@ def test_a_tesserae_that_is_not_as_known_or_runs_elsewhere_keeps_its_own_subject
     assert not category.point() and not category.on()
     assert plugin("iosuite_tasks")["category"] == "plans" and widgets.stamp("iosuite_tasks") == before
     (tmp_path / "schema" / "plugin.schema.json").write_text(SCHEMA)
-    source["ADDRESS"] = "http://tesserae.example.com:8765"
+    source["TESSERAE_ADDRESS"] = "http://tesserae.example.com:8765"
     assert not category.point() and SCHEMA == (tmp_path / "schema" / "plugin.schema.json").read_text()
-    source["ADDRESS"] = ""
+    source["TESSERAE_ADDRESS"] = ""
     assert category.point() and widgets.stamp("iosuite_tasks") != before   # so the widgets are installed again under it

@@ -9,9 +9,9 @@ import pytest
 
 from iosuite_shared import links
 
-from iotesserae import client as tesserae, config, month, weather, widgets
+from iostart.tesserae import client as tesserae, config, month, weather, widgets
 
-from .test_weather import START
+from .test_tesserae_weather import START
 
 AVA = {"name": "Ava Calloway", "initials": "AC", "color": "#e8336d"}
 THEO = {"name": "Theo Calloway", "initials": "", "color": "#f57c00"}
@@ -97,9 +97,9 @@ def test_without_the_calendar_or_the_weather_it_still_draws(suite, monkeypatch):
 def test_the_address_has_the_suites_key(client, suite):
     k = weather.key()
     client.cookies.clear()                  # a widget's server part cannot sign in
-    r = client.get(f"/api/widget/{k}/month?weeks=4")
+    r = client.get(f"/api/tesserae/widget/{k}/month?weeks=4")
     assert r.status_code == 200 and len(r.json()["days"]) == 28
-    assert client.get("/api/widget/not-the-key/month").status_code == 404
+    assert client.get("/api/tesserae/widget/not-the-key/month").status_code == 404
 
 
 def test_the_widget_goes_into_tesserae_once_per_version_and_address(tmp_path, monkeypatch):
@@ -152,7 +152,7 @@ def test_a_recycling_night_typed_as_people_type_dates_sets_the_fortnight():
     import importlib.util
     from datetime import date
     from pathlib import Path
-    spec = importlib.util.spec_from_file_location("iosuite_month_server", Path(widgets.__file__).parent / "tesserae_widgets" / "iosuite_month" / "server.py")
+    spec = importlib.util.spec_from_file_location("iosuite_month_server", Path(widgets.__file__).parent / "widgets_src" / "iosuite_month" / "server.py")
     server = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(server)
     for typed in ("2026-12-21", "12/21/2026", "12/21/26", "21.12.2026", "21/12/2026", " 12-21-2026 "):

@@ -1,17 +1,17 @@
 """The REST API the app's page uses (and anyone with an app password: HTTP Basic or a bearer token). JSON in and out.
 Who may call each route is on the route.
 
-    GET  /api/overview            how Tesserae is: running, being put in place, elsewhere; its address; its screens
-    POST /api/restart             start it again ({reinstall: true}: its program put in place again first)
-    GET  /api/password            its admin password (suite admins);  POST /api/password/new: the Tesserae this
+    GET  /api/tesserae/overview            how Tesserae is: running, being put in place, elsewhere; its address; its screens
+    POST /api/tesserae/restart             start it again ({reinstall: true}: its program put in place again first)
+    GET  /api/tesserae/password            its admin password (suite admins);  POST /api/tesserae/password/new: the Tesserae this
                                   machine runs is given a new one (for when nobody knows it any more)
-    GET  /api/calendars           ioCalendar's shared calendars and the feed each has in Tesserae
-    POST /api/calendars           all of them as feeds;  POST, DELETE /api/calendars/<id>: one
-    GET  /api/weather/<key>/v1/forecast   the start page's weather as Open-Meteo answers, for the weather widgets
+    GET  /api/tesserae/calendars           ioCalendar's shared calendars and the feed each has in Tesserae
+    POST /api/tesserae/calendars           all of them as feeds;  POST, DELETE /api/tesserae/calendars/<id>: one
+    GET  /api/tesserae/weather/<key>/v1/forecast   the start page's weather as Open-Meteo answers, for the weather widgets
                                   of the Tesserae this machine runs (the key in the address is its secret)
-    GET  /api/widget/<key>/month  the family's calendars and the weather, for the suite's own month widget in Tesserae
-    GET  /api/widget/<key>/photo  one of ioPix's photos for a cell (?source, w, h); .../photo-sources: what to choose from
-    ANY  /api/t/<path>            Tesserae's own management API (its /api/mcp/<path>), for the suite's admins: the
+    GET  /api/tesserae/widget/<key>/month  the family's calendars and the weather, for the suite's own month widget in Tesserae
+    GET  /api/tesserae/widget/<key>/photo  one of ioPix's photos for a cell (?source, w, h); .../photo-sources: what to choose from
+    ANY  /api/tesserae/t/<path>            Tesserae's own management API (its /api/mcp/<path>), for the suite's admins: the
                                   suite's sign-in, app passwords and roles in front of it, at the suite's address
 """
 from __future__ import annotations
@@ -26,10 +26,10 @@ from fastapi.responses import JSONResponse, Response
 from iosuite_shared import suite
 from iosuite_shared.http import json_body
 
-from iotesserae import access, cards, client, config, feeds, keys, month, outlook, photos, program, public, weather
-from iotesserae.runner import RUNNER
+from iostart.tesserae import access, cards, client, config, feeds, keys, month, outlook, photos, program, public, weather
+from iostart.tesserae.runner import RUNNER
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api/tesserae")
 
 
 def who(request: Request) -> str | None:
@@ -88,7 +88,7 @@ def weather_forecast(key: str, request: Request):
 
 @router.get("/widget/{key}/weather", dependencies=[access.public])
 def widget_weather(key: str):
-    """The start page's weather for the suite's weather widget in Tesserae (tesserae_widgets/iosuite_weather)."""
+    """The start page's weather for the suite's weather widget in Tesserae (widgets_src/iosuite_weather)."""
     if not hmac.compare_digest(key.encode(), weather.key().encode()):
         return JSONResponse({"error": "Not found"}, status_code=404)
     return outlook.build()
@@ -96,7 +96,7 @@ def widget_weather(key: str):
 
 @router.get("/widget/{key}/month", dependencies=[access.public])
 def widget_month(key: str, request: Request):
-    """The family's calendars and the weather for the suite's month widget in Tesserae (tesserae_widgets/iosuite_month),
+    """The family's calendars and the weather for the suite's month widget in Tesserae (widgets_src/iosuite_month),
     which cannot sign in: the key in the address is what lets it."""
     if not hmac.compare_digest(key.encode(), weather.key().encode()):
         return JSONResponse({"error": "Not found"}, status_code=404)
@@ -105,7 +105,7 @@ def widget_month(key: str, request: Request):
 
 @router.get("/widget/{key}/photo", dependencies=[access.public])
 def widget_photo(key: str, request: Request):
-    """One of ioPix's photos for the suite's photo widget in Tesserae (tesserae_widgets/iosuite_photos), by the key."""
+    """One of ioPix's photos for the suite's photo widget in Tesserae (widgets_src/iosuite_photos), by the key."""
     if not hmac.compare_digest(key.encode(), weather.key().encode()):
         return JSONResponse({"error": "Not found"}, status_code=404)
     return photos.pick(dict(request.query_params))
@@ -124,7 +124,7 @@ CARDS = {"tasks": cards.tasks, "agenda": cards.agenda, "bills": cards.bills, "da
 
 @router.get("/widget/{key}/card/{name}", dependencies=[access.public])
 def widget_card(key: str, name: str, request: Request):
-    """What one of the suite's smaller widgets in Tesserae shows (iotesserae/cards.py: tasks, agenda, bills, dates,
+    """What one of the suite's smaller widgets in Tesserae shows (iostart/tesserae/cards.py: tasks, agenda, bills, dates,
     headlines, onthisday), by the key."""
     if not hmac.compare_digest(key.encode(), weather.key().encode()) or name not in CARDS:
         return JSONResponse({"error": "Not found"}, status_code=404)

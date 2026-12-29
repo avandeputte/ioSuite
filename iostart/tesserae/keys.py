@@ -4,9 +4,9 @@ import logging
 
 from iosuite_shared import credentials
 
-from iotesserae import config
+from iostart.tesserae import config
 
-log = logging.getLogger("iotesserae.keys")
+log = logging.getLogger("iostart.tesserae.keys")
 PASSWORD, TOKEN, WEATHER = "admin_password", "token", "weather_key"
 KEYS = [
     {"name": PASSWORD, "label": "Tesserae's admin password",

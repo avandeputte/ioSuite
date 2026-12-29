@@ -11,9 +11,9 @@ import pytest
 
 from iosuite_shared import links
 
-from iotesserae import cards, config, weather, widgets
+from iostart.tesserae import cards, config, weather, widgets
 
-from .test_weather import START
+from .test_tesserae_weather import START
 
 AVA = {"id": 2, "name": "ava", "displayName": "Ava Calloway", "initials": "AC", "color": "#e8336d", "hasFace": False}
 NEW = ("iosuite_tasks", "iosuite_agenda", "iosuite_bills", "iosuite_dates", "iosuite_headlines", "iosuite_hourly", "iosuite_daily", "iosuite_onthisday")
@@ -127,10 +127,10 @@ def test_an_app_that_is_away_says_so(suite, monkeypatch):
 def test_the_cards_are_served_by_the_key_alone(suite, client):
     client.post("/api/auth/logout")
     key = weather.key()
-    assert client.get(f"/api/widget/{key}/card/tasks?range=today").json()["count"] == 2
-    assert client.get(f"/api/widget/{key}/card/bills").json()["total"] == "$143.99"
-    assert client.get(f"/api/widget/{key}/card/nothing").status_code == 404
-    assert client.get("/api/widget/wrong/card/tasks").status_code == 404
+    assert client.get(f"/api/tesserae/widget/{key}/card/tasks?range=today").json()["count"] == 2
+    assert client.get(f"/api/tesserae/widget/{key}/card/bills").json()["total"] == "$143.99"
+    assert client.get(f"/api/tesserae/widget/{key}/card/nothing").status_code == 404
+    assert client.get("/api/tesserae/widget/wrong/card/tasks").status_code == 404
 
 
 def test_each_small_widget_carries_the_kit(suite):

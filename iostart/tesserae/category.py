@@ -14,9 +14,9 @@ widgets are not in that catalog, so nothing changes there.
 """
 import logging
 
-from iotesserae import config, program
+from iostart.tesserae import config, program
 
-log = logging.getLogger("iotesserae.category")
+log = logging.getLogger("iostart.tesserae.category")
 ID, LABEL = "iosuite", "ioSuite"
 # (file in Tesserae's source, the text as shipped: once in the file, the text with the subject in it)
 CHANGES = (
@@ -29,7 +29,7 @@ _state = {"on": False}
 def point() -> bool:
     """Put the subject into Tesserae's two files (see above). True when both have it."""
     done = 0
-    if not (config.live("ADDRESS") or "").strip():
+    if not (config.live("TESSERAE_ADDRESS") or "").strip():
         for path, shipped, wanted in CHANGES:
             try:
                 f = program.source() / path

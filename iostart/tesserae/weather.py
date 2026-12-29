@@ -5,10 +5,10 @@ Tesserae's four weather widgets (weather_now, weather_forecast, weather_hourly, 
 Open-Meteo's forecast themselves, at an address written in their code, and the widgets built on them (the catalog's
 Month Ahead reads weather_forecast) show what they got. So, for the Tesserae this machine runs:
 
-    answer(query)   the start page's weather (GET /api/weather there, as the suite's reader) in the shape of
+    answer(query)   the start page's weather (start.py: weather) in the shape of
                     Open-Meteo's /v1/forecast: the parts those widgets read, in the units they ask for
     point()         before Tesserae starts, that one address in those four widgets is this app's own
-                    (http://127.0.0.1:<the copy's port>/tesserae/api/weather/<key>/v1/forecast), and where a
+                    (http://127.0.0.1:<the copy's port>/api/tesserae/weather/<key>/v1/forecast), and where a
                     widget's plugin.json says which hosts it may call, this machine in Open-Meteo's place; or all
                     of it Open-Meteo's again when the setting is off. The files as Tesserae shipped them are kept
                     beside the program, so the change is undone exactly
@@ -27,10 +27,9 @@ from urllib.parse import urlsplit
 
 from iosuite_shared import config as shared, links, serve, suite
 
-from iotesserae import config, keys, program
+from iostart.tesserae import config, keys, program, start
 
-log = logging.getLogger("iotesserae.weather")
-PROVIDER = "iostart"
+log = logging.getLogger("iostart.tesserae.weather")
 THEIRS = "https://api.open-meteo.com/v1/forecast"   # as written in Tesserae's weather widgets
 WIDGETS = ("weather_now", "weather_forecast", "weather_hourly", "weather_now_scenic")
 KEEP_S = 120   # the start page keeps its own answers for minutes: this only spares it a call per widget of a dashboard
@@ -59,10 +58,10 @@ def key() -> str:
 
 
 def _here() -> str | None:
-    """This app at this machine's own loopback address, when the copy listens there (on every address, or on
-    loopback itself): Tesserae runs beside it, in a container too."""
-    port, folder = shared.PORT, suite.folder_of(config.APP)
-    if not port or not folder:
+    """The start page at this machine's own loopback address, when the copy listens there (on every address, or on
+    loopback itself): Tesserae runs beside it, in a container too. The start page is the copy's address itself."""
+    port = shared.PORT
+    if not port:
         return None
     for h in serve.hosts(shared.HOST):
         h = h.strip("[]")
@@ -71,19 +70,19 @@ def _here() -> str | None:
         except ValueError:
             continue
         if ip.is_unspecified or ip.is_loopback:
-            return f"http://{'[::1]' if ip.version == 6 else '127.0.0.1'}:{port}/{folder}"
+            return f"http://{'[::1]' if ip.version == 6 else '127.0.0.1'}:{port}"
     return None
 
 
 def address() -> str | None:
-    """Where the Tesserae this machine runs asks: this app on this machine's own address, else as the suite's other
+    """Where the Tesserae this machine runs asks: the start page on this machine's own address, else as the suite's other
     apps would call it over the network (a copy that listens on one address of the network only)."""
     try:
         base = _here() or next(iter(links.addresses(config.APP, here=False)), None) or suite.local_url(config.APP)
     except Exception as e:  # noqa: BLE001  the shared database is away
         log.warning("weather: %s", e)
         base = None
-    return f"{base.rstrip('/')}/api/weather/{key()}/v1/forecast" if base else None
+    return f"{base.rstrip('/')}/api/tesserae/weather/{key()}/v1/forecast" if base else None
 
 
 # ---------------------------------------------------------------- the start page's weather, as Open-Meteo answers
@@ -93,12 +92,10 @@ def source() -> dict:
     with _lock:
         if _kept["data"] is not None and time.time() - _kept["at"] < KEEP_S:
             return _kept["data"]
-    if not links.available(PROVIDER):
-        raise Unavailable("The start page is not one of this suite's apps")
     try:
-        w = links.json(config.APP, PROVIDER, "/api/weather")
-    except Exception as e:  # noqa: BLE001  it is away, or answered something else
-        raise Unavailable(f"The start page does not answer ({e})") from None
+        w = start.weather()
+    except Exception as e:  # noqa: BLE001  its settings cannot be read (the shared database is away)
+        raise Unavailable(f"The start page's weather cannot be read ({e})") from None
     if not isinstance(w, dict) or not w.get("enabled"):
         raise Unavailable("The start page has no weather yet (its Settings › Weather: a place and a key)")
     with _lock:

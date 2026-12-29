@@ -20,9 +20,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from iotesserae import config, keys
+from iostart.tesserae import config, keys
 
-log = logging.getLogger("iotesserae.client")
+log = logging.getLogger("iostart.tesserae.client")
 TIMEOUT = 20
 _lock = threading.Lock()
 _jar = http.cookiejar.CookieJar()
@@ -36,7 +36,7 @@ class Away(Exception):
 
 def elsewhere() -> str:
     """The address of a Tesserae that runs elsewhere ('' when this machine runs it)."""
-    a = (config.live("ADDRESS") or "").strip().rstrip("/")
+    a = (config.live("TESSERAE_ADDRESS") or "").strip().rstrip("/")
     return a if a.startswith(("http://", "https://")) else ""
 
 

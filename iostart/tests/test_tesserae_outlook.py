@@ -7,9 +7,9 @@ import pytest
 
 from iosuite_shared import links
 
-from iotesserae import config, outlook, weather, widgets
+from iostart.tesserae import config, outlook, weather, widgets
 
-from .test_weather import START
+from .test_tesserae_weather import START
 
 
 @pytest.fixture()
@@ -52,9 +52,9 @@ def test_without_weather_on_the_start_page_it_says_so(client, monkeypatch):
 
 
 def test_the_address_has_the_suites_key(client, start):
-    assert client.get("/api/widget/nope/weather").status_code == 404
+    assert client.get("/api/tesserae/widget/nope/weather").status_code == 404
     client.cookies.clear()                      # Tesserae has no sign-in to give
-    r = client.get(f"/api/widget/{weather.key()}/weather")
+    r = client.get(f"/api/tesserae/widget/{weather.key()}/weather")
     assert r.status_code == 200 and r.json()["today"]["hi"] == 75
 
 
@@ -71,7 +71,7 @@ def test_the_widget_as_tesserae_takes_it():
 def test_an_hour_that_is_over_is_not_shown(start, monkeypatch):
     """The start page keeps its hours for an hour and a half: at 4:29 the hour of 3 o'clock is gone, 4 o'clock is on."""
     import datetime as dt
-    from iotesserae import weather
+    from iostart.tesserae import weather
     monkeypatch.setattr(weather, "_now", lambda: dt.datetime(2026, 6, 3, 20, 29, tzinfo=dt.timezone.utc))
     assert [h["at"] for h in outlook.build()["hours"]] == ["4p", "5p"]
     kept = weather.ahead([{"t": "2026-06-03T15:00:00-04:00"}, {"t": "2026-06-03T16:00:00-04:00"}, {"t": "?"}, {}])

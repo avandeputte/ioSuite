@@ -30,9 +30,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from iotesserae import config
+from iostart.tesserae import config
 
-log = logging.getLogger("iotesserae.program")
+log = logging.getLogger("iostart.tesserae.program")
 STEP_S = 1800   # the longest one step may take (the packages on a small machine, the browser on a slow line)
 
 

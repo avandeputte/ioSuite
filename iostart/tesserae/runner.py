@@ -1,9 +1,9 @@
 """The Tesserae this machine runs: started beside the copy, watched, started again when it ends, stopped with the app.
 
 One thread does it all, in this order, for as long as the app runs: put the program in place when the version the
-suite names is not there (iotesserae/program.py), start it, wait until it answers, give it its admin password when it
-has none (iotesserae/client.py: set_up), then wait for it to end. One that ends is started again, a little later each
-time it ends soon after its start. What it writes goes to the copy's log (the logger iotesserae.server), and the last
+suite names is not there (iostart/tesserae/program.py), start it, wait until it answers, give it its admin password when it
+has none (iostart/tesserae/client.py: set_up), then wait for it to end. One that ends is started again, a little later each
+time it ends soon after its start. What it writes goes to the copy's log (the logger iostart.tesserae.server), and the last
 lines are kept for the app's page.
 
 Nothing runs when Tesserae is elsewhere (the setting ADDRESS): the thread only looks whether it answers.
@@ -16,10 +16,10 @@ import subprocess
 import threading
 import time
 
-from iotesserae import category, client, config, keys, program, public, weather, widgets
+from iostart.tesserae import category, client, config, keys, program, public, weather, widgets
 
-log = logging.getLogger("iotesserae.runner")
-out = logging.getLogger("iotesserae.server")
+log = logging.getLogger("iostart.tesserae.runner")
+out = logging.getLogger("iostart.tesserae.server")
 START_S = 180        # how long a start may take before it is given up (the first one makes Tesserae's folders)
 LOOK_S = 30          # how often a Tesserae elsewhere is looked at
 SOON_S = 60          # one that ends within this of its start waits longer before the next
@@ -46,7 +46,7 @@ class Runner:
         if self._thread and self._thread.is_alive():
             return self
         self._stop.clear()
-        self._thread = threading.Thread(target=self._loop, name="iotesserae", daemon=True)
+        self._thread = threading.Thread(target=self._loop, name="tesserae", daemon=True)
         self._thread.start()
         return self
 
@@ -74,7 +74,7 @@ class Runner:
         if self.updating:
             return
         self.updating, self.update_error = version, ""
-        threading.Thread(target=self._update, args=(version,), name="iotesserae-update", daemon=True).start()
+        threading.Thread(target=self._update, args=(version,), name="tesserae-update", daemon=True).start()
 
     def _update(self, version: str):
         try:
@@ -177,7 +177,7 @@ class Runner:
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                                      start_new_session=True, preexec_fn=program.ends_with_the_copy)
         (config.HOME / "pid").write_text(str(self.proc.pid))
-        threading.Thread(target=self._read, args=(self.proc,), name="iotesserae-log", daemon=True).start()
+        threading.Thread(target=self._read, args=(self.proc,), name="tesserae-log", daemon=True).start()
 
     def _read(self, proc):
         for line in proc.stdout:

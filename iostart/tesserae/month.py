@@ -1,4 +1,4 @@
-"""The suite's month for a Tesserae widget (tesserae_widgets/iosuite_month): the family's calendars over a run of
+"""The suite's month for a Tesserae widget (widgets_src/iosuite_month): the family's calendars over a run of
 weeks with who each event is for, and the start page's weather for today and the days after.
 
     build(query)   {days: [{date, day, weekday, is_today, events: [{summary, time, all_day, continued, colour,
@@ -6,7 +6,7 @@ weeks with who each event is for, and the start page's weather for today and the
 
 The events are ioCalendar's as the suite's own reader sees them (iosuite_shared.links: the calendars shared with
 everyone, nobody's private ones), asked as the start page's wall asks them (GET /api/suite/tile, kind days). The
-weather is the start page's (iotesserae/weather.py). Either may be away: the other is still given, with `error`.
+weather is the start page's (iostart/tesserae/weather.py). Either may be away: the other is still given, with `error`.
 """
 import datetime as dt
 import hashlib
@@ -17,9 +17,9 @@ from zoneinfo import ZoneInfo
 
 from iosuite_shared import links
 
-from iotesserae import config, weather
+from iostart.tesserae import config, weather
 
-log = logging.getLogger("iotesserae.month")
+log = logging.getLogger("iostart.tesserae.month")
 PROVIDER = "iocalendar"
 WEEKS = (4, 5, 6)
 PER_DAY = 12   # as many events of a day as are given (the widget shows what its tile and its today panel have room for)

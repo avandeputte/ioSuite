@@ -4,7 +4,7 @@ widgets read (the built-in day, week and month, and the catalog's: Month Ahead, 
 A feed is a calendar's address in ioCalendar (GET /api/calendars/<id>/export, the calendar as an .ics file) with a
 name and a password: the suite's own reader of ioCalendar (iosuite_shared.links: a service account that may only
 read, and sees what a viewer sees: the calendars shared with everyone, nobody's private ones). Tesserae keeps the
-feeds, so the list is read from it each time (its Calendar Feeds page, as its admin: iotesserae/client.py), and a
+feeds, so the list is read from it each time (its Calendar Feeds page, as its admin: iostart/tesserae/client.py), and a
 feed is ours when its address is that of one of ioCalendar's calendars.
 """
 import html
@@ -14,9 +14,9 @@ import urllib.parse
 
 from iosuite_shared import links
 
-from iotesserae import client, config
+from iostart.tesserae import client, config
 
-log = logging.getLogger("iotesserae.feeds")
+log = logging.getLogger("iostart.tesserae.feeds")
 PROVIDER = "iocalendar"
 PAGE = "/plugins/calendar_core/"
 _ROW = re.compile(r'/plugins/calendar_core/feeds/([^/"]+)/colour"')

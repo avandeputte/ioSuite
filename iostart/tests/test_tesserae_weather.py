@@ -4,7 +4,7 @@ import pytest
 
 from iosuite_shared import credentials, links
 
-from iotesserae import api, config, keys, program, weather
+from iostart.tesserae import api, config, keys, program, weather
 
 START = {
     "enabled": True, "location": "Brooklyn", "units": "imperial",
@@ -81,17 +81,17 @@ def test_the_address_has_a_key_and_nothing_else_opens_it(client, start):
     k = weather.key()
     assert len(k) >= 20 and weather.key() == k and credentials.get("iotesserae", keys.WEATHER) == k
     client.cookies.clear()                  # Tesserae's widgets cannot sign in
-    r = client.get(f"/api/weather/{k}/v1/forecast?latitude=1&longitude=2&current=temperature_2m&timezone=auto")
+    r = client.get(f"/api/tesserae/weather/{k}/v1/forecast?latitude=1&longitude=2&current=temperature_2m&timezone=auto")
     assert r.status_code == 200 and r.json()["current"]["temperature_2m"] == 20.0
-    assert client.get("/api/weather/not-the-key/v1/forecast").status_code == 404
-    assert client.get("/api/overview").status_code in (401, 403)
+    assert client.get("/api/tesserae/weather/not-the-key/v1/forecast").status_code == 404
+    assert client.get("/api/tesserae/overview").status_code in (401, 403)
 
 
 def test_without_weather_on_the_start_page_it_says_so(client, monkeypatch):
     weather.forget()
     monkeypatch.setattr(links, "available", lambda provider: True)
     monkeypatch.setattr(links, "json", lambda *a, **kw: {"enabled": False})
-    r = client.get(f"/api/weather/{weather.key()}/v1/forecast")
+    r = client.get(f"/api/tesserae/weather/{weather.key()}/v1/forecast")
     assert r.status_code == 503 and r.json()["error"] is True and "start page" in r.json()["reason"]
     monkeypatch.setattr(links, "available", lambda provider: False)
     with pytest.raises(weather.Unavailable):

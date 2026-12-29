@@ -1,17 +1,17 @@
-"""The start page's weather for the suite's weather widget in Tesserae (tesserae_widgets/iosuite_weather):
+"""The start page's weather for the suite's weather widget in Tesserae (widgets_src/iosuite_weather):
 
     {place, units, now: {temp, feels, wind, windUnit, gust, humidity, uv, cond, code},
      today: {hi, lo, cond, code, rain, sunrise, sunset, air}, days: [{date, day, code, cond, hi, lo, rain}],
      hours: [{at, code, temp, rain}], warnings: [{event, severity}], headline, error}
 
-Everything is in the start page's units, rounded as a wall shows it. `code` is a WMO weather code (iotesserae/
+Everything is in the start page's units, rounded as a wall shows it. `code` is a WMO weather code (iostart/tesserae/
 weather.py: WMO), which is what the widget draws its icons from. Times are short local ones (6:45a, 3p).
 """
 from __future__ import annotations
 
 import datetime as dt
 
-from iotesserae import weather
+from iostart.tesserae import weather
 
 DAYS, HOURS = 5, 12
 

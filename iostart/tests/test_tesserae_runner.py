@@ -14,8 +14,8 @@ import pytest
 
 from iosuite_shared import credentials
 
-from iotesserae import api, client as tesserae, config, keys, program, runner
-from iotesserae.tests import fake
+from iostart.tesserae import api, client as tesserae, config, keys, program, runner
+from iostart.tests import tesserae_fake as fake
 
 
 def until(what, seconds=20):
@@ -62,7 +62,7 @@ def test_it_is_started_watched_started_again_and_stopped(client, home, port, mon
         assert (home / "data" / "fake.json").exists() and (home / "pid").read_text() == str(first)   # its data is in the app's folder
         assert tesserae.signed_in() == ""              # the suite set it up and signs in as its admin
         monkeypatch.setattr(api, "RUNNER", r)
-        o = client.get("/api/overview").json()
+        o = client.get("/api/tesserae/overview").json()
         assert o["stage"] == "up" and o["pid"] == first and o["password"] is True and o["signIn"] == ""
         assert [d["name"] for d in o["screens"]] == ["Kitchen"] and o["elsewhere"] is False
         # it ends by itself: started again, and its password is the one it had (its data stayed)
@@ -70,15 +70,15 @@ def test_it_is_started_watched_started_again_and_stopped(client, home, port, mon
         second = until(lambda: r.stage == "up" and r.state()["pid"] not in (None, first) and r.state()["pid"])
         assert tesserae.up() and tesserae.signed_in() == ""
         # asked from the page
-        assert client.post("/api/restart", json={}).json() == {"ok": True}
+        assert client.post("/api/tesserae/restart", json={}).json() == {"ok": True}
         third = until(lambda: r.stage == "up" and r.state()["pid"] not in (None, first, second) and r.state()["pid"])
         assert tesserae.up()
         # nobody knows its password any more (the suite's keys were lost, or it was changed and forgotten): a new one
         was = credentials.get("iotesserae", keys.PASSWORD)
         credentials.put("iotesserae", keys.PASSWORD, "")
         tesserae.forget()
-        assert "not known to the suite" in client.get("/api/overview").json()["signIn"]
-        assert client.post("/api/password/new").json() == {"ok": True}
+        assert "not known to the suite" in client.get("/api/tesserae/overview").json()["signIn"]
+        assert client.post("/api/tesserae/password/new").json() == {"ok": True}
         third = until(lambda: r.stage == "up" and r.state()["pid"] not in (None, first, second, third) and r.state()["pid"])
         until(lambda: credentials.get("iotesserae", keys.PASSWORD))
         assert credentials.get("iotesserae", keys.PASSWORD) != was and tesserae.signed_in() == ""

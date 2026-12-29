@@ -1,4 +1,4 @@
-"""What the suite's smaller widgets in Tesserae show (tesserae_widgets/iosuite_tasks, _agenda, _bills, _dates,
+"""What the suite's smaller widgets in Tesserae show (widgets_src/iosuite_tasks, _agenda, _bills, _dates,
 _headlines): the family's side of each app, short enough for a cell.
 
     tasks(query)      {groups: [{label, late, items: [{title, time, late, colour, high, who}]}], count, overdue, error}
@@ -19,9 +19,9 @@ from urllib.parse import urlencode
 
 from iosuite_shared import links
 
-from iotesserae import config, month
+from iostart.tesserae import config, month, start
 
-log = logging.getLogger("iotesserae.cards")
+log = logging.getLogger("iostart.tesserae.cards")
 RANGES = ("today", "week", "all")
 
 
@@ -216,12 +216,14 @@ def _ago(at, now: float) -> str:
 
 
 def headlines(query: dict) -> dict:
-    """The newest articles of the feeds the family keeps on their start pages (the start page's GET /api/news/family),
+    """The newest articles of the feeds the family keeps on their start pages (start.py: headlines),
     or with `feed` of the one feed of that name."""
     want = " ".join(str(query.get("feed") or "").lower().split())
-    got, error = _ask("iostart", "/api/news/family", {"n": 30, "days": 3})
-    if got is None:
-        return {"items": [], "feeds": [], "error": error}
+    try:
+        got = start.headlines(30, 3)
+    except Exception as e:  # noqa: BLE001  the feeds cannot be read
+        log.warning("cards: headlines: %s", e)
+        return {"items": [], "feeds": [], "error": f"The headlines cannot be read ({e})"}
     now = time.time()
     items = [{"title": " ".join(str(x.get("title") or "").split())[:200], "feed": str(x.get("feed") or "")[:60], "ago": _ago(x.get("at"), now)}
              for x in got.get("items") or [] if x.get("title")]
@@ -232,11 +234,9 @@ def headlines(query: dict) -> dict:
 
 
 def onthisday(query: dict) -> dict:
-    """On this day in history, from Wikipedia through the start page (its GET /api/onthisday): for each entry its
+    """On this day in history, from Wikipedia through the start page (iostart/onthisday.py): for each entry its
     year, its name and the sentence that tells it. `type`: events, births, deaths or holidays; `count`: how many."""
     kind = query.get("type") if query.get("type") in ("events", "births", "deaths", "holidays") else "events"
-    got, error = _ask("iostart", "/api/onthisday", {"type": kind, "n": _int(query.get("count"), 8, 1, 30), "tz": config.TZ or ""})
-    if got is None:
-        return {"date": "", "kind": kind, "items": [], "error": error}
+    got = start.onthisday(config.TZ or "", kind, _int(query.get("count"), 8, 1, 30))
     items = [{"year": x.get("year"), "name": str(x.get("name") or "")[:200], "text": str(x.get("text") or "")[:400]} for x in got.get("items") or [] if x.get("name")]
     return {"date": str(got.get("date") or ""), "kind": kind, "items": items, "error": "" if items else str(got.get("error") or "Nothing for this day")}

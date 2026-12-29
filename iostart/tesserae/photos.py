@@ -1,4 +1,4 @@
-"""ioPix's photos for a Tesserae widget (tesserae_widgets/iosuite_photos): one photo for a cell of a dashboard, and the
+"""ioPix's photos for a Tesserae widget (widgets_src/iosuite_photos): one photo for a cell of a dashboard, and the
 albums to choose from.
 
 A photo is picked as the start page picks one for a wall or an e-ink screen: from ioPix's tile for the source asked
@@ -17,9 +17,9 @@ from urllib.parse import urlencode
 
 from iosuite_shared import links
 
-from iotesserae import config
+from iostart.tesserae import config
 
-log = logging.getLogger("iotesserae.photos")
+log = logging.getLogger("iostart.tesserae.photos")
 PROVIDER = "iopix"
 SOURCE = re.compile(r"rediscover|onthisday|(album|smart):\d{1,12}")
 SEEN = 12           # the last photos shown, per source: not again while there are others

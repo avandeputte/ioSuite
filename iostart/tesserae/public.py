@@ -7,14 +7,14 @@ the address here is changed (runner.py)."""
 import json
 import logging
 
-from iotesserae import client, config
+from iostart.tesserae import client, config
 
-log = logging.getLogger("iotesserae.public")
+log = logging.getLogger("iostart.tesserae.public")
 
 
 def address() -> str:
     """The address people open Tesserae at, when an admin gave one ('' otherwise)."""
-    a = (config.live("OWN_ADDRESS") or "").strip().rstrip("/")
+    a = (config.live("TESSERAE_OWN_ADDRESS") or "").strip().rstrip("/")
     return a if a.startswith(("http://", "https://")) else ""
 
 
