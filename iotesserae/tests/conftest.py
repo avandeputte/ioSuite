@@ -54,3 +54,11 @@ def _no_github(monkeypatch):
     monkeypatch.setitem(program._latest, "at", 0.0)
     monkeypatch.setitem(program._latest, "version", None)
     monkeypatch.setitem(program._latest, "url", "")
+
+
+@pytest.fixture(autouse=True)
+def _the_time_of_the_weather(monkeypatch):
+    """The hours of the tests' weather are ahead (iotesserae/weather.py: ahead), unless a test says what time it is."""
+    import datetime as dt
+    from iotesserae import weather
+    monkeypatch.setattr(weather, "_now", lambda: dt.datetime(2026, 6, 3, 18, 30, tzinfo=dt.timezone.utc))

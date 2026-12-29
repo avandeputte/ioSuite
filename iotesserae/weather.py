@@ -130,6 +130,26 @@ def _offset(*stamps) -> int | None:
     return None
 
 
+def _now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def ahead(hours: list) -> list:
+    """The hours that are not over: the start page asks its source for the next twelve only every hour and a half,
+    so the first of what it keeps can be an hour that has passed. An hour whose time cannot be read is kept."""
+    now = _now()
+    out = []
+    for h in hours or []:
+        try:
+            t = dt.datetime.fromisoformat(str(h.get("t")))
+            if t.tzinfo is not None and t + dt.timedelta(hours=1) <= now:
+                continue
+        except (AttributeError, TypeError, ValueError):
+            pass
+        out.append(h)
+    return out
+
+
 def _f(c) -> float | None:
     return None if c is None else round(c * 9 / 5 + 32, 1)
 
@@ -146,7 +166,7 @@ def answer(query: dict) -> dict:
     imperial = str(query.get("temperature_unit") or "").lower() == "fahrenheit"
     mph = str(query.get("wind_speed_unit") or "").lower() == "mph"
     deg = (lambda c: _f(c)) if imperial else (lambda c: c)
-    cur, days, hours = w.get("current") or {}, (w.get("forecast") or {}).get("days") or [], w.get("hourly") or []
+    cur, days, hours = w.get("current") or {}, (w.get("forecast") or {}).get("days") or [], ahead(w.get("hourly"))
     try:
         days = days[:max(1, min(16, int(query.get("forecast_days") or 7)))]
     except (TypeError, ValueError):
