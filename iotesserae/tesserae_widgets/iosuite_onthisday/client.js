@@ -5,11 +5,11 @@ import { esc, useFace, head, mount, none, unit, size } from './static/kit.js';
 const CSS = `
 .rows{column-width:26em;column-gap:1.6em}
 .row{display:flex;gap:.7em;align-items:baseline;padding:.46em 0 .5em;border-bottom:.1em solid var(--k);break-inside:avoid}
-.row .yr{flex:0 0 auto;min-width:2.5em;font-weight:900;font-size:1.06em;font-variant-numeric:tabular-nums}
+.row .yr{flex:0 0 auto;min-width:2.5em;font-weight:900;font-size:1.2em;font-variant-numeric:tabular-nums}
 .row .yr{color:var(--red)}
 .row .what{flex:1;min-width:0}
-.row .nm{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:900;font-size:1.06em;line-height:1.14}
-.row .tx{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-weight:600;font-size:.76em;line-height:1.22;margin-top:.22em}
+.row .nm{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:900;font-size:1.2em;line-height:1.12}
+.row .tx{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;font-weight:700;font-size:max(.92em,20px);line-height:1.2;margin-top:.2em}
 `;
 const TITLES = { events: 'On this day', births: 'Born this day', deaths: 'Died this day', holidays: 'Today is' };
 
