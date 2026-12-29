@@ -147,6 +147,8 @@ everyone shares and nobody's private lists, calendars, accounts or address books
   as bars.
 - **ioSuite Week Weather**: the days ahead, a row a day, with low and high on one scale and the chance of rain.
 
+In the widget picker of Tesserae's page editor these widgets are under a heading of their own, **ioSuite**, first in the list. The suite adds that heading to the Tesserae it runs before each start; with a Tesserae that runs elsewhere each widget is under the subject of Tesserae's it fits best. The catalog of community widgets (Browse catalog) is not changed: the suite's widgets are not in it.
+
 An app that is not installed, or does not answer, shows as one line in its widget's place.
 
 ## For other programs

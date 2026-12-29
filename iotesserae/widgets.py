@@ -13,7 +13,7 @@ import logging
 import tarfile
 from pathlib import Path
 
-from iotesserae import client, config, weather
+from iotesserae import category, client, config, weather
 
 log = logging.getLogger("iotesserae.widgets")
 WIDGETS = Path(__file__).resolve().parent / "tesserae_widgets"
@@ -42,16 +42,26 @@ def files(name: str) -> dict:
     return own
 
 
+def manifest(name: str) -> bytes:
+    """The widget's plugin.json as installed: under the suite's own heading in the picker where Tesserae has it
+    (category.py), else under the subject of Tesserae's that the file names."""
+    m = json.loads((WIDGETS / name / "plugin.json").read_text(encoding="utf-8"))
+    if category.on():
+        m["category"] = category.ID
+    return (json.dumps(m, indent=2, ensure_ascii=False) + "\n").encode()
+
+
 def archive(name: str, link_to: dict) -> bytes:
     """The widget as Tesserae takes it: a .tar.gz of its files, with its link.json."""
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w:gz") as tar:
         for path, f in sorted(files(name).items()):
-            tar.add(f, arcname=f"{name}/{path}")
-        body = json.dumps(link_to).encode()
-        info = tarfile.TarInfo(f"{name}/link.json")
-        info.size = len(body)
-        tar.addfile(info, io.BytesIO(body))
+            if path != "plugin.json":
+                tar.add(f, arcname=f"{name}/{path}")
+        for path, body in (("plugin.json", manifest(name)), ("link.json", json.dumps(link_to).encode())):
+            info = tarfile.TarInfo(f"{name}/{path}")
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
     return out.getvalue()
 
 
@@ -59,7 +69,7 @@ def stamp(name: str) -> str:
     """What changes when any file of the widget does (the kit's too, which no widget's version says)."""
     h = hashlib.sha256()
     for path, f in sorted(files(name).items()):
-        h.update(path.encode() + b"\0" + f.read_bytes() + b"\0")
+        h.update(path.encode() + b"\0" + (manifest(name) if path == "plugin.json" else f.read_bytes()) + b"\0")
     return h.hexdigest()[:16]
 
 
