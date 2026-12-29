@@ -1,4 +1,4 @@
-"""The suite's smaller widgets for Tesserae: what each one shows (iotesserae/cards.py), read from the other apps as
+"""The suite's smaller widgets for Tesserae: what each one shows (iostart/tesserae/cards.py), read from the other apps as
 the suite's reader, at an address only Tesserae has; and the widgets as they are put into Tesserae, each with the
 kit they share."""
 import datetime as dt
@@ -11,9 +11,9 @@ import pytest
 
 from iosuite_shared import links
 
-from iostart.tesserae import cards, config, weather, widgets
+from iostart.tesserae import cards, config, start as page, weather, widgets
 
-from .test_tesserae_weather import START
+from iostart.tests.tesserae_sample import START
 
 AVA = {"id": 2, "name": "ava", "displayName": "Ava Calloway", "initials": "AC", "color": "#e8336d", "hasFace": False}
 NEW = ("iosuite_tasks", "iosuite_agenda", "iosuite_bills", "iosuite_dates", "iosuite_headlines", "iosuite_hourly", "iosuite_daily", "iosuite_onthisday")
@@ -62,6 +62,10 @@ def suite(client, monkeypatch):
     monkeypatch.setattr(config, "TZ", "")
     monkeypatch.setattr(links, "available", lambda provider: provider in answers)
     monkeypatch.setattr(links, "json", answer)
+    mine = answers["iostart"]     # the start page's own: asked in the program, not over the network
+    monkeypatch.setattr(page, "weather", lambda: mine["/api/weather"])
+    monkeypatch.setattr(page, "headlines", lambda n, days: mine["/api/news/family"])
+    monkeypatch.setattr(page, "onthisday", lambda tz, kind, n: asked.append(("onthisday", kind, n)) or mine["/api/onthisday"])
     weather.forget()
     yield {"asked": asked, "answers": answers}
     weather.forget()
@@ -114,12 +118,12 @@ def test_on_this_day_is_the_start_pages(suite):
     assert d["date"] == "28 December" and d["kind"] == "births" and d["error"] == ""
     assert d["items"] == [{"year": 2014, "name": "Indonesia AirAsia Flight 8501", "text": "It crashes into the Karimata Strait."},
                           {"year": 1895, "name": "A sentence with no article.", "text": ""}]
-    assert ("iostart", "/api/onthisday?type=births&n=5&tz=") in suite["asked"]
+    assert ("onthisday", "births", 5) in suite["asked"]
 
 
 def test_an_app_that_is_away_says_so(suite, monkeypatch):
     monkeypatch.setattr(links, "available", lambda provider: False)
-    for build in (cards.tasks, cards.bills, cards.dates, cards.headlines, cards.onthisday):
+    for build in (cards.tasks, cards.bills, cards.dates):
         assert "not one of this suite's apps" in build({})["error"]
     assert cards.agenda({})["days"][0]["events"] == []
 
@@ -157,7 +161,7 @@ def test_the_kit_asks_what_its_folder_names(suite, tmp_path, monkeypatch):
     for path, f in widgets.files("iosuite_bills").items():
         if "/" not in path:
             (here / path).write_bytes(f.read_bytes())
-    (here / "link.json").write_text(json.dumps({"url": "http://suite.test/api/widget/k"}))
+    (here / "link.json").write_text(json.dumps({"url": "http://suite.test/api/tesserae/widget/k"}))
     spec = importlib.util.spec_from_file_location("kit_server", here / "server.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -177,6 +181,6 @@ def test_the_kit_asks_what_its_folder_names(suite, tmp_path, monkeypatch):
     monkeypatch.setattr(mod.urllib.request, "urlopen", opened)
     got = mod.fetch({"days": "30", "amounts": "true", "ground": "purple"}, {}, ctx={})
     assert got["look"] == {"days": "30", "amounts": True, "title": True, "size": "normal", "ground": "white", "colour": "inks"}
-    assert asked == ["http://suite.test/api/widget/k/card/bills?days=30&amounts=1&title=1&size=normal&ground=white&colour=inks"]
+    assert asked == ["http://suite.test/api/tesserae/widget/k/card/bills?days=30&amounts=1&title=1&size=normal&ground=white&colour=inks"]
     (here / "link.json").unlink()
-    assert "ioTesserae" in mod.fetch({}, {}, ctx={})["error"]
+    assert "ioSuite" in mod.fetch({}, {}, ctx={})["error"]

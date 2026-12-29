@@ -3,8 +3,8 @@ by ioSuite. It is a version of Month Ahead (https://github.com/dmellok/tesserae-
 Tesserae's author) whose events come from ioCalendar with the person each is for, whose weather is the start page's,
 and whose today panel goes on with the coming days.
 
-It runs inside Tesserae, which ioSuite's ioTesserae installs it into with the address to ask (link.json beside this
-file: iotesserae/widgets.py). GET <that address>/month gives the days, the events and the weather; this adds the
+It runs inside Tesserae, which ioSuite installs it into with the address to ask (link.json beside this
+file: iostart/tesserae/widgets.py). GET <that address>/month gives the days, the events and the weather; this adds the
 bins and the look.
 """
 from __future__ import annotations
@@ -96,7 +96,7 @@ def fetch(options: dict[str, Any], settings: dict[str, Any], *, ctx: dict[str, A
     try:
         link = json.loads((Path(__file__).resolve().parent / "link.json").read_text())
     except (OSError, ValueError):
-        return {"error": "This widget is installed by ioSuite's ioTesserae, which gives it the suite's address.", "days": []}
+        return {"error": "This widget is installed by ioSuite, which gives it the suite's address.", "days": []}
     weeks = str(options.get("weeks") or "5")
     q = urllib.parse.urlencode({"weeks": weeks if weeks in WEEKS else "5", "calendars": str(options.get("calendars") or ""),
                                 "week_start": "sunday" if options.get("week_start") == "sunday" else "monday"})

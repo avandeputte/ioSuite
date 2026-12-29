@@ -4,7 +4,7 @@
   "name": "ioSuite Photos",
   "version": "1.0.0",
   "kind": "widget",
-  "description": "A photo from ioPix, edge to edge: rediscovered from the whole library, taken on this day in earlier years, or from an album or smart album. A new one at each refresh, of the cell's shape when there is one. Installed by ioSuite's ioTesserae; nothing to set up.",
+  "description": "A photo from ioPix, edge to edge: rediscovered from the whole library, taken on this day in earlier years, or from an album or smart album. A new one at each refresh, of the cell's shape when there is one. Installed by ioSuite; nothing to set up.",
   "icon": "ph-images",
   "category": "art",
   "supports": {"sizes": ["sm", "md", "lg"]},

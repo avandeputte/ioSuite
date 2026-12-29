@@ -1,5 +1,5 @@
 /* What ioSuite's smaller widgets for Tesserae share: the face, the panel's six inks, person badges, the small
-   pictures, and a list that fills its cell. ioSuite's ioTesserae puts this file into each widget it installs, as
+   pictures, and a list that fills its cell. ioSuite puts this file into each widget it installs, as
    static/kit.js.
 
    Everything is drawn in black, white, red, yellow, blue and green only (black and white in the mono look), and each

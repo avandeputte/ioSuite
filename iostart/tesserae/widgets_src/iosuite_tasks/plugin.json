@@ -4,7 +4,7 @@
   "name": "ioSuite Tasks",
   "version": "1.0.0",
   "kind": "widget",
-  "description": "The family's open tasks from ioTask in the panel's solid inks: the late ones first, then day by day, each with whom it is for. Installed and kept up to date by ioSuite's ioTesserae.",
+  "description": "The family's open tasks from ioTask in the panel's solid inks: the late ones first, then day by day, each with whom it is for. Installed and kept up to date by ioSuite.",
   "icon": "ph-check-square",
   "category": "plans",
   "supports": {

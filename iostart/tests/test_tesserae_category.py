@@ -1,4 +1,4 @@
-"""The suite's own heading in Tesserae's widget picker (iotesserae/category.py)."""
+"""The suite's own heading in Tesserae's widget picker (iostart/tesserae/category.py)."""
 import io
 import json
 import tarfile

@@ -1,4 +1,4 @@
-/* Settings: the tabs, Account and Display, the home page (the weather, Home Assistant), and the suite's panel. */
+/* Settings: the tabs, Account and Display, the home page (the weather, Home Assistant), Tesserae (tesserae.js), and the suite's panel. */
 import * as frame from '../../api/auth/frame.js';
 import { accountUi, confirmDialog, fail, fld, icon, toast } from '../../api/auth/frame.js';
 import { h } from '../../api/auth/ui.js';
@@ -7,17 +7,18 @@ import { setBookmarkSettings } from './bookmarks.js';
 import { HA_ICONS, haIcon } from './homeassistant.js';
 import { onRoute } from './main.js';
 import { applyTheme, drawUser, themeChoice } from './shell.js';
+import { setTesserae } from './tesserae.js';
 
 // ------------------------------------------------------------------ settings
 export async function showSettings(page, r) {
   const adm = S.user.role === 'admin';
-  const tabs = [['account', 'Account'], ['display', 'Display'], ['bookmarks', 'Bookmarks'], ...(adm ? [['weather', 'Home page'], ['app', 'This app']] : []),
+  const tabs = [['account', 'Account'], ['display', 'Display'], ['bookmarks', 'Bookmarks'], ...(adm ? [['weather', 'Home page'], ['tesserae', 'Tesserae'], ['app', 'This app']] : []),
     ...(S.user.suiteAdmin ? [['people', 'People'], ['apps', 'Apps'], ['servers', 'Servers'], ['keys', 'Keys']] : [])];
   if (!tabs.some(([k]) => k === r.tab)) r.tab = 'account';
   page.append(h('div', { class: 'pagehead' }, h('h1', null, 'Settings')),
     h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: r.tab === k ? 'on' : '', onclick: () => { location.hash = `#/settings/${k}`; } }, l))));
   const body = h('div'); page.append(body);
-  await ({ account: setAccount, display: setDisplay, app: setApp, bookmarks: setBookmarkSettings, weather: setHome, people: setSuite, apps: setSuite, servers: setSuite, keys: setSuite }[r.tab] || setAccount)(body, r);
+  await ({ account: setAccount, display: setDisplay, app: setApp, bookmarks: setBookmarkSettings, weather: setHome, tesserae: setTesserae, people: setSuite, apps: setSuite, servers: setSuite, keys: setSuite }[r.tab] || setAccount)(body, r);
 }
 
 async function setAccount(el) {

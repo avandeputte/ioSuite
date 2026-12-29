@@ -9,9 +9,9 @@ import pytest
 
 from iosuite_shared import links
 
-from iostart.tesserae import client as tesserae, config, month, weather, widgets
+from iostart.tesserae import client as tesserae, config, month, start as page, weather, widgets
 
-from .test_tesserae_weather import START
+from iostart.tests.tesserae_sample import START
 
 AVA = {"name": "Ava Calloway", "initials": "AC", "color": "#e8336d"}
 THEO = {"name": "Theo Calloway", "initials": "", "color": "#f57c00"}
@@ -38,11 +38,12 @@ def suite(client, monkeypatch):
 
     def answer(reader, provider, path, **kw):
         asked.append((provider, path))
-        return START if provider == "iostart" else {"days": days, "more": 0}
+        return {"days": days, "more": 0}
 
     monkeypatch.setattr(config, "TZ", "")
     monkeypatch.setattr(links, "available", lambda provider: True)
     monkeypatch.setattr(links, "json", answer)
+    monkeypatch.setattr(page, "weather", lambda: START)
     weather.forget()
     yield {"asked": asked, "monday": monday}
     weather.forget()
@@ -88,6 +89,7 @@ def test_the_weather_is_the_start_pages_in_its_units(suite):
 
 def test_without_the_calendar_or_the_weather_it_still_draws(suite, monkeypatch):
     monkeypatch.setattr(links, "available", lambda provider: False)
+    monkeypatch.setattr(page, "weather", lambda: {"enabled": False})
     weather.forget()
     m = month.build({})
     assert len(m["days"]) == 35 and m["now"] is None and m["ahead"] == [] and "ioCalendar" in m["error"]
@@ -116,16 +118,16 @@ def test_the_widget_goes_into_tesserae_once_per_version_and_address(tmp_path, mo
     monkeypatch.setattr(config, "HOME", tmp_path)
     monkeypatch.setattr(tesserae, "ask", ask)
     monkeypatch.setattr(weather, "key", lambda: "the-key")
-    monkeypatch.setattr(weather, "address", lambda: "http://127.0.0.1:8080/tesserae/api/weather/the-key/v1/forecast")
+    monkeypatch.setattr(weather, "address", lambda: "http://127.0.0.1:8080/api/tesserae/weather/the-key/v1/forecast")
     assert widgets.install() == list(widgets.NAMES) and sent[0][0] == "/widgets/install?id=iosuite_month"
     with tarfile.open(fileobj=io.BytesIO(sent[0][1]), mode="r:gz") as tar:
         names = tar.getnames()
         to = json.load(tar.extractfile("iosuite_month/link.json"))
-    assert to == {"url": "http://127.0.0.1:8080/tesserae/api/widget/the-key"}
+    assert to == {"url": "http://127.0.0.1:8080/api/tesserae/widget/the-key"}
     assert {"iosuite_month/plugin.json", "iosuite_month/server.py", "iosuite_month/client.js"} <= set(names)
     assert any(n.startswith("iosuite_month/static/fonts/") for n in names)
     assert widgets.install() == [] and len(sent) == len(widgets.NAMES)           # it is there, and asks at the same address
-    monkeypatch.setattr(weather, "address", lambda: "http://127.0.0.1:9000/tesserae/api/weather/the-key/v1/forecast")
+    monkeypatch.setattr(weather, "address", lambda: "http://127.0.0.1:9000/api/tesserae/weather/the-key/v1/forecast")
     assert widgets.install() == list(widgets.NAMES)             # another port: installed again with the new address
     have.clear()
     assert widgets.install() == list(widgets.NAMES)             # a new Tesserae has none

@@ -4,7 +4,7 @@
   "name": "ioSuite Week Weather",
   "version": "1.0.0",
   "kind": "widget",
-  "description": "The days ahead from the start page's weather in the panel's solid inks, a row a day: its weather, low and high on one scale, and the chance of rain. Installed and kept up to date by ioSuite's ioTesserae.",
+  "description": "The days ahead from the start page's weather in the panel's solid inks, a row a day: its weather, low and high on one scale, and the chance of rain. Installed and kept up to date by ioSuite.",
   "icon": "ph-calendar-dots",
   "category": "weather",
   "supports": {

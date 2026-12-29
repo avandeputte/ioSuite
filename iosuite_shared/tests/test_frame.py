@@ -12,7 +12,7 @@ from iosuite_shared.fastapi import Auth
 
 ROOT = Path(__file__).resolve().parents[2]
 SHARED = ROOT / "iosuite_shared" / "static"
-FRAME = ("iostart", "iocalendar", "iotask", "iorecipe", "iothings", "iomoney", "iodocs", "iocontact", "iodns", "iobackup", "iotesserae")
+FRAME = ("iostart", "iocalendar", "iotask", "iorecipe", "iothings", "iomoney", "iodocs", "iocontact", "iodns", "iobackup")
 
 
 def _exports(file: Path) -> set:

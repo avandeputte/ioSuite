@@ -4,7 +4,7 @@
   "name": "ioSuite Agenda",
   "version": "1.0.0",
   "kind": "widget",
-  "description": "Today and the days after it from ioCalendar in the panel's solid inks: each event with its time and whom it is for, whole-day events as solid blocks, the day's weather beside its name. Installed and kept up to date by ioSuite's ioTesserae.",
+  "description": "Today and the days after it from ioCalendar in the panel's solid inks: each event with its time and whom it is for, whole-day events as solid blocks, the day's weather beside its name. Installed and kept up to date by ioSuite.",
   "icon": "ph-calendar-dots",
   "category": "plans",
   "supports": {

@@ -1,7 +1,7 @@
 """ioSuite Photos, a widget for Tesserae (https://github.com/dmellok/tesserae): one of ioPix's photos, edge to edge.
 
-It runs inside Tesserae, which ioSuite's ioTesserae installs it into with the address to ask (link.json beside this
-file: iotesserae/widgets.py). GET <that address>/photo gives a photo for the cell, inside the answer; GET
+It runs inside Tesserae, which ioSuite installs it into with the address to ask (link.json beside this
+file: iostart/tesserae/widgets.py). GET <that address>/photo gives a photo for the cell, inside the answer; GET
 <that address>/photo-sources the kinds of photos and albums to choose from.
 """
 from __future__ import annotations
@@ -58,7 +58,7 @@ def fetch(options: dict[str, Any], settings: dict[str, Any], *, ctx: dict[str, A
         if isinstance(err, urllib.error.HTTPError):
             return {"error": f"ioSuite: HTTP {err.code}", "look": look}
         if isinstance(err, FileNotFoundError):
-            return {"error": "This widget is installed by ioSuite's ioTesserae, which gives it the suite's address.", "look": look}
+            return {"error": "This widget is installed by ioSuite, which gives it the suite's address.", "look": look}
         return {"error": f"ioSuite cannot be reached: {err}", "look": look}
     return {"image": got.get("image") or "", "year": got.get("year"), "yearsAgo": got.get("yearsAgo"), "kind": got.get("kind") or "",
             "error": got.get("error") or "", "look": look}

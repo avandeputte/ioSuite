@@ -4,7 +4,7 @@
   "name": "ioSuite Hourly Weather",
   "version": "1.0.0",
   "kind": "widget",
-  "description": "The hours ahead from the start page's weather as a graph in the panel's solid inks: the temperature as a line, the chance of rain as bars. Installed and kept up to date by ioSuite's ioTesserae.",
+  "description": "The hours ahead from the start page's weather as a graph in the panel's solid inks: the temperature as a line, the chance of rain as bars. Installed and kept up to date by ioSuite.",
   "icon": "ph-chart-line",
   "category": "weather",
   "supports": {

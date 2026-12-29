@@ -75,7 +75,7 @@ def test_weather_setup_and_cache(client, monkeypatch):
     assert len(calls) == n, "the place for the other apps never asks AccuWeather"
     w = client.get("/api/weather").json()
     assert w["enabled"] and w["units"] == "imperial" and w["current"]["text"] == "Sunny" and w["current"]["temp"] == {"metric": 20.0, "imperial": 68.0}
-    c = w["current"]   # what AccuWeather's details also say, for the widgets that show them (Tesserae's, through ioTesserae)
+    c = w["current"]   # what AccuWeather's details also say, for the widgets that show them (Tesserae's: iostart/tesserae)
     assert (c["windFrom"], c["gust"], c["dew"]) == (248, {"metric": 22.2, "imperial": 13.8}, {"metric": 6.1, "imperial": 43.0})
     assert (c["pressure"], c["visibility"], c["cloud"], c["observed"]) == (1019.0, 16.1, 15, "2026-11-04T14:12:00-05:00")
     assert w["forecast"]["days"][0] == {"date": "2026-11-04", "min": 10.0, "max": 18.0, "icon": 2, "text": "Mostly sunny", "rain": 5,

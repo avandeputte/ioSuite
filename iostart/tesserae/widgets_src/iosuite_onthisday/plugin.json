@@ -4,7 +4,7 @@
   "name": "ioSuite On This Day",
   "version": "1.0.0",
   "kind": "widget",
-  "description": "Wikipedia's On this day as a plain list: the year, the name of each event in large type and its sentence in small, with no pictures and no timeline, in the panel's solid inks. Installed and kept up to date by ioSuite's ioTesserae.",
+  "description": "Wikipedia's On this day as a plain list: the year, the name of each event in large type and its sentence in small, with no pictures and no timeline, in the panel's solid inks. Installed and kept up to date by ioSuite.",
   "icon": "ph-book-open",
   "category": "reading",
   "supports": {

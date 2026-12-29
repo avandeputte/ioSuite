@@ -1,5 +1,5 @@
 """On this day in history, from Wikipedia: what happened on this day of the year, for the start page's card and for
-the widget ioTesserae puts on e-ink panels.
+the widget the start page puts on e-ink panels (iostart/tesserae).
 
     today(tz, kind, n)   {date, kind, items: [{year, name, text, url}], error}
 

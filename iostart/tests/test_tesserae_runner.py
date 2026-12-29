@@ -1,4 +1,4 @@
-"""Tesserae put in place and run by the app: a stand-in program (tests/fake.py) started for real beside the tests,
+"""Tesserae put in place and run by the app: a stand-in program (tests/tesserae_fake.py) started for real beside the tests,
 watched, started again, and stopped."""
 import io
 import os
@@ -56,7 +56,7 @@ def test_it_is_started_watched_started_again_and_stopped(client, home, port, mon
     monkeypatch.setattr(runner, "AGAIN_S", 0.2)
     r = runner.Runner().start()
     try:
-        until(lambda: r.stage == "up" and credentials.get("iotesserae", keys.PASSWORD))
+        until(lambda: r.stage == "up" and credentials.get("iostart", keys.PASSWORD))
         first = r.state()["pid"]
         assert first and tesserae.up() and any("stand-in" in line for line in r.lines)
         assert (home / "data" / "fake.json").exists() and (home / "pid").read_text() == str(first)   # its data is in the app's folder
@@ -69,9 +69,9 @@ def test_it_is_started_watched_started_again_and_stopped(client, home, port, mon
         asks = []
         real = tesserae.ask
         monkeypatch.setattr(tesserae, "ask", lambda *a, **k: (asks.append(a), real(*a, **k))[1])
-        again = client.get("/api/overview?screens=0").json()
+        again = client.get("/api/tesserae/overview?screens=0").json()
         assert [d["name"] for d in again["screens"]] == ["Kitchen"] and asks == []
-        assert client.get("/api/overview").json()["screens"] and len(asks) == 1
+        assert client.get("/api/tesserae/overview").json()["screens"] and len(asks) == 1
         monkeypatch.setattr(tesserae, "ask", real)
         # it ends by itself: started again, and its password is the one it had (its data stayed)
         os.kill(first, signal.SIGKILL)
@@ -82,14 +82,14 @@ def test_it_is_started_watched_started_again_and_stopped(client, home, port, mon
         third = until(lambda: r.stage == "up" and r.state()["pid"] not in (None, first, second) and r.state()["pid"])
         assert tesserae.up()
         # nobody knows its password any more (the suite's keys were lost, or it was changed and forgotten): a new one
-        was = credentials.get("iotesserae", keys.PASSWORD)
-        credentials.put("iotesserae", keys.PASSWORD, "")
+        was = credentials.get("iostart", keys.PASSWORD)
+        credentials.put("iostart", keys.PASSWORD, "")
         tesserae.forget()
         assert "not known to the suite" in client.get("/api/tesserae/overview").json()["signIn"]
         assert client.post("/api/tesserae/password/new").json() == {"ok": True}
         third = until(lambda: r.stage == "up" and r.state()["pid"] not in (None, first, second, third) and r.state()["pid"])
-        until(lambda: credentials.get("iotesserae", keys.PASSWORD))
-        assert credentials.get("iotesserae", keys.PASSWORD) != was and tesserae.signed_in() == ""
+        until(lambda: credentials.get("iostart", keys.PASSWORD))
+        assert credentials.get("iostart", keys.PASSWORD) != was and tesserae.signed_in() == ""
         assert "Clearing its admin password" in r.lines
     finally:
         r.close()

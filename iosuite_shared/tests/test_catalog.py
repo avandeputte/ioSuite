@@ -17,7 +17,7 @@ def fresh_db():
 
 def test_every_app_folder_has_a_manifest():
     folders = sorted(p.parent.name for p in ROOT.glob("io*/app.json"))
-    assert sorted(catalog.APPS) == folders and len(folders) == 14
+    assert sorted(catalog.APPS) == folders and len(folders) == 13
     for k in catalog.APPS:
         assert (ROOT / k / "__init__.py").is_file() and (ROOT / k / "main.py").is_file(), f"{k} is not a package beside the library"
         assert json.loads((ROOT / k / "app.json").read_text())["key"] == k

@@ -4,7 +4,7 @@
   "name": "ioSuite Headlines",
   "version": "1.0.0",
   "kind": "widget",
-  "description": "The newest headlines of the feeds the family keeps on their start pages, in the panel's solid inks. Installed and kept up to date by ioSuite's ioTesserae.",
+  "description": "The newest headlines of the feeds the family keeps on their start pages, in the panel's solid inks. Installed and kept up to date by ioSuite.",
   "icon": "ph-newspaper",
   "category": "reading",
   "supports": {

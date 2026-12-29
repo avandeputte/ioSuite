@@ -5,19 +5,17 @@ import tarfile
 
 import pytest
 
-from iosuite_shared import links
 
-from iostart.tesserae import config, outlook, weather, widgets
+from iostart.tesserae import config, outlook, start as page, weather, widgets
 
-from .test_tesserae_weather import START
+from iostart.tests.tesserae_sample import START
 
 
 @pytest.fixture()
 def start(client, monkeypatch):
     """The start page, as the suite's reader gets its weather."""
     monkeypatch.setattr(config, "TZ", "")
-    monkeypatch.setattr(links, "available", lambda provider: provider == "iostart")
-    monkeypatch.setattr(links, "json", lambda reader, provider, path, **kw: START)
+    monkeypatch.setattr(page, "weather", lambda: START)
     weather.forget()
     yield
     weather.forget()
@@ -37,7 +35,7 @@ def test_today_the_hours_and_the_days_in_the_start_pages_units(start):
 
 def test_metric_and_the_warnings(start, monkeypatch):
     there = {**START, "units": "metric", "warnings": {"items": [{"event": "Winter Storm Watch", "severity": "Severe", "text": "long"}]}}
-    monkeypatch.setattr(links, "json", lambda reader, provider, path, **kw: there)
+    monkeypatch.setattr(page, "weather", lambda: there)
     weather.forget()
     w = outlook.build()
     assert w["today"]["hi"] == 24 and w["now"]["temp"] == 20 and w["now"]["windUnit"] == "km/h" and w["hours"][0]["temp"] == 21
@@ -45,7 +43,7 @@ def test_metric_and_the_warnings(start, monkeypatch):
 
 
 def test_without_weather_on_the_start_page_it_says_so(client, monkeypatch):
-    monkeypatch.setattr(links, "available", lambda provider: False)
+    monkeypatch.setattr(page, "weather", lambda: {"enabled": False})
     weather.forget()
     w = outlook.build()
     assert "start page" in w["error"] and w["today"] is None and w["days"] == [] and w["hours"] == []

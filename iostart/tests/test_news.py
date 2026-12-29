@@ -184,8 +184,7 @@ def test_layout_takes_the_news_card(client):
 
 
 def test_the_headlines_of_a_screen_that_is_nobodys(client, web):
-    """GET /api/news/family: the newest of the feeds anyone keeps on their start page, for the suite's own apps."""
-    from iosuite_shared import links
+    """news.family: the newest of the feeds anyone keeps on their start page, for the headlines widget on e-ink panels."""
     pages, _ = web
     pages["https://other.example/feed.xml"] = rss("Other", [("b1", "Elsewhere", day(0.5)), ("b2", "Third", day(0.2)), ("b3", "Old news", day(9))])
     f = client.post("/api/news/feeds", json={"url": "https://site.example/feed.xml"}).json()["feed"]
@@ -195,9 +194,4 @@ def test_the_headlines_of_a_screen_that_is_nobodys(client, web):
     assert {i["feed"] for i in got} == {"The Site", "Other"} and set(got[0]) == {"title", "feed", "at"}
     client.patch(f"/api/news/feeds/{other['id']}", json={"onStart": False})
     assert {i["feed"] for i in news.family(8)["items"]} == {"The Site"}          # only what is on a start page's card
-    assert client.get("/api/news/family").status_code == 403                    # a person has their own card
-    client.post("/api/auth/logout")
-    as_app = links.headers("iotesserae", "iostart")
-    r = client.get("/api/news/family?n=2", headers=as_app)
-    assert r.status_code == 200 and len(r.json()["items"]) == 2, r.text
     assert f["title"] == "The Site"

@@ -1,8 +1,8 @@
 """ioSuite Weather, a widget for Tesserae (https://github.com/dmellok/tesserae): the start page's weather in the
 panel's solid inks.
 
-It runs inside Tesserae, which ioSuite's ioTesserae installs it into with the address to ask (link.json beside this
-file: iotesserae/widgets.py). GET <that address>/weather gives today, the hours and the days ahead; this adds the
+It runs inside Tesserae, which ioSuite installs it into with the address to ask (link.json beside this
+file: iostart/tesserae/widgets.py). GET <that address>/weather gives today, the hours and the days ahead; this adds the
 look.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ def fetch(options: dict[str, Any], settings: dict[str, Any], *, ctx: dict[str, A
     try:
         link = json.loads((Path(__file__).resolve().parent / "link.json").read_text())
     except (OSError, ValueError):
-        return {"error": "This widget is installed by ioSuite's ioTesserae, which gives it the suite's address.", "look": how}
+        return {"error": "This widget is installed by ioSuite, which gives it the suite's address.", "look": how}
     req = urllib.request.Request(f"{link['url']}/weather", headers={"User-Agent": "ioSuite Weather (Tesserae widget)"})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:  # noqa: S310 - the address ioSuite installed it with

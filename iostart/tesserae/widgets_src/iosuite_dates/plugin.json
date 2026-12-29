@@ -4,7 +4,7 @@
   "name": "ioSuite Birthdays",
   "version": "1.0.0",
   "kind": "widget",
-  "description": "The birthdays and other dates of the family's address books that come up next, from ioContact, in the panel's solid inks. Installed and kept up to date by ioSuite's ioTesserae.",
+  "description": "The birthdays and other dates of the family's address books that come up next, from ioContact, in the panel's solid inks. Installed and kept up to date by ioSuite.",
   "icon": "ph-cake",
   "category": "plans",
   "supports": {

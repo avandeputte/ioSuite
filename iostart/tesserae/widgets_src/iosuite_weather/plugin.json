@@ -4,7 +4,7 @@
   "name": "ioSuite Weather",
   "version": "1.0.0",
   "kind": "widget",
-  "description": "The start page's weather in the panel's solid inks: today's high and low, the hours ahead and the days ahead, with weather warnings. Show all of it or one part, in any cell. Installed by ioSuite's ioTesserae; nothing to set up.",
+  "description": "The start page's weather in the panel's solid inks: today's high and low, the hours ahead and the days ahead, with weather warnings. Show all of it or one part, in any cell. Installed by ioSuite; nothing to set up.",
   "icon": "ph-cloud-sun",
   "category": "weather",
   "supports": {"sizes": ["sm", "md", "lg"]},

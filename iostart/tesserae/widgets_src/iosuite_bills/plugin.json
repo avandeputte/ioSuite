@@ -4,7 +4,7 @@
   "name": "ioSuite Bills",
   "version": "1.0.0",
   "kind": "widget",
-  "description": "The household's bills that fall due in the coming days, from ioMoney, in the panel's solid inks. Amounts are left off unless asked for. Installed and kept up to date by ioSuite's ioTesserae.",
+  "description": "The household's bills that fall due in the coming days, from ioMoney, in the panel's solid inks. Amounts are left off unless asked for. Installed and kept up to date by ioSuite.",
   "icon": "ph-receipt",
   "category": "utility",
   "supports": {

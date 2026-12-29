@@ -1,4 +1,4 @@
-"""Tesserae's own address (iotesserae/public.py): the name it has behind a reverse proxy, in the app's page and in
+"""Tesserae's own address (iostart/tesserae/public.py): the name it has behind a reverse proxy, in the app's page and in
 Tesserae's own settings before it starts."""
 import json
 

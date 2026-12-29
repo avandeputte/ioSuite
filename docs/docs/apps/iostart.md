@@ -30,6 +30,9 @@ every app works without it. It earns its place once you run two or more apps.
   click away) and the same address kept twice.
 - **Weather** (AccuWeather, a free key), **Home Assistant** entities you can switch from the page, and **bookmarks**.
 - **A wall display** for a tablet: photos behind a big clock, the weather, today's and the coming days' events.
+- **E-ink panels**: the start page installs and runs Tesserae, a server for e-ink dashboards, with widgets of the
+  suite's own (the month, the weather, tasks, bills, photos). Admins find it under Settings › Tesserae; see
+  [E-ink panels](tesserae.md).
 - **Your own page**: each person hides and orders tiles and cards.
 - **One MCP server for the whole suite** (off until a suite admin turns it on under Settings › Apps): connect an AI
   assistant here once and it gets every app's tools, each app still deciding what you may do there. See

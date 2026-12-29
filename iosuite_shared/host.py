@@ -68,11 +68,15 @@ def installed() -> list[str]:
 
 
 def names(given: list[str] | None = None) -> list[str]:
-    """The apps this copy runs: the ones given, else the machine's APPS, else every app installed; in the suite's order."""
+    """The apps this copy runs: the ones given, else the machine's APPS, else every app installed; in the suite's order.
+    One that is not an app ends the program when it was given, and is left out, with a line in the log, when the
+    machine's file names it (an app a newer version no longer has)."""
     asked = given or config.APPS or installed()
     unknown = [a for a in asked if a not in catalog.APPS]
-    if unknown:
+    if unknown and given:
         raise SystemExit(f"no such app: {', '.join(unknown)} (the suite's apps: {', '.join(catalog.APPS)})")
+    if unknown:  # the machine's APPS names an app this version no longer has: the others run, as the installer would have it
+        log.warning("APPS names %s, which this version of the suite does not have: left out", ", ".join(unknown))
     return [k for k in catalog.install_order() if k in asked]
 
 

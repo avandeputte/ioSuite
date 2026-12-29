@@ -1,4 +1,4 @@
-"""What the app keeps with the suite's keys and tokens (iosuite_shared.credentials), so Settings › Keys lists them
+"""What the Tesserae part keeps with the suite's keys and tokens (iosuite_shared.credentials), so Settings › Keys lists them
 with every other app's."""
 import logging
 
@@ -7,7 +7,7 @@ from iosuite_shared import credentials
 from iostart.tesserae import config
 
 log = logging.getLogger("iostart.tesserae.keys")
-PASSWORD, TOKEN, WEATHER = "admin_password", "token", "weather_key"
+PASSWORD, TOKEN, WEATHER = "tesserae_password", "tesserae_token", "tesserae_key"
 KEYS = [
     {"name": PASSWORD, "label": "Tesserae's admin password",
      "hint": "made by the suite for the Tesserae it runs; typed here for one that runs elsewhere (its sign-in page)"},
@@ -19,7 +19,7 @@ KEYS = [
 
 
 def declare() -> None:
-    """At start: say which keys the app keeps."""
+    """At start: say which keys the Tesserae part keeps."""
     try:
         credentials.declare(config.APP, KEYS)
     except Exception as e:  # noqa: BLE001 - the shared database is away: tried again next start

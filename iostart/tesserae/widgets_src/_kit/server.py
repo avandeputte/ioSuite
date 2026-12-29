@@ -1,5 +1,5 @@
 """One of ioSuite's smaller widgets for Tesserae (https://github.com/dmellok/tesserae): the same few lines for each of
-them. ioSuite's ioTesserae puts this file into the widget it installs (iotesserae/widgets.py), with the address to
+them. ioSuite puts this file into the widget it installs (iostart/tesserae/widgets.py), with the address to
 ask (link.json beside it).
 
 Which widget this is, is the name of the folder it lies in; ROUTES says what it asks ioSuite for. The cell's options
@@ -66,7 +66,7 @@ def fetch(options: dict[str, Any], settings: dict[str, Any], *, ctx: dict[str, A
     try:
         got = _ask(f"{ROUTES[HERE.name]}?{q}")
     except FileNotFoundError:
-        return {"error": "This widget is installed by ioSuite's ioTesserae, which gives it the suite's address.", "look": how}
+        return {"error": "This widget is installed by ioSuite, which gives it the suite's address.", "look": how}
     except urllib.error.HTTPError as err:
         return {"error": f"ioSuite: HTTP {err.code}", "look": how}
     except Exception as err:  # noqa: BLE001

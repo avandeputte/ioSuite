@@ -1,32 +1,25 @@
 ---
-description: ioTesserae, the admin tool of the ioThing suite that installs and runs Tesserae, a server for e-ink dashboards, and joins it to the suite.
+description: E-ink dashboards in the ioThing suite. The start page installs and runs Tesserae, a server for e-ink panels, and joins it to the suite with widgets of its own.
 ---
 
-# ioTesserae <small>admin tool: e-ink dashboards</small>
+# E-ink panels <small>Tesserae, run by the start page</small>
 
-Installs and runs [Tesserae](https://github.com/dmellok/tesserae), a server for e-ink dashboards, and joins it to
-the suite: the suite's own widgets and the family's calendars on the panels Tesserae holds.
+The start page installs and runs [Tesserae](https://github.com/dmellok/tesserae), a server for e-ink dashboards, and
+joins it to the suite: the suite's own widgets and the family's calendars on the panels Tesserae holds.
 
 Tesserae is a program of its own, by another author (AGPL-3.0-or-later): it draws dashboards for e-ink panels, has
-firmware for many boards, a catalog of community widgets, touch, and panels that stay awake. ioTesserae fetches it,
-runs it beside the suite and keeps it running. E-ink panels are its work alone: the start page
-serves none itself.
-
-!!! note "An admin tool"
-    ioTesserae is a utility for the person who runs the servers, not an app for the family. Only suite admins can
-    open it; they find it in the start page's gear menu, under Admin tools, and in the app switcher. Nobody else sees
-    it, and it takes no roles.
+firmware for many boards, a catalog of community widgets, touch, and panels that stay awake. The start page fetches
+it, runs it beside the suite and keeps it running. It is not an app of the suite with a tile of its own: its admins
+find it in the start page's **Settings › Tesserae**.
 
 ## Turning it on
 
-```bash
-iosuite install --add iotesserae
-```
-
-or tick it in the installer's list, or in the [Docker Compose builder](https://iosuite.iothing.net/compose/). The
-installer adds the system libraries a headless browser needs. When the app first starts it fetches Tesserae, makes a
-Python environment for it, installs its packages and downloads the browser it draws with. That takes a few minutes
-and about 1 GB of disk; the app's page says which step it is at, and then **Running**.
+It is on unless you turn it off: Settings › This app › **Tesserae: run it on this machine**. The installer adds the
+system libraries a headless browser needs. When the start page first starts, it fetches Tesserae, makes a Python
+environment for it, installs its packages and downloads the browser it draws with. That takes a few minutes and about
+1 GB of disk; Settings › Tesserae says which step it is at, and then **Running**. The start page itself is there
+from the first moment. In the [Docker Compose builder](https://iosuite.iothing.net/compose/) it is a tick under the
+start page's own questions, which also publishes Tesserae's port.
 
 Tesserae then answers on **port 8765** of the same machine: its own pages, and where its panels ask.
 
@@ -34,23 +27,23 @@ Tesserae then answers on **port 8765** of the same machine: its own pages, and w
 
 | To | Go to |
 | --- | --- |
-| See whether Tesserae runs, start it again, read what it said last | ioTesserae |
-| Open Tesserae's own pages | ioTesserae › **Open Tesserae**, then its admin password (**Show** on the same page) |
+| See whether Tesserae runs, start it again, read what it said last | Start page › Settings › **Tesserae** |
+| Open Tesserae's own pages | Settings › Tesserae › **Open Tesserae**, then its admin password (**Show** on the same page) |
 | Add a panel | Tesserae's own pages › Devices: it shows a code to type on the panel |
-| Show the family's calendars in Tesserae's calendar widgets | ioTesserae › **Calendars** |
+| Show the family's calendars in Tesserae's calendar widgets | Settings › Tesserae › **Calendars** |
 | Build a dashboard from widgets, or add one from the catalog | Tesserae's own pages |
 
 ## Its sign-in
 
 Tesserae has one admin, with a password of its own. The suite makes that password when it first starts Tesserae,
-keeps it with its keys and tokens and shows it to suite admins on the app's page. Tesserae does not accept a sign-in
+keeps it with its keys and tokens and shows it to suite admins under Settings › Tesserae. Tesserae does not accept a sign-in
 sent from another site, so you type (or paste) it once per browser. If the password was changed in Tesserae and
-nobody knows it any more, **Make a new password** on the app's page clears it and makes a new one; dashboards,
+nobody knows it any more, **Make a new password** there clears it and makes a new one; dashboards,
 screens and settings stay.
 
 ## The family's calendars
 
-The **Calendars** page lists the calendars ioCalendar shares with everyone. **Add** makes each one a Calendar Feed in
+The **Calendars** box of Settings › Tesserae lists the calendars ioCalendar shares with everyone. **Add** makes each one a Calendar Feed in
 Tesserae, in the calendar's own colour, read with a read-only account the suite keeps for this. Tesserae's calendar
 widgets then show them, the built-in ones and those from its catalog (*Month Ahead*, for one). **Take out** removes
 the feed. Nobody's private calendar is offered.
@@ -59,19 +52,19 @@ the feed. Nobody's private calendar is offered.
 
 Tesserae's own weather widgets (now, forecast, hourly and the scenic one), and the widgets built on them such as
 *Month Ahead*, show the start page's weather: its place and its source, set once under the start page's Settings ›
-Weather. The app's page says so under **Its weather**, with the place.
+Weather. Settings › Tesserae says so under **Its weather**, with the place.
 
 - A place must still be picked on each weather widget in Tesserae, because the widget asks for one. It is not used.
 - The start page has five days and the next twelve hours. A widget that asks for more (48 hours, say) shows those.
 - A widget from the catalog that fetches a weather service itself keeps its own source.
-- Settings › This app › **The suite's weather in Tesserae**, turned off, gives the widgets Tesserae's own source
+- Settings › This app › **Tesserae: the suite's weather in it**, turned off, gives the widgets Tesserae's own source
   (Open-Meteo) and the place set on each again.
 
 This is for the Tesserae the suite runs. One that runs elsewhere keeps its own weather.
 
 ## ioSuite Month Ahead
 
-The app adds a widget of the suite's own to the Tesserae it runs: **ioSuite Month Ahead**, found among the widgets
+The start page adds widgets of the suite's own to the Tesserae it runs. The first is **ioSuite Month Ahead**, found among the widgets
 when you edit a dashboard in Tesserae. It is the catalog's *Month Ahead* drawn from the suite:
 
 - The events are ioCalendar's: the calendars shared with the family. Each event has the round badge, in the
@@ -94,7 +87,7 @@ School) when only some should show. Nothing is set up in Tesserae's Calendar Fee
 
 ## ioSuite Photos
 
-A second widget the app adds: **ioSuite Photos** shows one of ioPix's photos over its whole cell, and another at
+A second widget: **ioSuite Photos** shows one of ioPix's photos over its whole cell, and another at
 each refresh of the dashboard. On the widget you choose:
 
 - **Photos**: rediscovered from the whole library, taken on this day in earlier years, or one of ioPix's albums or
@@ -107,7 +100,7 @@ others. ioPix may run on another machine of the suite.
 
 ## ioSuite Weather
 
-A third widget the app adds: **ioSuite Weather** draws the start page's weather in the panel's six solid inks, with
+A third widget: **ioSuite Weather** draws the start page's weather in the panel's six solid inks, with
 no dithering, so it stays sharp on e-ink. It fits any cell, from a small corner to a whole panel. On the widget you
 choose:
 
@@ -124,7 +117,7 @@ Settings, Weather; there is nothing to set up in Tesserae.
 
 ## The smaller ioSuite widgets
 
-Seven more widgets come with the app, each for one thing, to arrange on a dashboard as you like. All are drawn in the
+Eight more widgets come with it, each for one thing, to arrange on a dashboard as you like. All are drawn in the
 panel's six solid inks with no dithering, fit any cell (a wide cell flows its list into a second column), and have a
 **Title bar**, **Text** (normal or large), **Ground** (white or black) and **Colour** (inks, or black and white)
 choice. There is nothing to set up in Tesserae: each reads the suite as the month widget does, so it shows what
@@ -154,10 +147,10 @@ An app that is not installed, or does not answer, shows as one line in its widge
 ## For other programs
 
 Tesserae's management API (widgets, dashboards, screens, rotations, schedules, previews) is passed on by the suite at
-`/tesserae/api/t/…`, for a suite admin signed in or with an app password:
+`/api/tesserae/t/…`, for a suite admin signed in or with an app password:
 
 ```bash
-curl -u alex:APP-PASSWORD https://home.example.com/tesserae/api/t/devices
+curl -u alex:APP-PASSWORD https://home.example.com/api/tesserae/t/devices
 ```
 
 So a script of yours drives Tesserae with the suite's accounts, without a token of Tesserae's own.
@@ -175,15 +168,33 @@ If Tesserae already runs on another machine or in a container of its own, give i
 (*A Tesserae that runs elsewhere*). The suite then installs and runs nothing. Type a token from Tesserae's Agent page
 and its admin password under Settings › Keys.
 
-## Before you turn it on
+## If you ran ioTesserae
+
+Tesserae was first run by an app of its own, ioTesserae. The start page does it now. To keep the Tesserae that app
+ran (its dashboards, its paired screens, its admin password), carry it over once, with the suite stopped:
+
+```bash
+cd /opt/iosuite
+systemctl stop iosuite
+.venv/bin/python tools/tesserae_into_start.py            # says what it would do
+.venv/bin/python tools/tesserae_into_start.py --write
+systemctl start iosuite
+```
+
+It moves Tesserae's folder into the start page's data folder, keeps its password and key with the start page's, takes
+over the settings you had changed and removes ioTesserae's tile. A Tesserae the start page began on its own in the
+meantime is set aside beside it, not deleted.
+
+## Good to know
 
 - **Tesserae and the widgets you add to it run as the suite's account on the machine.** A widget from its catalog is
-  a program: add the ones you trust, or run Tesserae elsewhere and give its address.
+  a program: add the ones you trust, or run Tesserae elsewhere and give its address. With the setting off, nothing of
+  Tesserae is fetched or started.
 - **Port 8765 is open to your network**: the panels ask there. Keep it to the home network.
 - **It needs the internet at its first start**, and again for a newer Tesserae. The suite installs the version it
-  was tested with. When Tesserae has a newer release the app's page says so, and **Update to** that version puts it
+  was tested with. When Tesserae has a newer release Settings › Tesserae says so, and **Update to** that version puts it
   in place beside the one that runs, then starts Tesserae again on it. What Tesserae keeps is not touched, and a
   version that cannot be installed changes nothing. The suite's widgets and weather were run against the version
   the suite came with, so look at your screens after an update.
-- **Back up** the folder `iotesserae/data` in the suite's data folder: Tesserae keeps its dashboards and screens
+- **Back up** the folder `iostart/tesserae/data` in the suite's data folder: Tesserae keeps its dashboards and screens
   there, in files, not in the suite's databases.

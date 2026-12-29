@@ -1,8 +1,8 @@
-"""The app's API with Tesserae stood in for (tests/fake.py): its sign-in, the suite's calendars as its feeds, its
+"""The app's API with Tesserae stood in for (tests/tesserae_fake.py): its sign-in, the suite's calendars as its feeds, its
 management API behind the suite's sign-in."""
 import pytest
 
-from iosuite_shared import credentials, links, testing, users
+from iosuite_shared import credentials, links, users
 
 from iostart.tesserae import client as tesserae, config, feeds, keys
 from iostart.tests import tesserae_fake as fake
@@ -28,22 +28,10 @@ def calendar(monkeypatch):
     return cals
 
 
-def test_the_page_and_the_status(client):
-    assert client.get("/").status_code == 200 and "ioTesserae" in client.get("/").text
-    s = client.get("/api/status").json()
-    assert s["user"]["name"] == "alex" and s["isAdmin"]
-    testing.check_folder(client)
-
-
-def test_every_route_says_who_may_call_it(app):
-    from iostart.tesserae import auth
-    testing.check_access_declared(app, auth.access.declared)
-
-
 def test_a_tesserae_nobody_set_up_gets_its_password_from_the_suite(client, t):
     assert tesserae.up() and t.state.password == ""
     assert tesserae.set_up() is True
-    pw = credentials.get("iotesserae", keys.PASSWORD)
+    pw = credentials.get("iostart", keys.PASSWORD)
     assert len(pw) >= 20 and t.state.password == pw
     assert tesserae.set_up() is False                      # it has one: nothing is made twice
     assert "Tesserae" in tesserae.page("/settings")        # signed in as its admin
@@ -58,7 +46,7 @@ def test_a_tesserae_nobody_set_up_gets_its_password_from_the_suite(client, t):
 
 def test_a_tesserae_set_up_by_somebody_else_asks_for_its_password(client, t):
     t.state.password = "set-by-its-owner"
-    assert tesserae.set_up() is False and credentials.get("iotesserae", keys.PASSWORD) == ""
+    assert tesserae.set_up() is False and credentials.get("iostart", keys.PASSWORD) == ""
     with pytest.raises(tesserae.Away, match="not known to the suite"):
         tesserae.page("/plugins/calendar_core/")
 
@@ -73,9 +61,9 @@ def test_the_shared_calendars_as_feeds(client, t, calendar):
     d = client.post("/api/tesserae/calendars/2").json()
     assert [(c["id"], c["feed"]) for c in d["calendars"]] == [(2, "family"), (5, None)]
     f = t.state.feeds[-1]
-    svc = users.service_account("iotesserae")
+    svc = users.service_account("iostart")
     assert f["url"] == "http://127.0.0.1:80/calendar/api/calendars/2/export" and f["colour"] == "#963522" and f["name"] == "Family"
-    assert f["auth_mode"] == "basic" and f["username"] == svc["name"] and f["password"] == credentials.get("iotesserae", links._key("iocalendar"))
+    assert f["auth_mode"] == "basic" and f["username"] == svc["name"] and f["password"] == credentials.get("iostart", links._key("iocalendar"))
     assert users.role_of(svc, "iocalendar") == "viewer"   # it sees what a viewer sees: no private calendar
     assert client.post("/api/tesserae/calendars/2").json() == d and len(t.state.feeds) == 4   # once
     assert client.post("/api/tesserae/calendars/9").status_code == 409                       # a private one is not offered
@@ -113,7 +101,7 @@ def test_its_management_api_behind_the_suites_sign_in(client, t):
     assert r.status_code == 502 and "no such thing" in r.json()["detail"]
     # an app password of an admin is enough (a script, an assistant); nobody else gets through
     from iosuite_shared import apppasswords
-    pw = apppasswords.create(1, "iotesserae", "a script")
+    pw = apppasswords.create(1, "iostart", "a script")
     client.cookies.clear()
     assert client.get("/api/tesserae/t/devices").status_code == 401
     assert client.get("/api/tesserae/t/devices", auth=("alex", pw)).json()["devices"][0]["id"] == "kitchen"
@@ -136,7 +124,7 @@ def test_a_tesserae_elsewhere_keeps_its_own_password(client, t, monkeypatch):
 
 def test_only_admins(client, t):
     kid = users.create("kid", "secret123")
-    users.set_role(kid["id"], "iotesserae", "viewer")
+    users.set_role(kid["id"], "iostart", "viewer")
     client.cookies.clear()
     client.post("/api/auth/login", json={"name": "kid", "password": "secret123"})
     for method, path in (("GET", "/api/tesserae/overview"), ("GET", "/api/tesserae/calendars"), ("POST", "/api/tesserae/calendars"), ("POST", "/api/tesserae/restart"), ("POST", "/api/tesserae/update"),
