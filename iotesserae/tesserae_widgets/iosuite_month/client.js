@@ -127,7 +127,7 @@ function plans(data, days, look) {
   for (let i = data.today; i < days.length; i++) {
     const day = days[i];
     const n = i - data.today;
-    const evs = (day.events || []).filter((e) => n === 0 || !e.continued);
+    const evs = (day.events || []).filter((e) => !e.gap && (n === 0 || !e.continued));
     if (!evs.length && n > 1) continue;
     const { m, d } = dateOf(day.date);
     const label = n === 0 ? 'TODAY' : n === 1 ? 'TOMORROW' : `${DOW[day.weekday]} ${d} ${MONTHS[m].slice(0, 3).toUpperCase()}`;
@@ -155,14 +155,54 @@ function fitTiles(shadow) {
         more.dataset.n = String(parseInt(more.textContent.replace(/\D/g, ''), 10) || 0);
       }
       evs[evs.length - 1].remove();
+      for (let k = evs.length - 2; k >= 0 && evs[k].classList.contains('gap'); k--) evs[k].remove();   // a row kept free for it
       more.dataset.n = String(Number(more.dataset.n) + 1);
       more.textContent = `+${more.dataset.n} more`;
     }
   });
 }
 
+// An event of several days is one bar over its days: each day keeps a hidden entry for it in the same row
+// (month.py: its rows), and the bar is laid over each run of them in a week, with the name once.
+function bars(shadow) {
+  const grid = shadow.querySelector('.grid');
+  if (!grid) return;
+  const tiles = [...grid.querySelectorAll('.tile')];
+  for (let w = 0; w < tiles.length; w += 7) {
+    const open = new Map();                       // key -> the run that reaches the day before
+    const runs = [];
+    tiles.slice(w, w + 7).forEach((tile, i) => {
+      tile.querySelectorAll('.trip.long').forEach((el) => {
+        const key = el.dataset.long;
+        const run = open.get(key);
+        if (run && run.to === i - 1) { run.to = i; run.last = el; } else { const r = { from: i, to: i, first: el, last: el }; open.set(key, r); runs.push(r); }
+      });
+    });
+    runs.forEach((r) => {
+      if (r.from === r.to) return;                // a single day of it in this week: it stays as it is
+      // measured as drawn, since the entries (and the whole board) may be zoomed: gs is the board's zoom, k the entry's own
+      const g = grid.getBoundingClientRect(), a = r.first.getBoundingClientRect(), z = r.last.getBoundingClientRect();
+      const gs = g.width / grid.offsetWidth || 1;
+      const k = (a.height / gs) / r.first.offsetHeight || 1;
+      const bar = r.first.cloneNode(true);
+      bar.classList.add('bar');
+      bar.removeAttribute('data-long');
+      bar.style.zoom = String(k);
+      bar.style.left = `${(a.left - g.left) / gs / k}px`;
+      bar.style.top = `${(a.top - g.top) / gs / k}px`;
+      bar.style.width = `${(z.right - a.left) / gs / k}px`;
+      bar.style.height = `${a.height / gs / k}px`;
+      grid.appendChild(bar);
+      tiles.slice(w + r.from, w + r.to + 1).forEach((tile) => tile.querySelectorAll('.trip.long').forEach((el) => {
+        if (el.dataset.long === r.first.dataset.long) el.classList.add('held');
+      }));
+    });
+  }
+}
+
 function fit(shadow) {
   fitTiles(shadow);
+  bars(shadow);
   const box = shadow.querySelector('.plans');
   if (!box) return;
   let guard = 400;
@@ -235,10 +275,11 @@ function grid(data, days, look) {
     let body = '';
     const evs = d.events || [];
     evs.slice(0, look.per_day || 4).forEach((e) => {
-      if (e.all_day) body += `<div class="trip${e.continued ? ' cont' : ''}${tint(e.colour)}">${e.continued ? '' : badges(e, look)}${name(e)}</div>`;
+      if (e.gap) body += '<div class="trip gap">&nbsp;</div>';
+      else if (e.all_day) body += `<div class="trip${e.long ? ' long' : ''}${tint(e.colour)}"${e.long ? ` data-long="${esc(e.long)}"` : ''}>${badges(e, look)}${name(e)}</div>`;
       else body += `<div class="ev${tint(e.colour)}">${badges(e, look)}${name(e)}${e.time ? `<span class="tm">${esc(e.time)}</span>` : ''}</div>`;
     });
-    const extra = Math.max(0, evs.length - (look.per_day || 4)) + (d.extra || 0);
+    const extra = evs.slice(look.per_day || 4).filter((e) => !e.gap).length + (d.extra || 0);
     if (extra) body += `<div class="more">+${extra} more</div>`;
     let wx = '';
     if (!look.sidebar && !past && d.wx) {
@@ -471,7 +512,10 @@ const CSS = `
 .today .ev .tm{color:#aaa}
 .past .ev .tm{color:#bbb}
 .trip{font-size:18px;font-weight:700;border:2px solid #000;background:#fff;border-radius:10px;padding:4px 10px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.trip.cont{border-style:dashed;color:#666;font-weight:600}
+.trip.gap,.trip.held{visibility:hidden}
+.trip.long,.trip.gap{display:block;white-space:nowrap;text-overflow:clip}
+.grid{position:relative}
+.grid>.trip.bar{position:absolute;z-index:2;box-sizing:border-box;margin:0}
 .cake{display:inline-block;width:1.2em;height:1.2em;vertical-align:-.2em;margin-right:.28em}
 .cake *{fill:currentColor}
 .color .cake *{stroke:#111;stroke-width:.9;stroke-linejoin:round;paint-order:stroke}
@@ -565,7 +609,6 @@ const CSS = `
 .th-ledger .tile.past{border:0;border-right:2px dotted #ccc;border-bottom:2px dotted #ccc;color:#aaa}
 .th-ledger .tile.today{background:#000}
 .th-ledger .num{font-size:30px;font-weight:700}
-.th-ledger .num::before{content:"#"}
 .th-ledger .ev{font-size:17px}
 .th-ledger .ev .tm{font-size:16px;font-weight:400}
 .th-ledger .trip{border-radius:0;border:2px solid #000;font-size:16px}
