@@ -1,7 +1,7 @@
 """The REST API the app's page uses (and anyone with an app password: HTTP Basic or a bearer token). JSON in and out.
 Who may call each route is on the route.
 
-    GET  /api/overview            how Tesserae is: running, being put in place, elsewhere; its address; its screens
+    GET  /api/overview            how Tesserae is: running, being put in place, elsewhere; its address; its screens (?screens=0: as last asked)
     POST /api/restart             start it again ({reinstall: true}: its program put in place again first)
     GET  /api/password            its admin password (suite admins);  POST /api/password/new: the Tesserae this
                                   machine runs is given a new one (for when nobody knows it any more)
@@ -50,7 +50,12 @@ def address() -> str | None:
     return f"http://{f'[{host}]' if ':' in host else host}:{config.PORT_OF_TESSERAE}"
 
 
-def _overview() -> dict:
+_screens = {"list": None}   # the screens as last asked, for the page's own repeated looks
+
+
+def _overview(screens: bool = True) -> dict:
+    """`screens` false: the screens as last asked, without asking Tesserae again. Each call of its management API
+    shows in Tesserae's own pages as an agent at work, so the page asks once and then only looks at the rest."""
     s = RUNNER.state()
     out = {"elsewhere": bool(client.elsewhere()), "address": address(), "own": bool(public.address()), "port": config.PORT_OF_TESSERAE, **s,
            "password": bool(keys.get(keys.PASSWORD)), "token": bool(keys.get(keys.TOKEN)), "screens": None, "signIn": "",
@@ -60,18 +65,21 @@ def _overview() -> dict:
         out["newest"] = new["version"] if new["version"] and program.newer(new["version"], s["version"]) else None
         out["newestUrl"] = new["url"] if out["newest"] else ""
     if s["stage"] in ("up", "elsewhere") and not s["error"]:
-        try:
-            out["screens"] = [{"id": d.get("id"), "name": d.get("name") or d.get("id"), "width": d.get("w"), "height": d.get("h")}
-                              for d in (client.ask("GET", "/devices", timeout=6).get("devices") or [])]
-        except client.Away as e:
-            out["error"] = str(e)
+        if screens or _screens["list"] is None:
+            try:
+                _screens["list"] = [{"id": d.get("id"), "name": d.get("name") or d.get("id"), "width": d.get("w"), "height": d.get("h")}
+                                    for d in (client.ask("GET", "/devices", timeout=6).get("devices") or [])]
+            except client.Away as e:
+                _screens["list"] = None
+                out["error"] = str(e)
+        out["screens"] = _screens["list"]
         out["signIn"] = client.signed_in()
     return out
 
 
 @router.get("/overview", dependencies=[access.admin])
-async def overview():
-    return await run_in_threadpool(_overview)
+async def overview(screens: int = 1):
+    return await run_in_threadpool(_overview, bool(screens))
 
 
 @router.get("/weather/{key}/v1/forecast", dependencies=[access.public])

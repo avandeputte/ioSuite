@@ -65,6 +65,14 @@ def test_it_is_started_watched_started_again_and_stopped(client, home, port, mon
         o = client.get("/api/overview").json()
         assert o["stage"] == "up" and o["pid"] == first and o["password"] is True and o["signIn"] == ""
         assert [d["name"] for d in o["screens"]] == ["Kitchen"] and o["elsewhere"] is False
+        # the page's repeated looks do not ask Tesserae's management API again (each ask shows there as an agent at work)
+        asks = []
+        real = tesserae.ask
+        monkeypatch.setattr(tesserae, "ask", lambda *a, **k: (asks.append(a), real(*a, **k))[1])
+        again = client.get("/api/overview?screens=0").json()
+        assert [d["name"] for d in again["screens"]] == ["Kitchen"] and asks == []
+        assert client.get("/api/overview").json()["screens"] and len(asks) == 1
+        monkeypatch.setattr(tesserae, "ask", real)
         # it ends by itself: started again, and its password is the one it had (its data stayed)
         os.kill(first, signal.SIGKILL)
         second = until(lambda: r.stage == "up" and r.state()["pid"] not in (None, first) and r.state()["pid"])

@@ -62,3 +62,9 @@ def _the_time_of_the_weather(monkeypatch):
     import datetime as dt
     from iotesserae import weather
     monkeypatch.setattr(weather, "_now", lambda: dt.datetime(2026, 6, 3, 18, 30, tzinfo=dt.timezone.utc))
+
+
+@pytest.fixture(autouse=True)
+def _no_screens_kept(monkeypatch):
+    from iotesserae import api
+    monkeypatch.setitem(api._screens, "list", None)
