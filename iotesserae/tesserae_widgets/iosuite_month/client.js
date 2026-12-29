@@ -116,8 +116,9 @@ function badges(e, look) {
 }
 
 function agendaRows(evs, look) {
-  return evs.map((e) => `<div class="row"><div class="tm">${e.all_day ? 'all day' : esc(e.time)}</div>`
-    + `<div class="what${tint(e.colour)}"><span>${name(e)}</span>${badges(e, look)}</div></div>`).join('');
+  // an event of the whole day takes the whole width (no "all day"); a timed one has its time in a narrow column
+  return evs.map((e) => `<div class="row">${e.all_day ? '' : `<div class="tm">${esc(e.time)}</div>`}`
+    + `<div class="what${e.all_day ? ' full' : ''}${tint(e.colour)}">${badges(e, look)}<span class="nm">${name(e)}</span></div></div>`).join('');
 }
 
 // Today and tomorrow, then each coming day that has something on, for as long as the panel has room (fit() takes
@@ -236,8 +237,8 @@ function todayPanel(data, days, look) {
     if (w0 && w0.rain) facts.push(`${w0.rain}% rain`);
     if (now && now.wind != null) facts.push(`wind ${now.wind} ${esc(now.windUnit)}`);
     const big = now && now.temp != null
-      ? `<div class="t">${deg(now.temp)}</div>${w0 ? `<div class="hl">${deg(w0.hi)}<span> / ${deg(w0.lo)}</span></div>` : ''}`
-      : (w0 ? `<div class="t range">${deg(w0.hi)}<span> / ${deg(w0.lo)}</span></div>` : '');
+      ? `<div class="t">${deg(now.temp)}</div>${w0 ? `<div class="hl">${deg(w0.hi)}<span>/</span><span>${deg(w0.lo)}</span></div>` : ''}`
+      : (w0 ? `<div class="t range">${deg(w0.hi)}<span>/</span><span>${deg(w0.lo)}</span></div>` : '');
     weather += `<div class="now">${icon(code)}<div>${big}`
       + `<div class="c">${esc(cond)}</div>${facts.length ? `<div class="f">${facts.map((x) => `<span>${x}</span>`).join('')}</div>` : ''}</div></div>`;
   }
@@ -463,7 +464,8 @@ const CSS = `
 .now{display:flex;align-items:center;gap:22px;margin-top:30px}
 .now i{font-size:128px;flex:none}
 .now .t{font-size:84px;font-weight:700;line-height:1;white-space:nowrap}
-.now .t.range{font-size:62px}
+.now .t.range{font-size:62px;display:flex;align-items:baseline;gap:.12em}
+.now .hl{display:flex;align-items:baseline;gap:.2em}
 .now .t.range span{color:#999;font-weight:500;font-size:.62em}
 .th-poster .now .t.range span{color:#ccc}
 .tall .now .t.range{font-size:44px}
@@ -474,12 +476,13 @@ const CSS = `
 .now .f span{white-space:nowrap;margin-right:.9em;display:inline-block}
 .plans{flex:1 1 0;min-height:0;overflow:hidden;margin-top:8px}
 .lab{font-size:20px;font-weight:700;letter-spacing:.28em;color:#999;margin:22px 0 10px}
-.ag{display:grid;grid-template-columns:118px 1fr;row-gap:9px;font-size:27px;line-height:1.2}
+.ag{display:grid;grid-template-columns:max-content 1fr;column-gap:12px;row-gap:9px;font-size:27px;line-height:1.2}
 .row{display:contents}
 .ag .tm{color:#bbb;font-weight:600;font-size:23px;padding-top:3px}
 .ag .none{grid-column:1/-1;color:#888;font-style:italic}
-.ag .what{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 8px;min-width:0}
-.ag .what span:first-child{flex:1 1 55%;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ag .what{display:flex;align-items:flex-start;gap:4px 6px;min-width:0}
+.ag .what.full{grid-column:1/-1}
+.ag .what .nm{flex:1 1 0;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pb{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:1.5em;height:1.5em;padding:0 .3em;border-radius:1em;background:var(--pc,#000);color:#fff;font-family:'MA Inter',system-ui,sans-serif;font-size:.62em;font-weight:800;font-style:normal;letter-spacing:.02em;line-height:1;vertical-align:.12em;margin-right:.35em;text-transform:none}
 .ag .pb{font-size:.6em;margin:.25em 0 0 0}
 .ma:not(.color) .pb{background:#fff;color:#000;box-shadow:inset 0 0 0 2px #000}
@@ -666,7 +669,7 @@ const CSS = `
 .th-ledger.tall .now .t{font-size:46px}
 .th-ledger.tall .now .hl{font-size:19px}
 .th-ledger.tall .fc .h{font-size:16px}
-.tall .ag{grid-template-columns:90px 1fr;font-size:23px;row-gap:6px}
+.tall .ag{font-size:23px;row-gap:6px}
 .tall .ag .tm{font-size:20px}
 .tall .binnote{margin-top:auto;padding:12px 16px;font-size:20px;border-radius:12px}
 .tall .binnote i{font-size:30px}
