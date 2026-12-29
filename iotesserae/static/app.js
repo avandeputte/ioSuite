@@ -78,10 +78,11 @@ async function showHome(page) {
   if (!S.status.isAdmin) { fill(page, h('div', { class: 'pagehead' }, h('h1', null, 'Tesserae')), h('p', { class: 'muted' }, 'Tesserae is run by the suite’s admins.')); return; }
   const body = h('div');
   fill(page, h('div', { class: 'pagehead' }, h('h1', null, 'Tesserae')), body);
+  let looked = false;   // the screens are asked of Tesserae once per visit: each ask shows there as an agent at work
   const draw = async () => {
     if (route().view !== 'home') return;
     let o;
-    try { o = S.o = await api('api/overview'); } catch (e) { fill(body, h('p', { class: 'warn' }, e.message)); return; }
+    try { o = S.o = await api(looked ? 'api/overview?screens=0' : 'api/overview'); looked = true; } catch (e) { fill(body, h('p', { class: 'warn' }, e.message)); return; }
     const at = address(o);
     const busy = ['installing', 'starting'].includes(o.stage);
     const bad = !!o.error && !busy;
