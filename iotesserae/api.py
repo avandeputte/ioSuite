@@ -119,13 +119,13 @@ def widget_photo_sources(key: str):
     return {"sources": photos.sources()}
 
 
-CARDS = {"tasks": cards.tasks, "agenda": cards.agenda, "bills": cards.bills, "dates": cards.dates, "headlines": cards.headlines}
+CARDS = {"tasks": cards.tasks, "agenda": cards.agenda, "bills": cards.bills, "dates": cards.dates, "headlines": cards.headlines, "onthisday": cards.onthisday}
 
 
 @router.get("/widget/{key}/card/{name}", dependencies=[access.public])
 def widget_card(key: str, name: str, request: Request):
     """What one of the suite's smaller widgets in Tesserae shows (iotesserae/cards.py: tasks, agenda, bills, dates,
-    headlines), by the key."""
+    headlines, onthisday), by the key."""
     if not hmac.compare_digest(key.encode(), weather.key().encode()) or name not in CARDS:
         return JSONResponse({"error": "Not found"}, status_code=404)
     return CARDS[name](dict(request.query_params))

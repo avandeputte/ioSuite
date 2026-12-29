@@ -139,6 +139,8 @@ everyone shares and nobody's private lists, calendars, accounts or address books
   what is due and when. **Amounts** is off unless you turn it on, so no money shows on the wall by itself.
 - **ioSuite Birthdays**: the birthdays and other dates of ioContact's shared address books that come up next, with
   ages if you want them. A birthday whose "Remind me" box is unchecked is left out.
+- **ioSuite On This Day**: Wikipedia's On this day as a plain list, with the year, the name of each event in large
+  type and the sentence that tells it in small, and no pictures or timeline. Events, births, deaths or holidays.
 - **ioSuite Headlines**: the newest headlines of the feeds people keep on their start page's headlines card, every
   feed once, or one feed alone. Nothing is marked as read by it.
 - **ioSuite Hourly Weather**: the next 6, 8 or 12 hours as a graph, the temperature as a line and the chance of rain

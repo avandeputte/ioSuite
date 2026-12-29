@@ -324,3 +324,20 @@ function autoStrip(el, row, reshuffle) {
   const t = setInterval(tick, 1000);
   el.stopAuto = () => { clearInterval(t); el.stopAuto = null; };
 }
+
+/** On this day in history, from Wikipedia (api/onthisday): the year, the name of each event and the sentence that
+    tells it; a row opens its article. */
+export async function drawHistory(el) {
+  let d = null;
+  try { d = await api(`api/onthisday?n=12&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || '')}`); } catch { /* no answer: an empty card */ }
+  if (!el.isConnected) return;
+  const items = (d && d.items) || [];
+  quiet(el, !items.length);
+  const year = (y) => (y == null ? '' : y < 0 ? `${-y} BC` : String(y));
+  const row = (it) => h(it.url ? 'a' : 'div', { class: 'otd', ...(it.url ? { href: it.url, target: '_blank', rel: 'noopener' } : {}) },
+    h('span', { class: 'otdyear' }, year(it.year)),
+    h('span', { class: 'otdwhat' }, h('span', { class: 'otdname' }, it.name), it.text ? h('span', { class: 'muted small otdtext' }, it.text) : null));
+  el.replaceChildren(h('div', { class: 'wghead' }, h('span', null, 'On this day'), showAll(el),
+    h('a', { class: 'muted', href: 'https://en.wikipedia.org/wiki/Wikipedia:On_this_day', target: '_blank', rel: 'noopener' }, d && d.date ? `${d.date} · Wikipedia` : 'Wikipedia')),
+  items.length ? h('div', { class: 'rows otdrows' }, items.map(row)) : h('div', { class: 'muted small' }, (d && d.error) || 'Wikipedia does not answer'));
+}

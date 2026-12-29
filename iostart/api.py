@@ -12,7 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from iosuite_shared.http import json_body
 
-from iostart import access, apps, config, layout, status as appstatus, rates, timers, views, wall, weather, widgets
+from iostart import access, apps, config, layout, onthisday, status as appstatus, rates, timers, views, wall, weather, widgets
 from iostart import search as suitesearch
 
 router = APIRouter()
@@ -459,6 +459,14 @@ def wall_pair_approve(code: str, request: Request):
 
 # ------------------------------------------------------------------ the views beside the wall (iostart/views.py)
 # The address is the one the wall displays in people's homes ask (their firmware, the ioWall tablets).
+
+@router.get("/api/onthisday", dependencies=[access.signed_in])
+def on_this_day(tz: str = "", type: str = "events", n: int = 8):
+    """On this day in history, from Wikipedia (iostart/onthisday.py): {date, kind, items: [{year, name, text, url}],
+    error}. type: events | births | deaths | holidays; n: how many (30 at most). For the page's card and, read by the
+    suite's reader, for the widget on e-ink panels."""
+    return onthisday.today(tz, type, n)
+
 
 @router.get("/api/trmnl", dependencies=[access.signed_in])
 def view_list(request: Request):

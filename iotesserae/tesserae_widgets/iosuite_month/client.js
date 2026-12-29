@@ -204,6 +204,19 @@ function bars(shadow) {
 function fit(shadow) {
   fitTiles(shadow);
   bars(shadow);
+  trim(shadow);
+  // what loads late (a face, the icons' sheet) makes rows taller after this: the list is cut again when its box
+  // or what is in it changes size, so a day is never left half shown above the bins note
+  const box = shadow.querySelector('.plans');
+  if (box && typeof ResizeObserver === 'function') {
+    const again = new ResizeObserver(() => trim(shadow));
+    again.observe(box);
+    for (const g of box.children) again.observe(g);
+  }
+}
+
+// The sidebar's list of days, cut to what its box holds: the last day's rows go first, then the day.
+function trim(shadow) {
   const box = shadow.querySelector('.plans');
   if (!box) return;
   let guard = 400;
@@ -442,6 +455,12 @@ export default async function render(shadow, ctx) {
   shadow.innerHTML = `${css}<style>${CSS}</style>`
     + `<div class="${classes.join(' ')}" style="width:${DW}px;height:${DH}px;zoom:${W / DW}">`
     + `<div class="wrap">${look.sidebar ? todayPanel(data, days, look) : ''}${grid(data, days, look)}</div></div>`;
+  // the icons' sheet inside the widget and every face in use are in before anything is measured
+  const link = shadow.querySelector('link[rel="stylesheet"]');
+  const wait = (p) => Promise.race([p, new Promise((res) => setTimeout(res, 2500))]).catch(() => {});
+  if (link && !link.sheet) await wait(new Promise((res) => { link.onload = res; link.onerror = res; }));
+  await wait(document.fonts.ready);
+  await new Promise((res) => requestAnimationFrame(() => res()));
   fit(shadow);
   inks(shadow, !!look.colour);
 }
@@ -737,6 +756,8 @@ const CSS = `
 .color.th-paper .tile.today .ph-recycle,.color.th-soft .tile.today .ph-recycle{color:var(--forest)}
 .color.th-paper .tile.today .ph-trash,.color.th-soft .tile.today .ph-trash,.color.th-paper .tile.today .ph-cloud,.color.th-soft .tile.today .ph-cloud{color:#000}
 .color.th-paper .binnote{background:var(--rust)}
+.ma.color .binnote{background:#ff0!important;color:#000!important;border:4px solid #000!important}
+.ma.color .binnote i{color:#000!important}
 .color.th-poster .now,.color.th-poster .dow div{background:var(--navy)}
 .color.th-poster .now i{color:#fff}
 .color.th-poster .big{color:var(--rust)}

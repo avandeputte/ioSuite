@@ -75,7 +75,7 @@ Only suite admins can open it (the start page's gear menu, under Admin tools, an
 - **A name of its own.** Behind a reverse proxy (`https://dash.example.com`), the setting *Tesserae's own address*
   makes the page link there and tells Tesserae the name as its Public URL (iotesserae/public.py).
 - **And seven smaller ones.** `iosuite_tasks`, `iosuite_agenda`, `iosuite_bills`, `iosuite_dates`,
-  `iosuite_headlines`, `iosuite_hourly` and `iosuite_daily`: one thing each, to arrange on a dashboard. What they show
+  `iosuite_headlines`, `iosuite_onthisday` (Wikipedia's On this day as a plain list), `iosuite_hourly` and `iosuite_daily`: one thing each, to arrange on a dashboard. What they show
   is made in `iotesserae/cards.py` (GET `/api/widget/<key>/card/<name>`; the two weather ones ask `/weather`), read
   from ioTask, ioCalendar, ioMoney, ioContact and the start page as the suite's reader: what everyone shares. Their
   folders hold a manifest and a page script only; `tesserae_widgets/_kit/` has what they share (one `server.py`,

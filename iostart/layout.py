@@ -17,7 +17,7 @@ import re
 from iostart import apps, db
 from iosuite_shared.errors import Invalid
 
-SECTIONS = ("home", "birthdays", "week", "strip", "news", "bookmarks")  # the cards under the tiles, hideable like a tile (home: Home Assistant; news: the headlines of the feeds the person follows)
+SECTIONS = ("home", "birthdays", "week", "strip", "news", "history", "bookmarks")  # the cards under the tiles, hideable like a tile (home: Home Assistant; news: the headlines of the feeds the person follows)
 TOP = ("greeting", "search", "weather")  # the parts of the top row, hideable too (the date and the gear always stay)
 ENGINES = ("duckduckgo", "google", "bing", "startpage", "ecosia", "kagi")  # the search box's web search (null: DuckDuckGo)
 STRIP_MOVES = ("shuffle", "page", "off")  # how the photo strip changes by itself (null: shuffle)
@@ -46,6 +46,7 @@ BLOCKS = {  # kind: what a block of it takes besides
     "week": ("who",),            # the coming days, the family's or one member's (who: their id in the family list)
     "strip": ("strip",),         # a row of photos: rediscover | onthisday (null: as the page's)
     "news": ("folder",),         # headlines, of every feed on the page or of one folder
+    "history": (),               # on this day in history, from Wikipedia (iostart/onthisday.py)
     "bookmarks": ("group", "look"),  # the bookmarks, or one group of them (group: its id)
 }
 WIDTHS = (1, 2, 3, 4)   # columns a block takes (null: 1); never more than the screen has, so 4 is the full width
