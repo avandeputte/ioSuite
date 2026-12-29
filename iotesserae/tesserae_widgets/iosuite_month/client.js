@@ -162,8 +162,47 @@ function fitTiles(shadow) {
   });
 }
 
+// An event of several days is one bar over its days: each day keeps a hidden entry for it in the same row
+// (month.py: its rows), and the bar is laid over each run of them in a week, with the name once.
+function bars(shadow) {
+  const grid = shadow.querySelector('.grid');
+  if (!grid) return;
+  const tiles = [...grid.querySelectorAll('.tile')];
+  for (let w = 0; w < tiles.length; w += 7) {
+    const open = new Map();                       // key -> the run that reaches the day before
+    const runs = [];
+    tiles.slice(w, w + 7).forEach((tile, i) => {
+      tile.querySelectorAll('.trip.long').forEach((el) => {
+        const key = el.dataset.long;
+        const run = open.get(key);
+        if (run && run.to === i - 1) { run.to = i; run.last = el; } else { const r = { from: i, to: i, first: el, last: el }; open.set(key, r); runs.push(r); }
+      });
+    });
+    runs.forEach((r) => {
+      if (r.from === r.to) return;                // a single day of it in this week: it stays as it is
+      // measured as drawn, since the entries (and the whole board) may be zoomed: gs is the board's zoom, k the entry's own
+      const g = grid.getBoundingClientRect(), a = r.first.getBoundingClientRect(), z = r.last.getBoundingClientRect();
+      const gs = g.width / grid.offsetWidth || 1;
+      const k = (a.height / gs) / r.first.offsetHeight || 1;
+      const bar = r.first.cloneNode(true);
+      bar.classList.add('bar');
+      bar.removeAttribute('data-long');
+      bar.style.zoom = String(k);
+      bar.style.left = `${(a.left - g.left) / gs / k}px`;
+      bar.style.top = `${(a.top - g.top) / gs / k}px`;
+      bar.style.width = `${(z.right - a.left) / gs / k}px`;
+      bar.style.height = `${a.height / gs / k}px`;
+      grid.appendChild(bar);
+      tiles.slice(w + r.from, w + r.to + 1).forEach((tile) => tile.querySelectorAll('.trip.long').forEach((el) => {
+        if (el.dataset.long === r.first.dataset.long) el.classList.add('held');
+      }));
+    });
+  }
+}
+
 function fit(shadow) {
   fitTiles(shadow);
+  bars(shadow);
   const box = shadow.querySelector('.plans');
   if (!box) return;
   let guard = 400;
@@ -237,7 +276,7 @@ function grid(data, days, look) {
     const evs = d.events || [];
     evs.slice(0, look.per_day || 4).forEach((e) => {
       if (e.gap) body += '<div class="trip gap">&nbsp;</div>';
-      else if (e.all_day) body += `<div class="trip${tint(e.colour)}">${badges(e, look)}${name(e)}</div>`;
+      else if (e.all_day) body += `<div class="trip${e.long ? ' long' : ''}${tint(e.colour)}"${e.long ? ` data-long="${esc(e.long)}"` : ''}>${badges(e, look)}${name(e)}</div>`;
       else body += `<div class="ev${tint(e.colour)}">${badges(e, look)}${name(e)}${e.time ? `<span class="tm">${esc(e.time)}</span>` : ''}</div>`;
     });
     const extra = evs.slice(look.per_day || 4).filter((e) => !e.gap).length + (d.extra || 0);
@@ -473,7 +512,10 @@ const CSS = `
 .today .ev .tm{color:#aaa}
 .past .ev .tm{color:#bbb}
 .trip{font-size:18px;font-weight:700;border:2px solid #000;background:#fff;border-radius:10px;padding:4px 10px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.trip.gap{visibility:hidden}
+.trip.gap,.trip.held{visibility:hidden}
+.trip.long,.trip.gap{display:block;white-space:nowrap;text-overflow:clip}
+.grid{position:relative}
+.grid>.trip.bar{position:absolute;z-index:2;box-sizing:border-box;margin:0}
 .cake{display:inline-block;width:1.2em;height:1.2em;vertical-align:-.2em;margin-right:.28em}
 .cake *{fill:currentColor}
 .color .cake *{stroke:#111;stroke-width:.9;stroke-linejoin:round;paint-order:stroke}

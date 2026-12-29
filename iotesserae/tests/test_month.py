@@ -144,5 +144,5 @@ def test_an_event_of_several_days_sits_in_the_same_row_on_each_of_its_days():
     rows = [[e.get("summary", "") for e in month._in_lanes(sorted(d, key=lambda e: (e["_at"], e["summary"].lower())), lanes)] for d in week]
     assert rows[4] == ["Trip", "Visit James", "Inspection", "Eye doctor"]
     assert rows[5] == ["", "Visit James"]                       # the row above is kept free
-    assert rows[6] == ["Market", "Visit James"]                 # or filled by the day's own whole-day event
+    assert rows[6] == ["", "Visit James", "Market"]             # the day's own events come below
     assert rows[2] == ["Trip"] and rows[0] == []

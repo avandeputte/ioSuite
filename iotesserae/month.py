@@ -9,6 +9,7 @@ everyone, nobody's private ones), asked as the start page's wall asks them (GET 
 weather is the start page's (iotesserae/weather.py). Either may be away: the other is still given, with `error`.
 """
 import datetime as dt
+import hashlib
 import re
 import logging
 from urllib.parse import urlencode
@@ -82,9 +83,11 @@ def _events(got: dict, first: dt.date, last: dt.date, zone, only: set) -> dict:
                 end = _date(o.get("end")) or start + dt.timedelta(days=1)       # the day after its last
                 day, began = max(start, first), start
                 while day < max(end, start + dt.timedelta(days=1)) and day <= last:
-                    by.setdefault(day.isoformat(), []).append({**e, "continued": day > began, "_at": -1,
-                                                               "_long": (start.isoformat(), -(end - start).days, title.lower(), id(o))
-                                                               if (end - start).days > 1 else None})
+                    several = (end - start).days > 1      # the widget draws one bar over its days
+                    key = (start.isoformat(), -(end - start).days, title.lower(), id(o)) if several else None
+                    by.setdefault(day.isoformat(), []).append({
+                        **e, "continued": day > began, "_at": -1, "_long": key,
+                        "long": hashlib.sha1(repr(key[:3]).encode()).hexdigest()[:8] if several else ""})
                     day += dt.timedelta(days=1)
                 continue
             try:
@@ -136,21 +139,12 @@ def _lanes(week: list) -> dict:
 
 
 def _in_lanes(evs: list, lanes: dict) -> list:
-    """A day's events with those of several days in their rows: the rows between are filled with the day's other
-    whole-day events, or left empty ({gap: True}) when there are none left."""
+    """A day's events with those of several days first, each in its row; a row that holds nothing this day is left
+    empty ({gap: True}), so that the rows are at the same height in every day of the week."""
     long = {lanes[e["_long"]]: e for e in evs if e.get("_long") in lanes}
     if not long:
         return evs
-    rest = [e for e in evs if e.get("_long") not in lanes]
-    out = []
-    for row in range(max(long) + 1):
-        if row in long:
-            out.append(long[row])
-        elif rest and rest[0]["_at"] == -1:
-            out.append(rest.pop(0))
-        else:
-            out.append({"gap": True})
-    return out + rest
+    return [long.get(row, {"gap": True}) for row in range(max(long) + 1)] + [e for e in evs if e.get("_long") not in lanes]
 
 
 def build(query: dict) -> dict:
