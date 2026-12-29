@@ -45,11 +45,6 @@
       "kind": "inbox",
       "label": "Suite inbox",
       "hint": "When mail you sent to the suite's mailbox was filed, or waits for you to file it"
-    },
-    {
-      "kind": "trmnl",
-      "label": "TRMNL screens",
-      "hint": "When one of your TRMNL screens runs low on battery, or sends you what it shows"
     }
   ],
   "settings": [
@@ -141,12 +136,6 @@
       "byApp": true
     },
     {
-      "name": "TRMNL_PUSH",
-      "label": "Push TRMNL screens",
-      "type": "switch",
-      "default": "1"
-    },
-    {
       "name": "PHOTO_STRIP",
       "label": "Photos under the tiles",
       "type": "choice",
@@ -205,13 +194,6 @@
       "label": "Home Assistant address",
       "type": "text",
       "hint": "http://homeassistant.local:8123, or wherever it answers. Its token is under Keys and tokens. Set in Settings › Home page.",
-      "byApp": true
-    },
-    {
-      "name": "TESSERAE_URL",
-      "label": "Tesserae address",
-      "type": "text",
-      "hint": "http://tesserae.local:8765, or wherever it answers, for the screens on its panels. Its token is under Keys and tokens. Set in Settings › TRMNL.",
       "byApp": true
     },
     {

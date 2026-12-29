@@ -79,7 +79,7 @@ def api_random(n: int = 12, fav: str = "", ualbum: int = 0, search: int = 0):
     """Explore › Rediscover: photos picked at random from the whole library (stills): {id, w, h, ts} and the badges
     {video, geo, faces} as /api/photos gives them (by position). fav=1: from the asker's favorites only; ualbum: from
     one of the app's albums (one the asker may see), search: from a smart album (its saved filter, stills only), as for
-    the start page's wall display and TRMNL screens. Without the photos kept out of memories and walls (surfaced.py),
+    the start page's wall display and the e-ink panels. Without the photos kept out of memories and walls (surfaced.py),
     except from an album or smart album: one chosen for a wall shows all its photos."""
     chosen: list = []
     if ualbum > 0:

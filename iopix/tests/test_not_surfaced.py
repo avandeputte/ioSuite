@@ -1,5 +1,5 @@
 """Photos kept out of memories and walls (iopix/data/surfaced.py): On this day, Rediscover and the suite tile the start
-page, the walls and the TRMNL screens read leave out the photos with a tag, a person or a date the admin chose, while
+page, the walls and the e-ink panels read leave out the photos with a tag, a person or a date the admin chose, while
 browsing, search and an album chosen for a wall still have them."""
 from iopix import users
 from iopix.data import state

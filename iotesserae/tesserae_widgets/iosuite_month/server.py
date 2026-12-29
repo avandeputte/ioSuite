@@ -10,6 +10,7 @@ bins and the look.
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -37,11 +38,30 @@ def bins_for(day: date, bin_day: str, recycling: str, anchor: date | None) -> li
     return out
 
 
-def _anchor(raw: str, days: list, bin_day: str) -> date | None:
+def read_date(raw: str) -> date | None:
+    """A date as people type it: 2026-12-21, 12/21/2026 or 21.12.2026 (month first with slashes unless that cannot
+    be, day first with dots), a year of two digits being of this century."""
+    raw = str(raw or "").strip()
     try:
-        return date.fromisoformat(str(raw).strip())
+        return date.fromisoformat(raw)
     except ValueError:
         pass
+    m = re.fullmatch(r"(\d{1,2})\s*([/.\-])\s*(\d{1,2})\s*[/.\-]\s*(\d{2}|\d{4})", raw)
+    if not m:
+        return None
+    a, b, y = int(m[1]), int(m[3]), int(m[4])
+    y += 2000 if y < 100 else 0
+    month, day = (b, a) if m[2] == "." or a > 12 else (a, b)
+    try:
+        return date(y, month, day)
+    except ValueError:
+        return None
+
+
+def _anchor(raw: str, days: list, bin_day: str) -> date | None:
+    typed = read_date(raw)
+    if typed:
+        return typed
     for d in days:  # blank or unreadable: the first bin night in the grid starts the fortnight
         if bins_for(date.fromisoformat(d["date"]), bin_day, "", None):
             return date.fromisoformat(d["date"])

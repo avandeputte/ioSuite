@@ -1,5 +1,5 @@
 """Photos kept out of what ioPix brings up by itself: On this day, Rediscover, and the photos of the start page, its
-wall displays (the wall page, the Tab5 and 7B displays, the ioWall tablets) and the TRMNL screens, which all pick
+wall displays (the wall page, the Tab5 and 7B displays, the ioWall tablets) and the e-ink panels, which all pick
 through /api/random and the suite tile. Those picks add surface=1 to their filters; browsing, search and albums never
 do, so the photos stay everywhere else.
 

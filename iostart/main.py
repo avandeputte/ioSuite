@@ -14,22 +14,12 @@ from iostart.bookmarks import api as bookmarksapi, ext as bookmarkext
 from iostart.homeassistant import api as haapi
 from iostart.inbox import api as inboxapi
 from iostart.news import api as newsapi
-from iostart.trmnl import api as trmnlapi, push as trmnlpush, tesserae
-
-# a TRMNL e-ink device set to this server (iostart/trmnl/server.py) has no account: it signs its requests with its own key
-TRMNL_DEVICE = {("GET", "/api/setup"), ("GET", "/api/display"), ("GET", "/api/current_screen"), ("GET", "/api/trmnl/wait"), ("POST", "/api/log")}
-
-
-def _device_asks(request) -> bool:
-    return (request.method, request.url.path) in TRMNL_DEVICE or (request.method == "GET" and request.url.path.startswith(("/api/trmnl/image/", "/api/trmnl/data/")))
-
 
 
 def _jobs() -> list:
     """The copy's jobs (Settings › Servers › Jobs): the "timer done" notifications (iostart/timers.py), the feeds
-    people follow (iostart/news/__init__.py), the suite's mailbox (iostart/inbox/__init__.py), the screens pushed to
-    TRMNL's cloud (iostart/trmnl/push.py), the screens on Tesserae's panels (iostart/trmnl/tesserae.py)."""
-    return [j for j in (timers.job(), news.job(), inbox.job(), trmnlpush.job(), tesserae.job()) if j]
+    people follow (iostart/news/__init__.py), the suite's mailbox (iostart/inbox/__init__.py)."""
+    return [j for j in (timers.job(), news.job(), inbox.job()) if j]
 
 
 app = application.create(
@@ -44,12 +34,10 @@ app = application.create(
     # is signed in): the Bookmarks page; a wall display asks for its pairing code before it has a sign-in (approving
     # one takes a signed-in person: its route says so)
     open_paths=("/bookmarks", "/bookmarks.webmanifest"), open_prefixes=("/api/wall/pair",),
-    middleware={"is_open": _device_asks},
     related=False,
     routers=(api.router,           # the apps and the layout, the weather, the search, the tiles, the timers, the wall display
              haapi.router,         # /api/ha: the Home Assistant card
              bookmarksapi.router,  # /api/bookmarks, /api/groups, /api/links: the bookmarks
-             trmnlapi.router,      # /api/trmnl, and what a TRMNL device asks (/api/setup, /api/display...)
              newsapi.router,       # /api/news: the feed reader (the Feeds page) and the headlines card
              inboxapi.router,      # /api/inbox: the suite's inbox by email (the Inbox page)
              bookmarkext.router),  # /dav/ext: the ioStart Bookmarks browser extension (static/extension/)

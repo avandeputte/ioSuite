@@ -6,7 +6,7 @@ firewall or a reverse proxy can treat each kind of traffic on its own:
     web   (80)     the pages people open and what the pages ask for: signed in by the session cookie, a passkey, or
                    the sign-in of a reverse proxy. An app password or a token in Authorization is taken here from
                    inside the network (the apps calling each other) and, from outside, for an app's /api/ (a wall
-                   display, an e-ink screen, a widget or a script that was given the address people know); never
+                   display, a widget or a script that was given the address people know); never
                    from outside for changing an account (/api/auth/), or for a page.
     sync  (8443)   what phones and native apps talk to, and nothing else: the port to open to the internet for them.
                    CalDAV and CardDAV (/dav), the birthday calendar a contacts profile adds (/cal/), the bookmark
@@ -223,7 +223,7 @@ def port_of_request(request) -> str:
 
 def password_from_outside(app: str, path: str, method: str = "GET") -> bool:
     """Whether the pages' door takes an app password or a token for this path from outside the network. An app's
-    /api/ and its media: a wall display, an e-ink screen, a widget or a script is given the address people know. Not
+    /api/ and its media: a wall display, a widget or a script is given the address people know. Not
     signing in by a session or changing an account (/api/auth/, but a native app's own sign-in, DEVICE_PATH), and
     never a page. (A sync path or /mcp asked at the pages' door is answered by its own door's rules: served_as().)"""
     read = method in ("GET", "HEAD", "OPTIONS")

@@ -156,13 +156,13 @@ def test_the_apps_native_apps_have_their_calls_at_the_sync_door():
     assert doors.allowed("sync", "iohealth", "/v1/sessions", "POST") and doors.allowed("sync", "iohealth", "/api/status")
     assert doors.allowed("sync", "iohealth", "/api/series") and doors.allowed("sync", "iohealth", "/api/settings", "PUT") and not doors.allowed("sync", "iohealth", "/api/server")
     assert doors.allowed("sync", "iostart", "/dav/ext/tree") and not doors.allowed("sync", "iostart", "/dav/nextcloud/index.php/login/v2", "POST")
-    for path in ("/api/status", "/api/trmnl/today", "/api/display", "/api/wall", "/api/search", "/api/auth/me"):
+    for path in ("/api/status", "/api/trmnl/today", "/api/wall", "/api/search", "/api/auth/me"):
         assert not doors.allowed("sync", "iostart", path), path
 
 
 def test_the_pages_take_an_app_password_from_outside_for_an_app_s_api_as_before():
     """What the port for devices serves is one thing; where the pages' port takes an app password or a token from a
-    request from outside is another, and wider: a wall display, an e-ink screen or a script is given the address
+    request from outside is another, and wider: a wall display or a script is given the address
     people know. Never to sign in by a session or change an account, and never for a page."""
     assert doors.password_from_outside("iocalendar", "/api/events") and doors.password_from_outside("iocalendar", "/api/events", "POST")
     assert doors.password_from_outside("iostart", "/api/trmnl/today") and doors.password_from_outside("iomoney", "/api/accounts")

@@ -8,7 +8,7 @@ from iosuite_shared import apppasswords, testing as _authtest, users
 
 if _authtest.server() is None:
     pytest.skip(f"{_authtest.server.reason}: the tests need a MariaDB (Docker, or IOSUITE_TEST_DB=host:port:user:password)", allow_module_level=True)
-_authtest.app_env("iostart", "suite_test", SITE_ICONS="0", HA_FEED="0", TIMERS_LOOP="0", NEWS_LOOP="0", TRMNL_PUSH="0")
+_authtest.app_env("iostart", "suite_test", SITE_ICONS="0", HA_FEED="0", TIMERS_LOOP="0", NEWS_LOOP="0")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -101,8 +101,8 @@ def via_providers(table: dict, asked: list, sent: list = None, cookie: bool = Tr
 
 @pytest.fixture()
 def apps_answer(monkeypatch):
-    """The apps a TRMNL screen reads, stood in for by their own providers over a table: (table, asked, sent). Times are
-    New York's (tests/test_trmnl.py, tests/test_trmnl_server.py)."""
+    """The apps a view beside the wall reads, stood in for by their own providers over a table: (table, asked, sent).
+    Times are New York's (tests/test_views.py)."""
     import datetime as dt
     from iostart import wall, widgets
     table, asked, sent = {}, [], []

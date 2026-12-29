@@ -88,7 +88,7 @@ async function showHome(page) {
     fill(body,
       h('div', { class: 'box' },
         h('div', { class: `state s-${o.stage}${bad ? ' bad' : ''}` }, h('span', { class: 'dot' }), h('b', null, STAGE[o.stage] || o.stage),
-          h('span', { class: 'muted' }, o.elsewhere ? at : `Tesserae ${o.version}, port ${o.port}`)),
+          h('span', { class: 'muted' }, o.elsewhere ? at : `Tesserae ${o.version}, ${o.own ? at : `port ${o.port}`}`)),
         busy && o.step ? h('p', { class: 'muted' }, o.step, o.stage === 'installing' ? '. The first time takes a few minutes: its packages and its browser come down.' : '') : null,
         o.error ? h('p', { class: 'warn' }, o.error) : null,
         o.updating ? h('p', { class: 'muted' }, `Tesserae ${o.updating} is being put in place${o.step ? ` (${o.step})` : ''}. This one runs on until it is ready. A few minutes.`) : null,
@@ -100,7 +100,7 @@ async function showHome(page) {
           at && ['up', 'elsewhere'].includes(o.stage) ? h('a', { class: 'pillbtn primary', href: at, target: '_blank', rel: 'noopener' }, icon('open', 's'), 'Open Tesserae') : null,
           o.elsewhere ? null : h('button', { class: 'pillbtn', disabled: busy, onclick: () => restart(false) }, icon('restart', 's'), 'Start it again'),
           o.elsewhere ? null : h('button', { class: 'pillbtn', disabled: busy, onclick: () => restart(true) }, 'Put its program in place again')),
-        !at && o.stage === 'up' ? h('p', { class: 'muted small' }, `Its own pages are at this machine’s address in your network, port ${o.port}.`) : null),
+        !at && o.stage === 'up' ? h('p', { class: 'muted small' }, `Its own pages are at this machine’s address in your network, port ${o.port}. When it has a name of its own (a reverse proxy’s), give it under Settings › This app.`) : null),
       ['up', 'elsewhere'].includes(o.stage) ? signInBox(o) : null,
       o.screens ? screensBox(o) : null,
       o.weather ? weatherBox(o.weather) : null,
@@ -142,7 +142,7 @@ function screensBox(o) {
     o.screens.length
       ? h('div', { class: 'rows' }, o.screens.map((d) => h('div', { class: 'r' }, h('span', { class: 'nm' }, d.name), h('span', { class: 'muted small' }, d.width && d.height ? `${d.width} × ${d.height}` : ''))))
       : h('p', { class: 'muted' }, 'None yet. A screen is added on Tesserae’s own pages (Devices), where it shows a code to type on the panel.'),
-    h('p', { class: 'muted small' }, 'To show the start page’s screens on one of them: the start page, Settings › TRMNL › Panels on Tesserae.'));
+    h('p', { class: 'muted small' }, 'A dashboard for one of them is built on Tesserae’s own pages, from its widgets and the suite’s (their names begin with ioSuite).'));
 }
 
 // the suite's weather in Tesserae's own weather widgets (iotesserae/weather.py)

@@ -215,7 +215,7 @@ def _event(o: dict, zone, me: dict | None = None) -> dict:
 
 
 def _shown(items, lay: dict) -> list:
-    """The events a wall display or an e-ink screen shows: either hangs where everyone and every guest reads it, so
+    """The events a wall display shows: it hangs where everyone and every guest reads it, so
     the person it is signed in as says which calendars are on it (Customize; calendars_of: for all their devices, or
     for this one). The family's calendars are, but for those left out (wallCalendarsOff); a calendar of that person's
     own (own) is not, but for those put on it all the same (wallCalendarsOn)."""
@@ -225,13 +225,11 @@ def _shown(items, lay: dict) -> list:
 
 # ------------------------------------------------------------------ which calendars, device by device
 # The person's choice of calendars (their setup's wallCalendarsOff and wallCalendarsOn, Customize › Wall) counts on
-# every wall display and e-ink screen of theirs. One device can have its own instead: {off: [family calendars left
+# every wall display of theirs. One device can have its own instead: {off: [family calendars left
 # out], on: [calendars of their own shown]}, kept and set where the device is:
 # - a wall display of its own, with the app password it signed in with (the state "user:<id>:walls": {app password
 #   id: {calendars?}}, which also says which of the person's app passwords are wall displays: those that asked the
-#   feed); set in Customize › Wall, under the person's choice (devices, set_device);
-# - an e-ink screen of this server's, with the device (its setting "calendars"); set in its section of Settings ›
-#   TRMNL (trmnl/server.py configure).
+#   feed); set in Customize › Wall, under the person's choice (devices, set_device).
 # The wall page of a browser has the setup of that browser ("This device only" in Customize). Not in the setup: that
 # is handed from person to person and is the family's starting point, and a device is one person's.
 CALENDARS_MOST = 200
@@ -279,9 +277,9 @@ def calendars_of(request) -> dict:
     """Which calendars the device that asks shows, as _shown reads it ({wallCalendarsOff, wallCalendarsOn}): its own
     choice when it has one, else the person's setup."""
     user = request.state.user
-    own = getattr(request.state, "wall_calendars", None)  # an e-ink screen of this server's (trmnl/server.py)
+    own = None
     pw = user.get("app_password")
-    if own is None and pw:
+    if pw:
         own = (_displays(user["id"]).get(str(pw["id"])) or {}).get("calendars")
     if isinstance(own, dict):
         return {"wallCalendarsOff": own.get("off") or [], "wallCalendarsOn": own.get("on") or []}
