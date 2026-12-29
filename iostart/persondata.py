@@ -1,8 +1,6 @@
 """What a person keeps on the start page, counted or removed when their account is deleted (iosuite_shared.persondata):
 their own bookmarks (with what is in their own folders), their choices of shared bookmarks for their start page,
-their home page layout, the TRMNL screens
-the start page pushes for them (their webhook addresses and app password, kept with the keys and tokens) and their
-TRMNL devices (each with its key) the kitchen timers they started, and the feeds they follow with what they read and starred, and their mail in the suite inbox. Shared bookmarks stay, whoever added them: they are everyone's."""
+their home page layout, the kitchen timers they started, and the feeds they follow with what they read and starred, and their mail in the suite inbox. Shared bookmarks stay, whoever added them: they are everyone's."""
 from iostart import db
 
 
@@ -11,9 +9,6 @@ def of(user_id: int, remove: bool) -> list:
     starts = db.one("SELECT count(*) AS n FROM prt_bookmark_starts WHERE user_id = %s", (user_id,))["n"]
     layout = db.one("SELECT count(*) AS n FROM prt_state WHERE name LIKE %s", (f"user:{int(user_id)}:%",))["n"]
     shared = db.one("SELECT count(*) AS n FROM prt_bookmark_nodes WHERE owner = %s AND shared = 1", (user_id,))["n"]
-    from iostart.trmnl import push as trmnlpush, server as trmnlserver
-    pushed = len(trmnlpush.hooks(user_id))
-    devices = len(trmnlserver.devices_of(user_id))
     from iostart import timers
     running = timers.person_data(user_id, remove)
     from iostart import news
@@ -21,8 +16,6 @@ def of(user_id: int, remove: bool) -> list:
     from iostart import inbox
     mails = inbox.person_data(user_id, remove)
     if remove:
-        trmnlserver.forget_person(user_id)  # their TRMNL devices and each one's key
-        trmnlpush.stop(user_id)  # the TRMNL webhook addresses and the app password they were read with (keys and tokens)
         with db.tx():
             # children first is not needed: a folder of theirs only holds their own (ON DELETE CASCADE does the rest)
             db.ex("DELETE FROM prt_bookmark_nodes WHERE owner = %s AND shared = 0", (user_id,))
@@ -31,8 +24,6 @@ def of(user_id: int, remove: bool) -> list:
     return [{"what": "own bookmarks and folders", "one": "own bookmark or folder", "count": own},
             {"what": "start page choices", "one": "start page choice", "count": starts},
             {"what": "home page layout", "count": layout},
-            {"what": "TRMNL screens pushed", "one": "TRMNL screen pushed", "count": pushed},
-            {"what": "TRMNL devices", "one": "TRMNL device", "count": devices},
             {"what": "kitchen timers", "one": "kitchen timer", "count": running},
             {"what": "feeds followed", "one": "feed followed", "count": feeds},
             {"what": "messages in the suite inbox", "one": "message in the suite inbox", "count": mails},

@@ -229,7 +229,7 @@
       "show_if": {
         "recycling": "fortnightly"
       },
-      "help": "Any date recycling went out (2026-11-04), so the widget knows which fortnight. Blank counts from the first bin night shown."
+      "help": "Any date recycling went out (12/21/2026 or 2026-12-21), so the widget knows which fortnight. Blank counts from the first bin night shown."
     }
   ]
 }

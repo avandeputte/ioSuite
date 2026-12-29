@@ -189,7 +189,7 @@ class Auth:
                 request.state.user = None
                 return self.no_access(request, request.state.proxy_ident)
         # the door for the pages takes an app password or a token from inside the network (the apps calling each
-        # other) and, from outside, for an app's /api/: a wall display, a widget, an e-ink screen or a script that
+        # other) and, from outside, for an app's /api/: a wall display, a widget or a script that
         # was given the one address people know, as /dav and /mcp asked there already are. Changing an account with
         # one (/api/auth/) stays refused from outside (but giving back the app password a native app signed in for,
         # doors.DEVICE_PATH), and no page is ever asked with one. (The door for devices serves far less of /api/:

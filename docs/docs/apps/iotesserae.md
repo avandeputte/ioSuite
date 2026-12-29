@@ -5,12 +5,12 @@ description: ioTesserae, the admin tool of the ioThing suite that installs and r
 # ioTesserae <small>admin tool: e-ink dashboards</small>
 
 Installs and runs [Tesserae](https://github.com/dmellok/tesserae), a server for e-ink dashboards, and joins it to
-the suite: your start page's screens and the family's calendars on the panels Tesserae holds.
+the suite: the suite's own widgets and the family's calendars on the panels Tesserae holds.
 
 Tesserae is a program of its own, by another author (AGPL-3.0-or-later): it draws dashboards for e-ink panels, has
 firmware for many boards, a catalog of community widgets, touch, and panels that stay awake. ioTesserae fetches it,
-runs it beside the suite and keeps it running. The devices on TRMNL's firmware keep asking the start page as before:
-both work side by side.
+runs it beside the suite and keeps it running. E-ink panels are its work alone: the start page
+serves none itself.
 
 !!! note "An admin tool"
     ioTesserae is a utility for the person who runs the servers, not an app for the family. Only suite admins can
@@ -37,7 +37,6 @@ Tesserae then answers on **port 8765** of the same machine: its own pages, and w
 | See whether Tesserae runs, start it again, read what it said last | ioTesserae |
 | Open Tesserae's own pages | ioTesserae › **Open Tesserae**, then its admin password (**Show** on the same page) |
 | Add a panel | Tesserae's own pages › Devices: it shows a code to type on the panel |
-| Show your start page's screens on a panel | the start page, Settings › TRMNL › **Panels on Tesserae** |
 | Show the family's calendars in Tesserae's calendar widgets | ioTesserae › **Calendars** |
 | Build a dashboard from widgets, or add one from the catalog | Tesserae's own pages |
 
@@ -148,12 +147,6 @@ everyone shares and nobody's private lists, calendars, accounts or address books
 
 An app that is not installed, or does not answer, shows as one line in its widget's place.
 
-## The start page's screens on its panels
-
-With ioTesserae in the suite the start page finds Tesserae by itself: Settings › TRMNL › Panels on Tesserae lists
-its panels, and **Show my screens on it** puts yours on one. The panel is then one more screen in that list, with a
-playlist, layouts, calendars, photos and quiet hours as any other, drawn by the start page and carried by Tesserae.
-
 ## For other programs
 
 Tesserae's management API (widgets, dashboards, screens, rotations, schedules, previews) is passed on by the suite at
@@ -164,6 +157,13 @@ curl -u alex:APP-PASSWORD https://home.example.com/tesserae/api/t/devices
 ```
 
 So a script of yours drives Tesserae with the suite's accounts, without a token of Tesserae's own.
+
+## Behind a reverse proxy
+
+When Tesserae has a name of its own, such as `https://dash.example.com` at a reverse proxy that passes on to port
+8765, give that name under Settings › This app (*Tesserae's own address*). **Open Tesserae** then leads there, and
+Tesserae is told the name as its own Public URL, so the links it builds carry it and the forms of pages opened at
+that name are taken. Tesserae starts again by itself to take a new name. The panels can go on asking at port 8765.
 
 ## A Tesserae that runs elsewhere
 

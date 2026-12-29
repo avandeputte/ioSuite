@@ -462,7 +462,7 @@ def get(user_id: int, device: str | None = None) -> dict:
     stripMove: shuffle|page|off|null, stripEvery: seconds (STRIP_EVERY) | null,
     wallBg: photos|sky|black|null, wallEvery: seconds (WALL_EVERY) | null,
     wallPhotos: rediscover|onthisday|favorites|album:<ioPix album id>|smart:<ioPix smart album id>|null,
-    wallCalendarsOff: [ids of the family's ioCalendar calendars a wall display or an e-ink screen leaves out],
+    wallCalendarsOff: [ids of the family's ioCalendar calendars a wall display leaves out],
     wallCalendarsOn: [ids of one's own ioCalendar calendars it shows all the same], style: cards|today|null,
     sizes: {app key: card|tile}, todayOff: [events|tasks|birthdays|bills|health|photos], todayDays: 0-3|null,
     weatherOff: [warnings|sun|air|pollen], units: metric|imperial|null, accent: a colour (ACCENTS) | null, text: compact|large|null, bookmarks: icons|folded|null,

@@ -24,4 +24,3 @@ INBOX_LOOP = env_flag("INBOX_LOOP", True)   # INBOX_LOOP=0: the suite's mailbox 
 AI = env_flag("AI", True)
 AI_MODEL = _own["env"]("AI_MODEL")
 AI_TIMEOUT = _own["env_int"]("AI_TIMEOUT", 300)
-TRMNL_PUSH = env_flag("TRMNL_PUSH", True)   # TRMNL_PUSH=0: the start page does not push anyone's TRMNL screens (trmnl/push.py)

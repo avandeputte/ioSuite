@@ -73,26 +73,6 @@ SCHEMA = [
         etag CHAR(16) NULL,
         fetched_at DATETIME NOT NULL
     )""",
-    # the TRMNL e-ink devices that ask this server what to show (iostart/trmnl/server.py), by MAC address. `code` is what a
-    # device nobody took yet shows on its screen; `owner` (ios_users.id) the person who typed it in Settings › TRMNL,
-    # whose screens it shows. settings: {playlist, refresh, bits}; state: what the device last said about itself and
-    # what it was last sent. Its key is not here: with the suite's keys and tokens (trmnl_device_<id>).
-    """CREATE TABLE IF NOT EXISTS prt_trmnl_devices (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        mac CHAR(17) NOT NULL,
-        code CHAR(6) NOT NULL,
-        owner INT NULL,
-        name VARCHAR(60) NOT NULL DEFAULT '',
-        model VARCHAR(40) NOT NULL DEFAULT '',
-        width INT NOT NULL DEFAULT 800,
-        height INT NOT NULL DEFAULT 480,
-        settings MEDIUMTEXT NOT NULL,
-        state MEDIUMTEXT NOT NULL,
-        seen_at DOUBLE NOT NULL DEFAULT 0,
-        created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-        UNIQUE KEY idx_prt_trmnl_devices_mac (mac),
-        KEY idx_prt_trmnl_devices_owner (owner)
-    )""",
     # kitchen timers started from the search box (iostart/timers.py): the whole family sees them, the page and the wall
     # count down, and `user_id` (who started it) gets a notification when it ends. ends_at: epoch seconds; notified 1:
     # the "done" notification went out. A timer is gone when somebody dismisses it, or a while after it ended.
@@ -127,5 +107,4 @@ ensure_database, migrate, reset_all = _db.ensure_database, _db.migrate, _db.rese
 def counts() -> dict:
     """What is in the tables (`iosuite iostart check`)."""
     return {"bookmarks": one("SELECT count(*) AS n FROM prt_bookmark_nodes WHERE url IS NOT NULL")["n"],
-            "feeds": one("SELECT count(*) AS n FROM prt_feeds")["n"],
-            "screens": one("SELECT count(*) AS n FROM prt_trmnl_devices")["n"]}
+            "feeds": one("SELECT count(*) AS n FROM prt_feeds")["n"]}

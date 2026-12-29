@@ -67,7 +67,7 @@ suite's own sign-in, which reads no browser cookie and no proxy header on those 
 | `/pix/thumb/…`, `/pix/preview/…`, `/pix/face/…`, `/pix/video/…` | ioPix's pictures and videos, for an app that shows them | an app password |
 
 That table is everything the name for devices answers. Pages, the scripts the pages load, the reference of the API,
-the suite's settings, e-ink screens and the wall display, and the apps without a native app are not served there, so
+the suite's settings, the wall display, and the apps without a native app are not served there, so
 it is the one name that needs to be reachable from the internet for phones; `home.example.com` can stay behind Access,
 or at home only. Subscription links (`/calendar/ics/…`, `/contacts/cal/…` with the secret in the link) and the
 `/.well-known/` lookups are served at the pages' names only: for Google Calendar or Outlook to read a subscription

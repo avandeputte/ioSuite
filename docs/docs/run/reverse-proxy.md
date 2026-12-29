@@ -88,7 +88,7 @@ address again.
 
 !!! note "`/api/` with an app password"
     The address for devices (`SYNC_URL`) serves, of an app's `/api/`, only the calls its native apps make: it is the
-    address to open to the internet, and nothing else of the API is there. A script, an e-ink screen or the wall
+    address to open to the internet, and nothing else of the API is there. A script or the wall
     display is given the address of the pages: an app's `/api/` takes an app password or a token there, from inside
     your network and from outside. What nobody does from outside with an app password is sign in by a session or
     change an account (`/api/auth/`).

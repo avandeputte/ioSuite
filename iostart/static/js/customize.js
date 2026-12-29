@@ -16,7 +16,7 @@ import { whenDialog, whenText } from './when.js';
 /* The person's setup (iostart/layout.py), in a dialog of a few tabs: the page (which devices it is for, its pages, the
    layout, the top row), the apps (which, in what order, at what size), the cards (which, in what order, what the Today
    card holds, how the bookmarks look), the look (colour, type), the photos (the strip, with ioPix), the wall (a wall
-   display's background and photos, the calendars on wall displays and e-ink screens), copying
+   display's background and photos, the calendars on wall displays), copying
    (a ready-made page, someone's setup, the setup as text) and, for an admin, the family (everyone's starting point, a
    setup given to one person). With several pages, the apps, the cards and the layout are those of the page shown; the
    rest is the same on every page. Arranging on the page itself: arrangeStart. */
@@ -157,7 +157,7 @@ export async function customize(tab = 'page', o = {}) {
   const lookPanel = [h('h3', null, 'Colour'), swatches, h('div', { class: 'grid' }, fld('Text size', text), h('div')),
     h('p', { class: 'muted small' }, 'The colour and the size count on the start page and its settings. Light or dark is the gear menu’s Appearance, and goes with your account to every app.')];
 
-  // ---- the photos (the strip on the page) and the wall (the wall display, the calendars on walls and e-ink screens)
+  // ---- the photos (the strip on the page) and the wall (the wall display, the calendars on walls)
   const adminStrip = { rediscover: 'Rediscover', onthisday: 'On this day', off: 'Off' }[S.photoStrip] || 'Rediscover';
   const strip = pick([['', `Default (${adminStrip})`], ['rediscover', 'Rediscover: photos at random'], ['onthisday', 'On this day'], ['off', 'Off']], L.strip);
   const moves = pick(Object.entries(STRIP_MOVES), L.stripMove || STRIP_DEFAULT.move);
@@ -174,14 +174,14 @@ export async function customize(tab = 'page', o = {}) {
       kept ? h('option', { value: L.wallPhotos, selected: true }, 'An album no longer there') : null));
     if (smart.length) wallPhotos.append(h('optgroup', { label: 'A smart album' }, smart.map((s) => opt(`smart:${s.id}`, s.name))));
   });
-  // which calendars a wall display or an e-ink screen shows: either hangs where every guest reads it, so the family's
+  // which calendars a wall display shows: it hangs where every guest reads it, so the family's
   // calendars are on it unless left out (wallCalendarsOff), and one's own only when put there (wallCalendarsOn). The
   // list comes from ioCalendar as they look; a choice about a calendar ioCalendar does not list stays as it was
   const wallCals = [], wallCalsEl = h('div');
   const calName = (c) => (c.mine ? `${c.name} (your own)` : c.name);
   // one wall display of its own can have calendars of its own instead (api/wall/devices): the same list once more,
   // starting from the ticks above. That choice is the device's, not part of the setup, so Save sends it beside the
-  // setup (saveWallDevs). An e-ink screen's own is in its section of Settings › TRMNL (trmnl.js)
+  // setup (saveWallDevs).
   const wallDevs = [];
   const sorted = (c) => c && { off: [...c.off].sort((a, b) => a - b), on: [...c.on].sort((a, b) => a - b) };
   const devChoice = (v) => (v.own ? sorted({ off: [...v.cals.filter((c) => !c.mine && !c.on).map((c) => c.id), ...v.rest.off],
@@ -210,9 +210,9 @@ export async function customize(tab = 'page', o = {}) {
         // a choice about a calendar ioCalendar does not list stays as it was
         rest: { off: own ? own.off.filter((id) => !wallCals.some((c) => c.id === id)) : [], on: own ? own.on.filter((id) => !wallCals.some((c) => c.id === id)) : [] } };
     }));
-    wallCalsEl.replaceChildren(h('h3', null, 'The calendars on wall displays and e-ink screens'),
+    wallCalsEl.replaceChildren(h('h3', null, 'The calendars on wall displays'),
       ...wallCals.map((c) => tick(c, calName(c))),
-      h('p', { class: 'muted small' }, 'A wall display or an e-ink screen is read by everyone who walks by. It shows the events of the calendars with a tick: a wall page on a tablet, a display of its own and every e-ink screen of yours alike. The family’s calendars have theirs to begin with, your own do not. An e-ink screen can have calendars of its own in Settings › TRMNL.'),
+      h('p', { class: 'muted small' }, 'A wall display is read by everyone who walks by. It shows the events of the calendars with a tick: a wall page on a tablet and a display of its own alike. The family’s calendars have theirs to begin with, your own do not.'),
       ...(wallDevs.length ? [h('p', { class: 'small' }, 'One wall display can show calendars of its own instead:'), ...wallDevs.map(wallDevRow)] : []));
   });
   const saveWallDevs = async () => {
@@ -226,7 +226,7 @@ export async function customize(tab = 'page', o = {}) {
   const wallCalsOn = () => [...wallCals.filter((c) => c.mine && c.on).map((c) => c.id), ...unlisted(L.wallCalendarsOn)];
   const wallEvery = pick(WALL_EVERY.map((x) => [x, `Every ${everyText(x)}`]), L.wallEvery || WALL_DEFAULT_EVERY);
   // the photos of the page (its strip, where ioPix is there), and the wall: what a wall display shows behind the
-  // clock, and which calendars are on wall displays and e-ink screens
+  // clock, and which calendars are on wall displays
   const photosPanel = [h('h3', null, 'The photo strip'), h('div', { class: 'grid' }, fld('Photo strip', strip), fld('It changes to', moves)), h('div', { class: 'grid' }, fld('How often', everies), h('div'))];
   const wallPanel = [
     h('h3', null, 'The wall display'),

@@ -146,3 +146,19 @@ def test_an_event_of_several_days_sits_in_the_same_row_on_each_of_its_days():
     assert rows[5] == ["", "Visit James"]                       # the row above is kept free
     assert rows[6] == ["", "Visit James", "Market"]             # the day's own events come below
     assert rows[2] == ["Trip"] and rows[0] == []
+
+
+def test_a_recycling_night_typed_as_people_type_dates_sets_the_fortnight():
+    import importlib.util
+    from datetime import date
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("iosuite_month_server", Path(widgets.__file__).parent / "tesserae_widgets" / "iosuite_month" / "server.py")
+    server = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(server)
+    for typed in ("2026-12-21", "12/21/2026", "12/21/26", "21.12.2026", "21/12/2026", " 12-21-2026 "):
+        assert server.read_date(typed) == date(2026, 12, 21), typed
+    assert server.read_date("soon") is None and server.read_date("13/13/2026") is None and server.read_date("") is None
+    days = [{"date": date(2026, 12, 28 + i).isoformat() if i < 4 else date(2027, 1, i - 3).isoformat()} for i in range(21)]
+    out = server.build({"days": days}, {"bin_day": "1", "recycling": "fortnightly", "recycling_from": "12/21/2026"})
+    bins = {d["date"]: d["bins"] for d in out["days"] if d["bins"]}
+    assert bins == {"2026-12-28": ["trash"], "2027-01-04": ["trash", "recycle"], "2027-01-11": ["trash"]}

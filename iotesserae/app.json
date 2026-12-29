@@ -55,6 +55,13 @@
       "hint": "Its address (http://tesserae.example.com:8765) when Tesserae runs on another machine or in a container of its own. Empty: the suite installs and runs it on this machine."
     },
     {
+      "name": "OWN_ADDRESS",
+      "label": "Tesserae's own address",
+      "type": "text",
+      "default": "",
+      "hint": "The address people open Tesserae at when it has a name of its own, such as a reverse proxy's (https://dash.example.com). The app's page links there, and Tesserae is told it as its Public URL, starting again by itself to take it. Empty: this machine's address in your network, at Tesserae's port."
+    },
+    {
       "name": "WEATHER",
       "label": "The suite's weather in Tesserae",
       "type": "switch",

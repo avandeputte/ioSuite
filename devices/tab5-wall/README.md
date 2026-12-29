@@ -13,7 +13,7 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
   setting).
 - **Views a swipe away:** swipe left or right on the wall for the calendar's coming days, today's tasks, the papers
   to renew and the weather, each over the photo, darkened. Money and health are never on a wall display, not even as
-  views to turn on: whoever walks by reads a wall. They are the start page's TRMNL screens (`/api/trmnl/<screen>`), so a view is there when
+  views to turn on: whoever walks by reads a wall. They are the start page's views (`/api/trmnl/<screen>`), so a view is there when
   the person signed in may see its app. Settings on the device chooses which are swiped to; a view left alone for
   three minutes goes back to the wall.
 - **Touch:** tap an event for its details, tick a task done, tap a Home Assistant tile to switch it, tap the

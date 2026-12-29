@@ -104,7 +104,7 @@ A copy of the program opens three ports, so that each kind of traffic can have f
 The app is chosen the same way on all three: by its own host name (`calendar.example.com`) or by its folder at the
 suite's address (`home.example.com/calendar/`); both work at the same time. The pages' port answers what the other
 two serve as well (a CalDAV address or `/mcp` asked there), so one port is enough for a whole server; the other two
-serve their own and refuse the rest. An e-ink screen, the wall display or a script is given the pages' address: an
+serve their own and refuse the rest. The wall display or a script is given the pages' address: an
 app password is taken for an app's `/api/` there. ioContact's LDAP directory keeps its own port (3890).
 
 What the port for devices serves of an app's API is a list in the app's manifest (`devices` in `<app>/app.json`):
@@ -192,8 +192,7 @@ the suite runs on several servers, each job belongs to the server that runs its 
 there: the screen is the same whether the apps share a server or not.
 
 The looks that happen every few seconds are jobs of the same runner: a kitchen timer that ended, a backup that was
-asked for or is due, ioPix's index and its scan of the photo folders, the feeds, the e-ink screens that are pushed
-to. Such a look that finds nothing to do asks the database for little or nothing, and its line on the screen is
+asked for or is due, ioPix's index and its scan of the photo folders, the feeds. Such a look that finds nothing to do asks the database for little or nothing, and its line on the screen is
 written once a minute rather than at every look; what is asked for in a page (a backup, a scan) starts at once. A
 server that nobody uses asks the database server about two questions a second, for all of its apps together.
 

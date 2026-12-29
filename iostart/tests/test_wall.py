@@ -242,7 +242,7 @@ def test_a_wall_has_the_familys_calendars_and_ones_own_only_when_put_there(clien
     m = client.get(f"/api/wall/days?tz=America/New_York&start={now.date().isoformat()}&days=7").json()
     assert sorted(o["title"] for x in m["days"] for o in x["items"]) == ["Dinner", "Recital"]
     eink = lambda: sorted(e["title"] for e in client.get("/api/trmnl/calendar?tz=America/New_York").json()["days"][0]["events"])  # noqa: E731
-    assert eink() == ["Dinner", "Recital"]  # an e-ink screen reads the same
+    assert eink() == ["Dinner", "Recital"]  # a view beside the wall reads the same
 
     # a week full of one's own: the family's event after them is still there, and it is what comes next
     day = lambda n: (now + dt.timedelta(days=n)).replace(hour=12, minute=0, second=0, microsecond=0)  # noqa: E731

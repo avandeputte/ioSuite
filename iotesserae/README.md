@@ -72,9 +72,8 @@ Only suite admins can open it (the start page's gear menu, under Admin tools, an
   ground; colour or black and white; the current temperature (off: a panel drawn seldom shows a high and low that
   stay right); sunrise, sunset, UV, wind and air; the place name. Its icons are drawn in the widget, and its blocks
   size themselves to the cell.
-- **The start page's screens on its panels.** With ioTesserae in the suite, the start page finds Tesserae by itself
-  (Settings › TRMNL › Panels on Tesserae, no address or token to type) and shows your screens on a panel Tesserae
-  holds; see [ioStart](../iostart/).
+- **A name of its own.** Behind a reverse proxy (`https://dash.example.com`), the setting *Tesserae's own address*
+  makes the page link there and tells Tesserae the name as its Public URL (iotesserae/public.py).
 - **And seven smaller ones.** `iosuite_tasks`, `iosuite_agenda`, `iosuite_bills`, `iosuite_dates`,
   `iosuite_headlines`, `iosuite_hourly` and `iosuite_daily`: one thing each, to arrange on a dashboard. What they show
   is made in `iotesserae/cards.py` (GET `/api/widget/<key>/card/<name>`; the two weather ones ask `/weather`), read

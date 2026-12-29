@@ -1,40 +1,27 @@
-"""TRMNL screens: the suite at a glance on a TRMNL e-ink display (trmnl.com), as TRMNL "private plugins".
+"""The views beside the wall: the suite at a glance, one subject a view, as the wall displays swipe through them
+(the Tab5 and 7B firmware in devices/tab5-wall, the ioWall tablets).
 
-A TRMNL plugin is markup (Liquid over TRMNL's design framework, in four sizes: full 800×480, half_horizontal 800×240,
-half_vertical 400×480, quadrant 400×240) and the data it fills in. The markup lives here (markup/: one folder per
-screen and a shared.liquid for all) and goes to TRMNL as the zip its "Import new" takes (settings.yml, the four sizes,
-shared.liquid). The data is one flat JSON per screen, already worded ("6:00 PM", "in 12 days", "8,214"), so the markup
-only lays it out:
+A view is one flat JSON, already worded ("6:00 PM", "in 12 days", "8,214"), so a display only lays it out:
 
-    GET /api/trmnl/{screen}?tz=Europe/Brussels&clock=12|24
+    GET /api/trmnl                                      {screens: [{key, name, about, every}]}: the views this person may see
+    GET /api/trmnl/{view}?tz=Europe/Brussels&clock=12|24
 
-The screens (SCREENS): today (the date, the weather, and what the start page's Today card lists: what is left of
-today's events and tasks, birthdays, then the coming days), calendar (the next seven days), tasks (due today and late), docs (ioDocs' to renew), health (steps,
-rings, last night's sleep, the week), money (ioMoney's bills of the week, accounts running low, links behind),
-weather (the start page's own: now, the next hours, the coming days, with the start page's weather glyphs).
+The views (SCREENS): today (the date, the weather, and what the start page's Today card lists: what is left of
+today's events and tasks, birthdays, then the coming days), calendar (the next seven days), tasks (due today and
+late), docs (ioDocs' to renew), health (steps, rings, last night's sleep, the week), money (ioMoney's bills of the
+week, accounts running low, links behind), weather (the start page's own: now, the next hours, the coming days).
 
-Two ways for the data to reach TRMNL, as the person's TRMNL is set up:
+The address says trmnl because these were first the start page's screens for TRMNL e-ink displays, and the wall
+displays in people's homes ask it by that name. E-ink panels are Tesserae's now (the app ioTesserae, with widgets of
+its own), and nothing of TRMNL's is left here.
 
-* polling: TRMNL (its cloud through Cloudflare Access with the suite's service token, or a TRMNL server of one's own
-  inside the network, BYOS) asks the address above every so often. It signs in like any client: an ioStart app
-  password of the person's (Settings › Account), sent as "Authorization: Bearer". The plugin zip asks for the address
-  and the app password in TRMNL's form, never with them in it.
-* push: for a TRMNL cloud that cannot reach the suite. The person pastes each screen's TRMNL webhook address in
-  Settings › TRMNL; the start page then sends the screen's data there itself (trmnl/push.py: every 15 minutes
-  when it changed, once an hour at least; TRMNL takes 12 an hour per plugin, 5 KB each). The webhook addresses and
-  the app password it reads with are kept with the suite's keys and tokens (iosuite_shared.credentials), so a suite
-  admin sees them in Settings › Keys.
-
-Either way the data is read as the person, with what they may see in each app and nothing more (widgets.fetch: the
-apps' standard tile endpoints, on the person's own sign-in): there is no service account behind it.
+The data is read as the person, with what they may see in each app and nothing more (widgets.fetch: the apps'
+standard tile endpoints, on the person's own sign-in): there is no service account behind it.
 """
 import colorsys
 import datetime as dt
-import io
 import json
-import os
 import re
-import zipfile
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from iostart import apps, wall, weather, widgets
@@ -49,16 +36,14 @@ SCREENS = {
     "money": {"name": "Money", "apps": ["iomoney"], "every": 60, "about": "ioMoney: the bills of the week, accounts running low"},
     "weather": {"name": "Weather", "apps": [], "every": 60, "about": "The weather now, the next hours and the coming days"},
 }
-# The weather's glyphs, in the order markup/weather/shared.liquid has them (the data names one by its place in
+# The weather's glyphs, in the order the displays have them (the data names one by its place in
 # this list): the start page's own (static/js/core.js: WX), by AccuWeather's icon number as there (WX_MAP).
 WX = ("sun", "moon", "cloud", "partly", "partlyNight", "rain", "storm", "snow", "fog", "wind", "hot")
 WX_MAP = {1: "sun", 2: "sun", 3: "partly", 4: "partly", 5: "partly", 6: "cloud", 7: "cloud", 8: "cloud", 11: "fog", 12: "rain", 13: "rain", 14: "partly",
           15: "storm", 16: "storm", 17: "partly", 18: "rain", 19: "snow", 20: "snow", 21: "snow", 22: "snow", 23: "snow", 24: "snow", 25: "snow", 26: "rain",
           29: "snow", 30: "hot", 31: "snow", 32: "wind", 33: "moon", 34: "moon", 35: "partlyNight", 36: "partlyNight", 37: "fog", 38: "cloud", 39: "rain",
           40: "rain", 41: "storm", 42: "storm", 43: "snow", 44: "snow"}
-SIZES = ("full", "half_horizontal", "half_vertical", "quadrant")
-MARKUP_DIR = os.path.join(os.path.dirname(__file__), "markup")
-LIMIT = 5000  # bytes: what TRMNL keeps of a webhook push (5 KB; 10 KB with TRMNL+); the polled data stays under it too
+LIMIT = 5000  # bytes: a view stays under it (the displays read it into a small buffer)
 
 
 class NoScreen(Exception):
@@ -221,7 +206,7 @@ def _today(request, z, now, h24):
     """What the start page's Today card lists, from the wall display's feed (wall.feed) and ioTask's coming week:
     list: [{label, rows: [{title, when, note, late, ink}], more}], today first and then each of the coming six days that
     has anything, a day's rows as the card orders them: what is late, ioContact's birthdays, the all-day events,
-    what has an hour by the hour (events and tasks together), the tasks without one. The markup shows as many
+    what has an hour by the hour (events and tasks together), the tasks without one. A display shows as many
     as the screen has room for. none: what to say of a day with nothing."""
     today = now.date()
     f = wall.feed(request, str(now.tzinfo))
@@ -451,8 +436,8 @@ BUILDERS = {"today": _today, "calendar": _calendar, "tasks": _task_screen, "docs
 
 
 def build(request, screen: str, tz: str = "", h24: bool = False, now: dt.datetime | None = None) -> dict:
-    """The screen's data for TRMNL, as the person `request` signed in with. Every screen also carries the date and the
-    time it was made ('updated'), since an e-ink screen shows the same picture for a while."""
+    """The view's data, as the person `request` signed in with. Every screen also carries the date and the
+    time it was made ('updated'), since a display may show it for a while."""
     if screen not in BUILDERS:
         raise NoScreen(screen)
     z = zone(tz)
@@ -486,76 +471,8 @@ def fit(d: dict) -> dict:
     return d
 
 
-# ------------------------------------------------------------------ the plugin as TRMNL imports it
-
-def markup(screen: str) -> dict:
-    """{size: Liquid}: the four sizes of the screen and shared.liquid (common.liquid, the same for every screen, then
-    the screen's own shared part)."""
-    if screen not in SCREENS:
-        raise NoScreen(screen)
-    folder = os.path.join(MARKUP_DIR, screen)
-    out = {}
-    for size in SIZES:
-        with open(os.path.join(folder, f"{size}.liquid"), encoding="utf-8") as f:
-            out[size] = f.read()
-    with open(os.path.join(MARKUP_DIR, "common.liquid"), encoding="utf-8") as f:
-        shared = f.read()
-    own = os.path.join(folder, "shared.liquid")
-    if os.path.exists(own):
-        with open(own, encoding="utf-8") as f:
-            shared += "\n" + f.read()
-    out["shared"] = shared
-    return out
-
-
-def _yaml(s: str) -> str:
-    return json.dumps(s, ensure_ascii=False)  # a JSON string is a YAML string
-
-
-def settings_yml(screen: str, mode: str, server: str) -> str:
-    """TRMNL's settings.yml for the screen. polling: TRMNL asks {server}/api/trmnl/{screen} with the app password the
-    person types in TRMNL's form (and Cloudflare Access's service token when the suite sits behind it); push: TRMNL
-    waits for the start page to send (strategy webhook)."""
-    s = SCREENS[screen]
-    lines = ["---", f"name: {_yaml('ioSuite ' + s['name'])}", f"refresh_interval: {s['every']}", "no_screen_padding: 'no'", "dark_mode: 'no'"]
-    if mode == "push":
-        lines += ["strategy: webhook", "static_data: ''", "custom_fields:",
-                  "- keyname: about", "  field_type: author_bio", f"  name: {_yaml('ioSuite ' + s['name'])}",
-                  f"  description: {_yaml(s['about'] + '. The start page sends it: copy this plugin’s Webhook URL into the start page, Settings › TRMNL.')}"]
-        return "\n".join(lines) + "\n"
-    url = "{{ server }}/api/trmnl/" + screen + "?tz={{ trmnl.user.time_zone_iana }}&clock={{ clock }}"
-    lines += ["strategy: polling", "polling_verb: get", f"polling_url: {_yaml(url)}",
-              "polling_headers: " + _yaml("authorization=Bearer {{ app_password }}&cf-access-client-id={{ cf_client_id }}&cf-access-client-secret={{ cf_client_secret }}"),
-              "custom_fields:",
-              "- keyname: about", "  field_type: author_bio", f"  name: {_yaml('ioSuite ' + s['name'])}",
-              f"  description: {_yaml(s['about'] + '. Read from your start page with your own app password.')}",
-              "- keyname: server", "  field_type: url", "  name: Start page address",
-              "  description: The address TRMNL reaches your start page at: inside your network for a TRMNL server of your own, else its public address",
-              f"  default: {_yaml(server)}", "  placeholder: https://start.example.com",
-              "- keyname: app_password", "  field_type: password", "  name: App password",
-              "  description: An ioStart app password of yours (start page, Settings › Account › App passwords)",
-              "  placeholder: iostart-…",
-              "- keyname: clock", "  field_type: select", "  name: Clock", "  options:", "  - '12 hours: 12'", "  - '24 hours: 24'", "  default: '12'",
-              "- keyname: cf_client_id", "  field_type: string", "  name: Cloudflare Access client ID", "  optional: true",
-              "  description: Only when the start page sits behind Cloudflare Access (a service token that its policy lets in)",
-              "- keyname: cf_client_secret", "  field_type: password", "  name: Cloudflare Access client secret", "  optional: true"]
-    return "\n".join(lines) + "\n"
-
-
-def plugin_zip(screen: str, mode: str, server: str) -> bytes:
-    """The zip TRMNL's Private Plugins › Import new takes: flat, settings.yml and the Liquid files."""
-    m = markup(screen)
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("settings.yml", settings_yml(screen, mode, server))
-        for size in SIZES:
-            z.writestr(f"{size}.liquid", m[size])
-        z.writestr("shared.liquid", m["shared"])
-    return buf.getvalue()
-
-
 def screens(user) -> list:
-    """What Settings › TRMNL lists: every screen whose apps this person may see (Today needs one of its three), and
+    """The views this person has: every one whose apps they may see (Today needs one of its three), and
     the weather once the start page has it (Settings › Weather)."""
     reg = apps.registered()
     out = []

@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse, Response
 from iosuite_shared import suite
 from iosuite_shared.http import json_body
 
-from iotesserae import access, cards, client, config, feeds, keys, month, outlook, photos, program, weather
+from iotesserae import access, cards, client, config, feeds, keys, month, outlook, photos, program, public, weather
 from iotesserae.runner import RUNNER
 
 router = APIRouter(prefix="/api")
@@ -38,7 +38,10 @@ def who(request: Request) -> str | None:
 
 
 def address() -> str | None:
-    """Where people open Tesserae's own pages: its address elsewhere, else this machine's in the network at its port."""
+    """Where people open Tesserae's own pages: the address an admin gave it (behind a reverse proxy), its address
+    elsewhere, else this machine's in the network at its port."""
+    if public.address():
+        return public.address()
     if client.elsewhere():
         return client.elsewhere()
     host = suite.copy_address()
@@ -49,7 +52,7 @@ def address() -> str | None:
 
 def _overview() -> dict:
     s = RUNNER.state()
-    out = {"elsewhere": bool(client.elsewhere()), "address": address(), "port": config.PORT_OF_TESSERAE, **s,
+    out = {"elsewhere": bool(client.elsewhere()), "address": address(), "own": bool(public.address()), "port": config.PORT_OF_TESSERAE, **s,
            "password": bool(keys.get(keys.PASSWORD)), "token": bool(keys.get(keys.TOKEN)), "screens": None, "signIn": "",
            "weather": None if client.elsewhere() else weather.state()}
     if not client.elsewhere():

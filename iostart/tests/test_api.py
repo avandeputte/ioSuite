@@ -49,14 +49,14 @@ def test_there_is_no_server_page_of_its_own(client):
     assert client.get("/api/server").status_code == 404
     assert client.get("/api/server/ui.js").status_code == 404
     assert client.get("/api/status").json()["version"]
-    assert client.get("/api/log").status_code in (200, 405)  # the server log, when there is one (without, the path only takes a TRMNL device's POST)
+    assert client.get("/api/log").status_code in (200, 404, 405)  # the server log, when there is one
 
 
 def test_the_server_log_is_for_admins_only(client):
     testing.add_account(client, {"name": "kid2", "password": "secret123", "role": "viewer"})
     client.post("/api/auth/logout")
     assert client.post("/api/auth/login", json={"name": "kid2", "password": "secret123"}).status_code == 200
-    assert client.get("/api/log").status_code in (403, 405)  # 405: the tests run without a log file, so the path only takes a TRMNL device's POST
+    assert client.get("/api/log").status_code in (403, 404, 405)  # the tests run without a log file
 
 
 def test_the_shell_its_files_and_the_icon_are_public(client):

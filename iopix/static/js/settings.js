@@ -325,7 +325,7 @@ function displayTab(c) {
 }
 
 /** Settings › Display › Memories and walls (admins): the tags, people and date ranges whose photos On this day,
- *  Rediscover, the start page, the wall displays and the TRMNL screens leave out, for the whole family
+ *  Rediscover, the start page, the wall displays and the e-ink panels leave out, for the whole family
  *  (iopix/data/surfaced.py). Each change is saved at once. */
 function memoriesSection(c) {
   const { m, row, save } = c;
@@ -348,7 +348,7 @@ function memoriesSection(c) {
   const day = (d) => dfDayLocal.format(new Date(`${d}T12:00:00`));
   return [
     h('h2', null, 'Memories and walls'),
-    h('div', { class: 'muted intro' }, 'Photos left out of On this day, Rediscover, the start page, the wall displays and the TRMNL screens, for everyone. They stay in the library, in albums and in search. An album picked for a wall still shows all its photos.'),
+    h('div', { class: 'muted intro' }, 'Photos left out of On this day, Rediscover, the start page, the wall displays and the e-ink panels, for everyone. They stay in the library, in albums and in search. An album picked for a wall still shows all its photos.'),
     row('Tags', 'Photos with any of these tags, or a tag under them.',
       h('div', null, chips(r.tags, 'tags'), h('div', { class: 'mt8' }, tagPicker((t) => { if (!r.tags.includes(t.id)) put({ tags: [...r.tags, t.id] }); }, 'Leave out a tag…', { recent: false })))),
     row('People', 'Photos with any of these people in them.',

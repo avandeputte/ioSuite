@@ -30,7 +30,7 @@ Cloudflare, AI assistants (MCP), updates, configuration, and a page for each app
 
 | Package | App | What it is | Folder |
 |---|---|---|---|
-| [`iostart/`](iostart/) | ioStart | the start page: a tile per app, bookmarks, feeds, wall and e-ink screens | `/` |
+| [`iostart/`](iostart/) | ioStart | the start page: a tile per app, bookmarks, feeds, the wall display | `/` |
 | [`iocalendar/`](iocalendar/) | ioCalendar | the family calendar, CalDAV | `/calendar/` |
 | [`iotask/`](iotask/) | ioTask | task lists, CalDAV for reminders apps | `/tasks/` |
 | [`iocontact/`](iocontact/) | ioContact | contacts, CardDAV, LDAP | `/contacts/` |
@@ -89,7 +89,7 @@ A copy listens on three ports, so a firewall or a reverse proxy can treat each k
 
 On every port an app answers both at a name of its own (`https://calendar.example.com/`) and in its folder at the
 suite's address (`https://home.example.com/calendar/`). The pages' port answers the other two's paths as well; the
-other two refuse what is not theirs. A wall display, an e-ink screen or a script is given the pages' address: an app
+other two refuse what is not theirs. A wall display or a script is given the pages' address: an app
 password is taken for an app's `/api/` there, from inside the network and from outside; signing in by a session or
 changing an account with one from outside is not.
 

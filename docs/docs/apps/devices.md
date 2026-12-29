@@ -29,7 +29,7 @@ make, each one named in the app's manifest (`devices` in its `app.json`). No pag
 reference of the API, no suite settings, and nothing at all of an app that has no native app (ioDNS, ioBackup). Everything else is answered "not served at this port".
 
 **Settings › Apps and devices** in each app shows the exact addresses to type. A calendar or contacts account set up
-with the pages' address is answered there too. An e-ink screen, the wall display or a script is given the pages'
+with the pages' address is answered there too. The wall display or a script is given the pages'
 address: an app password or the device's own key is taken for an app's `/api/` there. See
 [The three ports](../reference/configuration.md#the-three-ports).
 

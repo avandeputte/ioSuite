@@ -7,18 +7,17 @@ import { setBookmarkSettings } from './bookmarks.js';
 import { HA_ICONS, haIcon } from './homeassistant.js';
 import { onRoute } from './main.js';
 import { applyTheme, drawUser, themeChoice } from './shell.js';
-import { setTrmnl } from './trmnl.js';
 
 // ------------------------------------------------------------------ settings
 export async function showSettings(page, r) {
   const adm = S.user.role === 'admin';
-  const tabs = [['account', 'Account'], ['display', 'Display'], ['bookmarks', 'Bookmarks'], ['trmnl', 'TRMNL'], ...(adm ? [['weather', 'Home page'], ['app', 'This app']] : []),
+  const tabs = [['account', 'Account'], ['display', 'Display'], ['bookmarks', 'Bookmarks'], ...(adm ? [['weather', 'Home page'], ['app', 'This app']] : []),
     ...(S.user.suiteAdmin ? [['people', 'People'], ['apps', 'Apps'], ['servers', 'Servers'], ['keys', 'Keys']] : [])];
   if (!tabs.some(([k]) => k === r.tab)) r.tab = 'account';
   page.append(h('div', { class: 'pagehead' }, h('h1', null, 'Settings')),
     h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: r.tab === k ? 'on' : '', onclick: () => { location.hash = `#/settings/${k}`; } }, l))));
   const body = h('div'); page.append(body);
-  await ({ account: setAccount, display: setDisplay, app: setApp, bookmarks: setBookmarkSettings, trmnl: setTrmnl, weather: setHome, people: setSuite, apps: setSuite, servers: setSuite, keys: setSuite }[r.tab] || setAccount)(body, r);
+  await ({ account: setAccount, display: setDisplay, app: setApp, bookmarks: setBookmarkSettings, weather: setHome, people: setSuite, apps: setSuite, servers: setSuite, keys: setSuite }[r.tab] || setAccount)(body, r);
 }
 
 async function setAccount(el) {

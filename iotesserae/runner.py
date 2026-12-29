@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from iotesserae import client, config, keys, program, weather, widgets
+from iotesserae import client, config, keys, program, public, weather, widgets
 
 log = logging.getLogger("iotesserae.runner")
 out = logging.getLogger("iotesserae.server")
@@ -122,6 +122,7 @@ class Runner:
                     self._clear_password()
                 program.tidy()
                 weather.point()
+                public.point()
                 self._set("starting", "Starting Tesserae")
                 self._spawn()
                 self._until_up()
@@ -196,9 +197,15 @@ class Runner:
             raise client.Away(f"Tesserae did not answer on port {config.PORT_OF_TESSERAE} within {START_S // 60} minutes")
 
     def _until_gone(self):
+        looked = time.time()
         while self.proc.poll() is None and not self._stop.is_set() and not self._again:
             self._wake.wait(1)
             self._wake.clear()
+            if time.time() - looked > 20:   # its address for people was changed in the settings: it reads it as it starts
+                looked = time.time()
+                if public.due():
+                    log.info("Tesserae's own address was changed: starting it again")
+                    self._again = True
         if self.proc.poll() is None:
             self._end()
         return self.proc.returncode if self.proc else None
