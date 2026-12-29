@@ -235,7 +235,7 @@ function grid(data, days, look) {
     let body = '';
     const evs = d.events || [];
     evs.slice(0, look.per_day || 4).forEach((e) => {
-      if (e.all_day) body += `<div class="trip${e.continued ? ' cont' : ''}${tint(e.colour)}">${e.continued ? '' : badges(e, look)}${name(e)}</div>`;
+      if (e.all_day) body += `<div class="trip${tint(e.colour)}">${badges(e, look)}${name(e)}</div>`;
       else body += `<div class="ev${tint(e.colour)}">${badges(e, look)}${name(e)}${e.time ? `<span class="tm">${esc(e.time)}</span>` : ''}</div>`;
     });
     const extra = Math.max(0, evs.length - (look.per_day || 4)) + (d.extra || 0);
@@ -565,7 +565,6 @@ const CSS = `
 .th-ledger .tile.past{border:0;border-right:2px dotted #ccc;border-bottom:2px dotted #ccc;color:#aaa}
 .th-ledger .tile.today{background:#000}
 .th-ledger .num{font-size:30px;font-weight:700}
-.th-ledger .num::before{content:"#"}
 .th-ledger .ev{font-size:17px}
 .th-ledger .ev .tm{font-size:16px;font-weight:400}
 .th-ledger .trip{border-radius:0;border:2px solid #000;font-size:16px}
