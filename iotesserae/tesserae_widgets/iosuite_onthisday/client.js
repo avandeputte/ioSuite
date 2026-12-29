@@ -1,6 +1,6 @@
 /* ioSuite On This Day: Wikipedia's On this day as a plain list. The name of each event is the large line, the
    sentence that tells it the small one; no pictures, no timeline. */
-import { esc, useFace, head, mount, none, unit, size } from './static/kit.js';
+import { esc, useFace, head, headUnit, mount, none, unit, size } from './static/kit.js';
 
 const CSS = `
 .rows{column-width:26em;column-gap:1.6em}
@@ -22,13 +22,13 @@ export default async function render(shadow, ctx) {
   const items = d.items || [];
   const title = TITLES[d.kind || look.type] || TITLES.events;
   if (!items.length) {
-    none(shadow, look, title, d.error || 'Nothing for this day', u);
+    none(shadow, look, title, d.error || 'Nothing for this day', u, headUnit(W, H));
     return;
   }
   const years = items.some((x) => x.year != null);
   const rows = items.map((x) => `<div class="row">${years ? `<span class="yr">${x.year == null ? '' : esc(x.year < 0 ? `${-x.year} BC` : x.year)}</span>` : ''}
     <span class="what"><span class="nm">${esc(x.name)}</span>${look.text !== false && x.text ? `<span class="tx">${esc(x.text)}</span>` : ''}</span></div>`).join('');
-  const root = mount(shadow, look, CSS, `${head(look, title, d.date || '')}<div class="rows">${rows}</div>`, u);
+  const root = mount(shadow, look, CSS, `${head(look, title, look.date === true ? d.date || '' : '', false, headUnit(W, H))}<div class="rows">${rows}</div>`, u);
   const box = root.querySelector('.rows');
   // whole entries only, and no count of the ones left out: there are always more
   while (box.lastElementChild) {

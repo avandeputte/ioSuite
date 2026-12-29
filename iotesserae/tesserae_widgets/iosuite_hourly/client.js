@@ -1,6 +1,6 @@
 /* ioSuite Hourly Weather: the hours ahead as a graph. The temperature is a line over a solid ground, the chance of
    rain is bars under it; everything is drawn to the cell's own pixels, so lines stay whole on e-ink. */
-import { esc, useFace, head, mount, none, size, unit, icon } from './static/kit.js';
+import { esc, useFace, head, headUnit, mount, none, size, unit, icon } from './static/kit.js';
 
 const CSS = `
 .plot{flex:1;min-height:0;display:block}
@@ -31,10 +31,10 @@ export default async function render(shadow, ctx) {
   const u = unit(W, H, {});
   const title = look.place === true && d.place ? `${d.place} · hours` : 'The hours ahead';
   if (hours.length < 2) {
-    none(shadow, look, title, d.error || 'No hourly weather to show', u);
+    none(shadow, look, title, d.error || 'No hourly weather to show', u, headUnit(W, H));
     return;
   }
-  const headH = look.title === false ? 0 : u * 1.96;
+  const headH = look.title === false ? 0 : headUnit(W, H) * 1.96;
   const w = W, h = H - headH, n = hours.length, col = w / n;
   const f = Math.max(11, Math.min(col * 0.36, h * 0.085, 44));         // the size of the numbers
   const s = Math.min(col * 0.7, h * 0.22);                             // an icon's side
@@ -62,5 +62,5 @@ export default async function render(shadow, ctx) {
     out.push(`<text class="hr" x="${x(i).toFixed(1)}" y="${(h - f * 0.36).toFixed(1)}" font-size="${(f * 0.86).toFixed(1)}">${esc(p.at)}</text>`);
   });
   if (wet) out.push(`<line class="base" x1="0" x2="${w}" y1="${(h - hrH).toFixed(1)}" y2="${(h - hrH).toFixed(1)}" stroke-width="${Math.max(2, f * 0.12).toFixed(1)}"/>`);
-  mount(shadow, look, CSS, `${head(look, title)}<svg class="plot" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" preserveAspectRatio="none">${out.join('')}</svg>`, u);
+  mount(shadow, look, CSS, `${head(look, title, '', false, headUnit(W, H))}<svg class="plot" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" preserveAspectRatio="none">${out.join('')}</svg>`, u);
 }

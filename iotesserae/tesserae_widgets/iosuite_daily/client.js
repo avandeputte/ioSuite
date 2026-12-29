@@ -1,5 +1,5 @@
 /* ioSuite Week Weather: the days ahead, a row a day, with low and high on one scale. */
-import { esc, useFace, head, mount, none, size, unit, icon, deg, DROP } from './static/kit.js';
+import { esc, useFace, head, headUnit, mount, none, size, unit, icon, deg, DROP } from './static/kit.js';
 
 const CSS = `
 .days{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-around;padding:.3em .9em}
@@ -28,9 +28,9 @@ export default async function render(shadow, ctx) {
   await useFace();
   const days = (d.days || []).slice(0, 7);
   const title = look.place === true && d.place ? d.place : 'The days ahead';
-  const headU = unit(W, H, {});
+  const headU = headUnit(W, H);
   if (!days.length) {
-    none(shadow, look, title, d.error || 'No forecast to show', headU);
+    none(shadow, look, title, d.error || 'No forecast to show', headU, headUnit(W, H));
     return;
   }
   const words = look.words !== false && W >= 520;

@@ -1,5 +1,5 @@
 /* ioSuite Agenda: today and the days after it, each event with its time and whom it is for. */
-import { esc, useFace, ink, badges, head, mount, none, fit, unit, size, icon, deg, CAKE } from './static/kit.js';
+import { esc, useFace, ink, badges, head, headUnit, mount, none, fit, unit, size, icon, deg, CAKE } from './static/kit.js';
 
 const CSS = `
 .grp .ic{width:1.7em;height:1.7em;margin:-.4em 0}
@@ -23,7 +23,7 @@ export default async function render(shadow, ctx) {
   await useFace();
   const days = d.days || [];
   if (!days.length || (d.error && !days.some((x) => x.events.length))) {
-    none(shadow, look, 'Agenda', d.error || 'Nothing on the calendar', u);
+    none(shadow, look, 'Agenda', d.error || 'Nothing on the calendar', u, headUnit(W, H));
     return;
   }
   const who = (e) => (look.badges === false ? '' : badges(e.who));
@@ -35,6 +35,6 @@ export default async function render(shadow, ctx) {
       : `<div class="row"><span class="at">${esc(e.time)}</span><span class="nm">${who(e)}<span class="t">${esc(e.summary)}</span></span></div>`)).join('');
     return `<div class="grp"><span class="l">${esc(x.label)}</span><span class="dt">${esc(x.date)}</span>${wx}</div>${evs || '<div class="row empty">Nothing planned</div>'}`;
   }).join('');
-  const root = mount(shadow, look, CSS, `${head(look, 'Agenda')}<div class="rows" style="--at:${(wide * 0.56 + 0.2).toFixed(2)}em">${rows}</div>`, u);
+  const root = mount(shadow, look, CSS, `${head(look, 'Agenda', '', false, headUnit(W, H))}<div class="rows" style="--at:${(wide * 0.56 + 0.2).toFixed(2)}em">${rows}</div>`, u);
   fit(root);
 }
