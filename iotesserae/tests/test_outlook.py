@@ -66,3 +66,13 @@ def test_the_widget_as_tesserae_takes_it():
     assert {"iosuite_weather/plugin.json", "iosuite_weather/server.py", "iosuite_weather/client.js", "iosuite_weather/link.json",
             "iosuite_weather/static/fonts/archivo-normal-500_900.woff2"} <= names
     assert manifest["render"]["dither"] == "none" and {o["name"]: o["default"] for o in manifest["cell_options"]}["current"] is False
+
+
+def test_an_hour_that_is_over_is_not_shown(start, monkeypatch):
+    """The start page keeps its hours for an hour and a half: at 4:29 the hour of 3 o'clock is gone, 4 o'clock is on."""
+    import datetime as dt
+    from iotesserae import weather
+    monkeypatch.setattr(weather, "_now", lambda: dt.datetime(2026, 6, 3, 20, 29, tzinfo=dt.timezone.utc))
+    assert [h["at"] for h in outlook.build()["hours"]] == ["4p", "5p"]
+    kept = weather.ahead([{"t": "2026-06-03T15:00:00-04:00"}, {"t": "2026-06-03T16:00:00-04:00"}, {"t": "?"}, {}])
+    assert kept == [{"t": "2026-06-03T16:00:00-04:00"}, {"t": "?"}, {}]   # one whose time cannot be read is kept

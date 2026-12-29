@@ -53,7 +53,7 @@ def build() -> dict:
     first = days[0] if days else None
     today = first and {k: first[k] for k in ("hi", "lo", "cond", "code", "rain", "sunrise", "sunset", "air")}
     hours = [{"at": _clock(h.get("t"), minutes=False), "code": weather.WMO.get(h.get("icon")), "temp": deg(h.get("temp")),
-              "rain": _whole(h.get("rain"))} for h in (w.get("hourly") or [])[:HOURS] if isinstance(h, dict)]
+              "rain": _whole(h.get("rain"))} for h in weather.ahead([h for h in w.get("hourly") or [] if isinstance(h, dict)])[:HOURS]]
     one = lambda k: _whole((cur.get(k) or {}).get(unit))  # noqa: E731
     now = {"temp": one("temp"), "feels": one("feels"), "wind": one("wind"), "gust": one("gust"), "windUnit": "mph" if imperial else "km/h",
            "humidity": _whole(cur.get("humidity")), "uv": _whole(cur.get("uv")), "cond": cur.get("text") or "",
