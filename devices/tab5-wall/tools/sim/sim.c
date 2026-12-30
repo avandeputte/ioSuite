@@ -856,6 +856,13 @@ int main(int argc, char **argv)
             run(600);
             shot("news-article");
             if (!kit_panel_open() || !find_text("The Kitchen Bench", 0)) printf("!!! a headline tapped does not open\n");
+            /* the code to go on with it on a phone, at the article's end */
+            lv_obj_t *code = find(&lv_qrcode_class, 0);
+            if (code) {
+                lv_obj_scroll_to_view_recursive(code, LV_ANIM_OFF);
+                run(300);
+                shot("news-article-code");
+            } else printf("!!! an article without its code\n");
             kit_close_panel();
             run(200);
             tap(P(48) + P(200), P(150) + P(200));
