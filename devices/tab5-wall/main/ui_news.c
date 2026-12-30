@@ -431,9 +431,10 @@ static void fetch(void *arg)
     if (j) {
         got_at = time(NULL);
         if (!NEWS || !cJSON_Compare(j, NEWS, true)) {
-            /* an article open, or a finger on the list: what they stand on stays until the view is made again */
+            /* an article open, or a finger on the list: what they stand on stays until the view is made again.
+             * The first headlines stand under nothing, and are shown as they come. */
             lv_indev_t *touch = lv_indev_get_next(NULL);
-            if (kit_panel_open() || (touch && lv_indev_get_state(touch) == LV_INDEV_STATE_PRESSED)) {
+            if (NEWS && (kit_panel_open() || (touch && lv_indev_get_state(touch) == LV_INDEV_STATE_PRESSED))) {
                 got_at = 0;
             } else {
                 old = NEWS;

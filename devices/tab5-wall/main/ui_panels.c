@@ -783,10 +783,10 @@ static lv_obj_t *toggle(lv_obj_t *r, bool on, lv_event_cb_t cb)
     return sw;
 }
 
-void ui_show_settings(void)
+/* what is set once, when the display is put up: on a page of its own, reached from the end of Settings */
+static void on_connection(lv_event_t *e)
 {
-    lv_obj_t *c = kit_panel("Settings", P(1180), P(680));
-    lv_obj_add_event_cb(c, on_settings_closed, LV_EVENT_DELETE, NULL);
+    lv_obj_t *c = kit_panel("Wi-Fi and sign-in", P(1180), P(360));
     char t[200];
 
     lv_obj_t *r = setting(c, "Signed in");
@@ -801,8 +801,15 @@ void ui_show_settings(void)
     lv_obj_t *wl = kit_label(r, font_text(26), DIM, t);
     lv_obj_set_width(wl, P(500));
     kit_button(r, "Change", on_wifi, NULL, false);
+}
 
-    r = setting(c, "24-hour clock");
+void ui_show_settings(void)
+{
+    lv_obj_t *c = kit_panel("Settings", P(1180), P(680));
+    lv_obj_add_event_cb(c, on_settings_closed, LV_EVENT_DELETE, NULL);
+    char t[200];
+
+    lv_obj_t *r = setting(c, "24-hour clock");
     toggle(r, S.clock24, on_clock24);
 
     r = setting(c, "Brightness");
@@ -880,5 +887,8 @@ void ui_show_settings(void)
     r = setting(c, "Update by itself");
     toggle(r, S.auto_update, on_auto);
     line(c, 22, DIM, "At night, when a new version is on GitHub.");
+
+    r = setting(c, "Wi-Fi and sign-in");
+    kit_button(r, "Open", on_connection, NULL, false);
     if (!ota_timer) ota_timer = lv_timer_create(ota_tick, 1000, NULL);
 }

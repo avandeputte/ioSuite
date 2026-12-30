@@ -561,6 +561,18 @@ int main(int argc, char **argv)
         tap(x, y);
         run(400);
     }
+    /* what is set once is on a page of its own, reached from the end of Settings */
+    lv_obj_t *open = find_text("Open", 0);
+    if (open) {
+        lv_obj_scroll_to_view_recursive(lv_obj_get_parent(lv_obj_get_parent(open)), LV_ANIM_OFF);   /* its row */
+        run(300);
+        shot("settings-end");
+        reset();
+        tap_text("Open", 0, 0);
+        run(400);
+        report("Wi-Fi and sign-in opens");
+        shot("settings-connection");
+    } else printf("!!! no way to Wi-Fi and sign-in in Settings\n");
     reset();
     kit_close_panel();
     run(300);

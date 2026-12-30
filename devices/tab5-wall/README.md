@@ -81,7 +81,8 @@ From Chrome or Edge on a computer: **[iosuite.iothing.net/wall/](https://iosuite
    when no sign-in page such as Cloudflare Access stands in front of it), then let it in. Scan the QR code with
    your phone, or open the start page at `#/pair` and type the code. Or sign in on the Tab5 with your name and
    password. The Tab5 gets an app password of yours ("Wall display (Tab5)", in Settings › Account), so it sees what
-   you see. Remove that password and the Tab5 goes back to setting up.
+   you see. Remove that password and the Tab5 goes back to setting up. Another Wi-Fi or another person later: the
+   last row of the display's Settings, Wi-Fi and sign-in.
 
 **The Waveshare board** installs from the same page: connect one of its USB-C ports (the one for USB to UART is the
 easier), press the Install that fits its chip, and press RESET when it is done. If it cannot connect, hold BOOT,
@@ -219,7 +220,7 @@ that, and is worth keeping when a screen is added or changed:
 with scripted touches, and prints for each step how many frames it took and how many screens' worth of pixels were
 filled, copied and blended in them (`./run.sh 7b` for the Waveshare's size, `MAIN=… ./run.sh` for another copy of
 `main/`, to compare). The pictures of what it passed are in `tools/sim/out/`. It counts work, not time: how long a
-frame takes on the board is what Settings › Screen says. Its clock stands still at one day, so two runs draw the
+frame takes on the board is what the board's own measuring says (below). Its clock stands still at one day, so two runs draw the
 same. `./run.sh 7b check` goes through the script and a few hundred touches more on every panel twice, with a panel's
 rows kept as a picture and with every row drawn, and fails when a frame of the one is not, pixel for pixel, that of
 the other: run it after a change to a panel or to `kit_panel`. It also draws every frame once more with LVGL's
