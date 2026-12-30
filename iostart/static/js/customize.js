@@ -9,7 +9,7 @@ import { onRoute, route } from './main.js';
 import { askName, BLANK, PAGES_MOST, pageHref, pageId, pagesOf, pageView, putPage } from './pages.js';
 import { BANG_HELP, ENGINES } from './search.js';
 import { drawGlance, LINES, widget, WIDGETS } from './tiles.js';
-import { WALL_BG_NAMES, WALL_BGS, WALL_DEFAULT_EVERY, WALL_EVERY } from './wall.js';
+import { WALL_ALBUMS, WALL_BG_NAMES, WALL_BGS, WALL_DEFAULT_EVERY, WALL_EVERY } from './wall.js';
 import { whenDialog, whenText } from './when.js';
 
 // ------------------------------------------------------------------ customize the page (per account, or per device)
@@ -164,16 +164,28 @@ export async function customize(tab = 'page', o = {}) {
   const everies = pick(STRIP_EVERY.map((x) => [x, `Every ${everyText(x)}`]), L.stripEvery || STRIP_DEFAULT.every);
   const pix = has('iopix');
   const wallBg = pick(Object.keys(WALL_BGS).filter((k) => pix || k !== 'photos').map((k) => [k, WALL_BG_NAMES[k]]), L.wallBg || (pix ? 'photos' : 'sky'));
-  // which photos: as the strip, or the person's favorites or one album in ioPix (the list comes from ioPix as they look)
-  const wallPhotos = pick([['', 'As the photo strip'], ['rediscover', 'Rediscover: photos at random'], ['onthisday', 'On this day'], ['favorites', 'My favorites']], L.wallPhotos);
+  // which photos: as the strip, the person's favorites, or the albums and smart albums of ioPix with a tick (the list
+  // comes from ioPix as they look; a tick on one ioPix does not list stays as it was)
+  const wallOwn = (L.wallPhotos || '').split(',').filter((v) => /^(album|smart):/.test(v));
+  const wallAlbums = [], wallAlbumsEl = h('div', { style: { paddingLeft: '1.25rem' } });
+  const wallPhotos = pick([['', 'As the photo strip'], ['rediscover', 'Rediscover: photos at random'], ['onthisday', 'On this day'], ['favorites', 'My favorites'],
+    ...(wallOwn.length ? [['albums', 'The albums I tick']] : [])], wallOwn.length ? 'albums' : L.wallPhotos);
+  const drawWallAlbums = () => {
+    wallAlbumsEl.hidden = wallPhotos.value !== 'albums';
+    wallAlbumsEl.replaceChildren(...(wallAlbumsEl.hidden ? [] : [...wallAlbums.map((a) => tick(a, a.name)),
+      h('p', { class: 'muted small' }, `Up to ${WALL_ALBUMS}: the wall shows the photos of all of them.`)]));
+  };
+  wallPhotos.onchange = drawWallAlbums;
+  // the wall's photos as the setup keeps them: a kind, or the ticked albums joined by commas (none ticked: as the strip)
+  const wallPhotosNow = () => (wallPhotos.value !== 'albums' ? wallPhotos.value || null
+    : [...wallAlbums.filter((a) => a.on).map((a) => a.v), ...wallOwn.filter((v) => !wallAlbums.some((a) => a.v === v))].slice(0, WALL_ALBUMS).join(',') || null);
   if (pix) widget('iopix', { kind: 'albums' }).then((d) => {
-    const list = (d && d.albums) || [], smart = (d && d.smart) || [];
-    const opt = (v, t) => h('option', { value: v, selected: v === L.wallPhotos ? true : null }, t);
-    const kept = /^(album|smart):/.test(L.wallPhotos || '') && ![...list.map((a) => `album:${a.id}`), ...smart.map((s) => `smart:${s.id}`)].includes(L.wallPhotos);
-    if (list.length || kept) wallPhotos.append(h('optgroup', { label: 'An album' }, list.map((a) => opt(`album:${a.id}`, `${a.name} (${a.n})`)),
-      kept ? h('option', { value: L.wallPhotos, selected: true }, 'An album no longer there') : null));
-    if (smart.length) wallPhotos.append(h('optgroup', { label: 'A smart album' }, smart.map((s) => opt(`smart:${s.id}`, s.name))));
-  });
+    wallAlbums.push(...((d && d.albums) || []).map((a) => ({ v: `album:${a.id}`, name: `${a.name} (${a.n})` })),
+      ...((d && d.smart) || []).map((a) => ({ v: `smart:${a.id}`, name: `${a.name} (a smart album)` })));
+    wallAlbums.forEach((a) => { a.on = wallOwn.includes(a.v); });
+    if (wallAlbums.length && !wallOwn.length) wallPhotos.append(h('option', { value: 'albums' }, 'The albums I tick'));
+    drawWallAlbums();
+  }).catch(() => {});
   // which calendars a wall display shows: it hangs where every guest reads it, so the family's
   // calendars are on it unless left out (wallCalendarsOff), and one's own only when put there (wallCalendarsOn). The
   // list comes from ioCalendar as they look; a choice about a calendar ioCalendar does not list stays as it was
@@ -232,6 +244,7 @@ export async function customize(tab = 'page', o = {}) {
     h('h3', null, 'The wall display'),
     h('div', { class: 'grid' }, fld('Background', wallBg), pix ? fld('Its photo changes', wallEvery) : h('div')),
     pix ? h('div', { class: 'grid' }, fld('Photos', wallPhotos), h('div')) : null,
+    pix ? wallAlbumsEl : null,
     wallCalsEl,
   ];
 
@@ -241,7 +254,7 @@ export async function customize(tab = 'page', o = {}) {
     const out = { ...copy(full), strip: strip.value || null, search: engines.value || null,
       stripMove: moves.value === STRIP_DEFAULT.move ? null : moves.value, stripEvery: +everies.value === STRIP_DEFAULT.every ? null : +everies.value,
       wallBg: wallBg.value === (pix ? 'photos' : 'sky') ? null : wallBg.value, wallEvery: +wallEvery.value === WALL_DEFAULT_EVERY ? null : +wallEvery.value,
-      wallPhotos: wallPhotos.value || null, wallCalendarsOff: wallCalsOff(), wallCalendarsOn: wallCalsOn(), weatherOff: wxParts.filter((t) => !t.on).map((t) => t.key), units: units.value || null, accent: accent || null, text: text.value || null };
+      wallPhotos: wallPhotosNow(), wallCalendarsOff: wallCalsOff(), wallCalendarsOn: wallCalsOn(), weatherOff: wxParts.filter((t) => !t.on).map((t) => t.key), units: units.value || null, accent: accent || null, text: text.value || null };
     return putPage(out, pid, { ...L, hidden: [...tiles, ...cards, ...top].filter((t) => !t.on).map((t) => t.key), order: tiles.map((t) => t.key), cards: cards.map((c) => c.key),
       style: style.value === 'cards' ? null : style.value, grid: L.grid ? { ...L.grid, cols: across.value ? +across.value : null } : null,
       sizes: Object.fromEntries(tiles.filter((t) => t.size).map((t) => [t.key, t.size])),

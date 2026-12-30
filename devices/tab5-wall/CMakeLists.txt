@@ -5,7 +5,7 @@
 #   tab5 (the default)   M5Stack Tab5
 #   waveshare7b          Waveshare ESP32-P4-WIFI6-Touch-LCD-7B
 # WALL_CHIP=rev3 builds for an ESP32-P4 of revision 3 or later, which does not run a build for the earlier ones
-# (nor they its).
+# (nor they its). WALL_BENCH=1 adds the measuring of the screen (main/bench.c).
 cmake_minimum_required(VERSION 3.16)
 if(DEFINED ENV{WALL_VERSION})
     set(PROJECT_VER "$ENV{WALL_VERSION}")
@@ -35,9 +35,19 @@ endif()
 if(NOT WALL_CHIP STREQUAL "rev1" AND NOT WALL_CHIP STREQUAL "rev3")
     message(FATAL_ERROR "WALL_CHIP is rev1 or rev3, not '${WALL_CHIP}'")
 endif()
+# WALL_BENCH=1 builds the firmware that measures its own screen (main/bench.c): for a board on a cable, never for a wall
+if(NOT DEFINED WALL_BENCH)
+    if(DEFINED ENV{WALL_BENCH})
+        set(WALL_BENCH "$ENV{WALL_BENCH}")
+    else()
+        set(WALL_BENCH "0")
+    endif()
+endif()
+set(WALL_BENCH "${WALL_BENCH}" CACHE STRING "1: the build measures its own screen after it starts")
 # main/idf_component.yml picks the board's package by this, and the speech library by both
 set(ENV{WALL_BOARD} "${WALL_BOARD}")
 set(ENV{WALL_CHIP} "${WALL_CHIP}")
+set(ENV{WALL_BENCH} "${WALL_BENCH}")
 
 set(SDKCONFIG_DEFAULTS "sdkconfig.defaults;sdkconfig.${WALL_BOARD}")
 if(WALL_CHIP STREQUAL "rev3")

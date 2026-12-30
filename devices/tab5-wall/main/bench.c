@@ -3,8 +3,9 @@
  * written to the log, a line per scene. This is how a change to the drawing is told to be faster on the board and
  * not only on a PC (tools/sim counts the work, never the board's time).
  *
- * It runs by itself half a minute after the start on a pull request's build (version "pr…"), and on no other: a
- * board on a cable is measured by restarting it and reading its log. */
+ * Only a build made to measure has it (WALL_BENCH=1, see README.md): there it runs by itself half a minute after the
+ * start, and a board on a cable is measured by restarting it and reading its log. The build a wall runs, a pull
+ * request's too, has none of this in it. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,7 +34,7 @@ static void finger_read(lv_indev_t *i, lv_indev_data_t *d)
 {
     lv_display_t *disp = lv_indev_get_display(i);
     int w = lv_display_get_original_horizontal_resolution(disp), h = lv_display_get_original_vertical_resolution(disp);
-    /* on the screen as it stands now: on a pull request's build the 7B stands on its side for a moment */
+    /* on the screen as it stands now: the 7B stands on its side for a moment while it is measured */
     int x = LV_CLAMP(0, at_x, lv_display_get_horizontal_resolution(disp) - 1);
     int y = LV_CLAMP(0, at_y, lv_display_get_vertical_resolution(disp) - 1);
     switch (lv_display_get_rotation(disp)) {
@@ -50,7 +51,7 @@ static void wait_ms(int ms)
     vTaskDelay(pdMS_TO_TICKS(ms));
 }
 
-/* Where the time goes, on a pull request's build: a timer interrupts the screen's task two thousand times a second
+/* Where the time goes: a timer interrupts the screen's task two thousand times a second
  * and notes where it was (the program counter, and the return address, which for a function that calls nothing, as
  * memcpy, is who called it), and what it was at: between frames, laying one out, drawing, sending. After each scene
  * the places are written to the log as "where:" lines, and
@@ -320,7 +321,7 @@ static void turn(void *arg)
 }
 
 #if defined(WALL_BOARD_WAVESHARE7B)
-/* The 7B stands as the Tab5 does for a moment, on a pull request's build: the Tab5's quarter turns go through the
+/* The 7B stands as the Tab5 does for a moment: the Tab5's quarter turns go through the
  * same sending (send.c), which looks at its first frames of each turn and says in the log whether they are in the
  * panel's frame as drawn. The picture is cut off meanwhile: the screens are not laid out for this. */
 static void quarter(void *arg)
@@ -772,7 +773,7 @@ static void run(void *arg)
         lv_indev_set_read_cb(finger, finger_read);
     }
     ui_unlock();
-    if (!strncmp(wall_version(), "pr", 2)) on_ui(where_setup);
+    on_ui(where_setup);
     on_ui(home);
     wait_ms(1500);
 
@@ -902,19 +903,17 @@ static void run(void *arg)
     say("The night's clock goes");
 
 #if defined(WALL_BOARD_WAVESHARE7B)
-    if (!strncmp(wall_version(), "pr", 2)) {
-        on_ui(quarter);
-        wait_ms(700);
-        on_ui(whole);
-        wait_ms(500);
-        on_ui(quarter_other);
-        wait_ms(700);
-        on_ui(whole);
-        wait_ms(500);
-        on_ui(upright);
-        wait_ms(700);
-        ESP_LOGI(TAG, "stood on its side both ways for a moment and back");
-    }
+    on_ui(quarter);
+    wait_ms(700);
+    on_ui(whole);
+    wait_ms(500);
+    on_ui(quarter_other);
+    wait_ms(700);
+    on_ui(whole);
+    wait_ms(500);
+    on_ui(upright);
+    wait_ms(700);
+    ESP_LOGI(TAG, "stood on its side both ways for a moment and back");
 #endif
 
     /* Settings once more: by now a view's parts are kept and the memory inside is at its shortest */

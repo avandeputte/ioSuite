@@ -11,9 +11,14 @@ if("$ENV{WALL_BOARD}" STREQUAL "waveshare7b" AND NOT "$ENV{WALL_CHIP}" STREQUAL 
     set(WALL_VOICE 1)
     set(VOICE_REQUIRES espressif__esp-sr)
 endif()
+# the measuring of the screen (bench.c): only in a build asked for it, never in the one a wall runs
+set(BENCH_SRCS "")
+if("$ENV{WALL_BENCH}" STREQUAL "1")
+    set(BENCH_SRCS "bench.c")
+endif()
 idf_component_register(
-    SRCS "main.c" "settings.c" "net.c" "api.c" "feed.c" "alarm.c" "words.c" "ota.c" "boot.c" "power.c" "bench.c" "send.c" "voice.c"
-         "ui.c" "ui_wall.c" "ui_views.c" "ui_month.c" "ui_weather.c" "ui_news.c" "ui_rest.c" "ui_home.c" "ui_home_thing.c" "ui_home_choose.c" "ui_setup.c" "ui_panels.c" "icons.c"
+    SRCS "main.c" "settings.c" "net.c" "api.c" "feed.c" "alarm.c" "words.c" "ota.c" "boot.c" "power.c" "send.c" "voice.c" ${BENCH_SRCS}
+         "ui.c" "ui_wall.c" "ui_views.c" "ui_month.c" "ui_weather.c" "ui_news.c" "ui_rest.c" "ui_home.c" "ui_home_thing.c" "ui_home_choose.c" "ui_photos.c" "ui_setup.c" "ui_panels.c" "icons.c"
          "home_icons.c"
     INCLUDE_DIRS "."
     EMBED_FILES "fonts/Inter-Regular.ttf" "fonts/Inter-SemiBold.ttf" "fonts/InterDisplay-Light.ttf"
@@ -25,8 +30,11 @@ idf_component_register(
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-format-truncation)
 # boot.c keeps what a panic said, to show it at the next start
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
-# bench.c counts the pixels of everything LVGL draws
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=lv_draw_sw_blend")
+if(BENCH_SRCS)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE WALL_BENCH=1)
+    # bench.c counts the pixels of everything LVGL draws
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=lv_draw_sw_blend")
+endif()
 # send.c learns the panel from the first frame the board package's LVGL port sends
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_lcd_panel_draw_bitmap")
 # the board (board.h) and the name of its app in the release (ota.c)

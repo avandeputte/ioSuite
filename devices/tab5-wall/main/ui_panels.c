@@ -715,6 +715,8 @@ static void on_ask(lv_event_t *e)
     voice_ask();
 }
 
+static void on_photos(lv_event_t *e) { ui_open_photos(); }
+
 static void on_settings_closed(lv_event_t *e)
 {
     ota_lbl = voice_lbl = NULL;
@@ -838,6 +840,11 @@ void ui_show_settings(void)
     r = setting(c, "At night");
     chip(r, "A large clock", on_night_wall, (void *)0, !NIGHT_WALL);
     chip(r, "The wall", on_night_wall, (void *)1, NIGHT_WALL);
+
+    if (FEED->can_fav) {   /* ioPix is there */
+        r = setting(c, "Photos");
+        kit_button(r, "Choose the albums", on_photos, NULL, false);
+    }
 
     r = setting(c, "Photo frame");
     static const int AFTER[] = {0, 5, 10, 20, 30, 60};

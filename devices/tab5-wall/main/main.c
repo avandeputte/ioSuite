@@ -93,6 +93,6 @@ void app_main(void)
     voice_start();   /* "Jarvis": the microphone opens once listening is switched on in Settings */
     boot_running();
     ESP_LOGI(TAG_WALL, "ioWall %s", wall_version());
-    /* a pull request's build measures its own screen once the wall is up: a board on a cable is restarted for it */
-    if (!strncmp(wall_version(), "pr", 2)) bench_start(30000);
+    /* a build made to measure (WALL_BENCH) does so once the wall is up: a board on a cable is restarted for it */
+    bench_start(30000);
 }

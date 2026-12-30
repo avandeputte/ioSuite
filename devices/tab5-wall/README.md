@@ -65,6 +65,9 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
 - **A photo frame:** left alone for ten minutes (Settings: another time, or never) the wall with a photo on it
   shows the photo by itself, with a small clock, the weather and the year it was taken. A touch brings the wall
   back. Not while a timer runs or the house has something to say.
+- **Its own photos:** the photos are those the start page's Customize says for wall displays, until the display
+  picks its own in Settings › Photos: at random, of this day, the favorites, or up to twelve albums and smart
+  albums of ioPix together (`/api/wall/photos`; the start page keeps the choice for the display).
 - **On its battery** (Tab5): how full it is, beside the date, while the battery is in use (with a charge mark
   while USB power fills it). The Waveshare board has nothing that measures its battery.
 - **Updates itself** at 3 AM from the release `wall-latest` (Settings turns that off). A firmware that does not
@@ -130,6 +133,7 @@ never updates itself; `WALL_VERSION=1.2 idf.py build` gives it a version.
 | `main/ui_news.c` | the headlines (`/api/news/items`) and an article opened; the list drawn as one part |
 | `main/ui_rest.c` | the wall at rest: the photo frame and the night's clock |
 | `main/ui_home.c`, `ui_home_thing.c`, `ui_home_choose.c` | the house's view (`/api/ha/display`): its tiles, one thing whole, and what the display shows chosen |
+| `main/ui_photos.c` | which photos the display shows, chosen on it (`/api/wall/photos`) |
 | `main/home_icons.c` | the tiles' icons (Material Icons, Apache 2.0: `main/fonts/MaterialIcons-LICENSE.txt`), made by `tools/make_home_icons.py` |
 | `main/ui.c`, `ui_wall.c`, `ui_setup.c`, `ui_panels.c` | the screens (LVGL), laid out for 1280 × 720; `P()` brings each size to the board's screen |
 | `main/alarm.c` | timers (the family's, `/api/timers`), alarms, the sound, and what is asked of them by voice |
@@ -138,7 +142,7 @@ never updates itself; `WALL_VERSION=1.2 idf.py build` gives it a version.
 | `main/power.c` | the battery's level (the Tab5's INA226) |
 | `main/wall_blend.h` | see-through drawing: the loops LVGL uses in place of its own |
 | `main/send.c` | a turned screen's frames, turned and put on the panel by a task of their own |
-| `main/bench.c` | the screen measured on the board, by itself on a pull request's build |
+| `main/bench.c` | the screen measured on the board, in a build made for that (`WALL_BENCH=1`) |
 | `main/ota.c` | updates from the release `wall-latest` (each board its own file) |
 | `main/icons.c` | the weather icons, made by `tools/make_icons.py` |
 | `main/fonts/` | Inter (SIL Open Font License, `OFL.txt`) |
@@ -231,9 +235,11 @@ own log lines.
 On the board, `main/bench.c` does the same touches with a finger that is not there and times every frame; its lines
 are in the log (`bench: Settings scrolled: 150 frames of 61%, …`). It
 opens Settings with and without the wall drawn under it, and
-scrolls Settings three times over: as it is, with every row drawn each time, and with the screen turned around. A pull
-request's build (version `pr…`) runs it by itself half a minute after it starts, and no other build does: a board on
-a cable is measured by restarting it and reading its log. Such a build also says where the time went: a timer notes two thousand times a
+scrolls Settings three times over: as it is, with every row drawn each time, and with the screen turned around. Only a
+build made to measure has any of this in it (version `bench.…`: Actions › Tab5 wall › Run workflow with the
+measuring ticked, or `WALL_BENCH=1 idf.py build` in a new build folder), and runs it by itself half a minute after it
+starts: a board on a cable is measured by restarting it and reading its log. The build a wall runs, a pull request's
+too, never touches the screen by itself. A measuring build also says where the time went: a timer notes two thousand times a
 second where the screen's task is, the places follow each scene's line as `bench: where:` lines, and
 `tools/where.py serial.log iowall-….sym` names the functions (the `.sym` file is in the run's artifact, beside the
 `.bin`). Each place says what the task was at: laying out, a panel's rows, drawing, sending or between frames (where

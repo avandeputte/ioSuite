@@ -1,5 +1,6 @@
 """The start page's wall display can show the viewer's favorites, one album or a smart album: /api/random takes fav,
-ualbum and search, and the suite tile answers kind favorites, album:<id>, smart:<id> and albums (the list to pick from)."""
+ualbum and search, and the suite tile answers kind favorites, album:<id>, smart:<id>, several of the two joined by commas, and
+albums (the list to pick from)."""
 from iopix import users
 from iopix.data import state
 from helpers import login as _login
@@ -59,6 +60,14 @@ def test_a_smart_album_for_the_wall(client, fresh, lib):
         r = client.get(f"/api/suite/tile?kind=smart:{sid}&n=24").json()
         assert r["kind"] == f"smart:{sid}" and _ids(r) == {p1, p2}
         assert {"id": sid, "name": "Art pictures"} in client.get("/api/suite/tile?kind=albums").json()["smart"]
+
+        # several albums and smart albums: the photos of all of them, each once; one no longer there adds nothing
+        p3 = lib["ids"][2]
+        more = client.post("/api/ualbums", json={"name": "More", "shared": True, "ids": [p2, p3]}).json()["id"]
+        r = client.get(f"/api/suite/tile?kind=smart:{sid},album:{more},album:999999&n=24").json()
+        assert r["kind"] == f"smart:{sid},album:{more},album:999999" and _ids(r) == {p1, p2, p3} and len(r["items"]) == 3
+        assert len(client.get(f"/api/suite/tile?kind=album:{art},album:{more}&n=2").json()["items"]) == 2
+        assert client.get("/api/suite/tile?kind=album:999998,album:999999&n=24").json()["kind"] == "rediscover"
 
         assert client.post(f"/api/searches/{sid}", json={"delete": True}).status_code == 200
         assert client.get(f"/api/random?n=60&search={sid}").json()["id"] == []

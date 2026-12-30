@@ -164,8 +164,6 @@ bool clock_from_network(void) { return true; }
 void clock_set_zone(const char *posix) {}
 
 /* ota.c */
-void bench_start(int after_ms) {}
-bool bench_running(void) { return false; }
 void ota_start(void) {}
 void ota_check_now(bool install) {}
 ota_state_t ota_state(void) { return OTA_NONE; }
@@ -219,6 +217,28 @@ api_resp_t api_request_auth(const char *method, const char *path, const char *bo
         r.body = slurp(name, &r.len);
         if (!r.body) { r.body = strdup("{\"days\":[],\"more\":0}"); r.len = strlen(r.body); }
         r.status = 200;
+        return r;
+    }
+    /* the display's photos: what there is to choose from, with the choice as it was last sent */
+    else if (!strcmp(path, "/api/wall/photos")) {
+        static char chosen[320];
+        if (!strcmp(method, "PUT")) {
+            const char *v = body ? strstr(body, "\"photos\":\"") : NULL;
+            chosen[0] = 0;
+            if (v) snprintf(chosen, sizeof chosen, "%.*s", (int)strcspn(v + 10, "\""), v + 10);
+        }
+        size_t n;
+        char *all = slurp("wall-photos.json", &n), *at = all ? strstr(all, "\"photos\": null") : NULL;
+        if (at && chosen[0]) {
+            r.body = malloc(n + sizeof chosen);
+            r.len = (size_t)sprintf(r.body, "%.*s\"photos\": \"%s\"%s", (int)(at - all), all, chosen, at + 14);
+            free(all);
+        } else {
+            r.body = all;
+            r.len = n;
+        }
+        r.status = r.body ? 200 : 404;
+        if (!r.body) r.body = strdup("");
         return r;
     }
     /* the house: what this display shows (the same after it is chosen anew), the rooms, one room */
@@ -559,6 +579,30 @@ int main(int argc, char **argv)
         run(400);
         report("the 24-hour switch tapped");
         tap(x, y);
+        run(400);
+    }
+    /* the display's own photos: the kinds, the albums and the smart albums of ioPix, two albums picked and one put back */
+    if (tap_text("Choose the albums", 0, 0)) {
+        run(400);
+        report("Photos opens");
+        shot("photos");
+        if (!find_text("As the start page says (2 albums)", 0)) printf("!!! Photos does not say what the start page has\n");
+        tap_text("Art (48)", 0, 0);
+        run(300);
+        tap_text("The dog", 0, 0);
+        run(300);
+        tap_text("Hikes (377)", 0, 0);
+        run(300);
+        tap_text("Art (48)", 0, 0);
+        run(300);
+        shot("photos-picked");
+        tap_text("My favorites", 0, 0);
+        run(300);
+        shot("photos-favorites");
+        tap_text("As the start page says (2 albums)", 0, 0);
+        run(300);
+        reset();
+        ui_show_settings();
         run(400);
     }
     /* what is set once is on a page of its own, reached from the end of Settings */

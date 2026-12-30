@@ -287,24 +287,62 @@ def calendars_of(request) -> dict:
 
 
 def devices(user: dict) -> list:
-    """The person's wall displays of their own, each with its choice of calendars: [{id (its app password's), name,
-    calendars: None (as the person's) or {off, on}}]."""
+    """The person's wall displays of their own, each with its choices: [{id (its app password's), name,
+    calendars: None (as the person's) or {off, on}, photos: None (as the person's) or as the setup's wallPhotos}]."""
     kept = _displays(user["id"])
-    return [{"id": p["id"], "name": p["label"], "calendars": kept[str(p["id"])].get("calendars")}
+    return [{"id": p["id"], "name": p["label"], "calendars": kept[str(p["id"])].get("calendars"), "photos": kept[str(p["id"])].get("photos")}
             for p in apppasswords.list_for(user["id"], apppasswords.HUB) if str(p["id"]) in kept]
 
 
 def set_device(user: dict, pid: int, body: dict) -> dict:
-    """Body: {calendars: null (as the person's) or {off, on}}: that wall display's own choice. The list again."""
-    v = choice((body or {}).get("calendars"))
+    """Body: {calendars: null (as the person's) or {off, on}} and/or {photos: null (as the person's) or as the
+    setup's wallPhotos}: that wall display's own choices; one not named stays. The list again."""
+    body = body if isinstance(body, dict) else {}
+    new = {}
+    if "calendars" in body:
+        new["calendars"] = choice(body["calendars"])
+    if "photos" in body:
+        try:
+            new["photos"] = layout._wall_photos(body["photos"], True)
+        except layout.Invalid as e:
+            raise Invalid(str(e).replace("wallPhotos", "photos").replace("as the photo strip", "as in Customize"))
     with _lock:
         kept = _displays(user["id"])
         live = {str(p["id"]) for p in apppasswords.list_for(user["id"], apppasswords.HUB)}
         if str(pid) not in kept or str(pid) not in live:
             raise PairError(404, "No such wall display of yours")
-        kept = {k: x for k, x in kept.items() if k in live} | {str(pid): {"calendars": v} if v is not None else {}}
+        own = {k: x for k, x in (kept[str(pid)] | new).items() if x is not None}
+        kept = {k: x for k, x in kept.items() if k in live} | {str(pid): own}
         db.set_state(_walls_key(user["id"]), json.dumps(kept))
     return {"devices": devices(user)}
+
+
+def _own_photos(user: dict):
+    """The photos of the device that asks, when it is a wall display with a choice of its own."""
+    pw = user.get("app_password")
+    return (_displays(user["id"]).get(str(pw["id"])) or {}).get("photos") if pw else None
+
+
+def photos(request) -> dict:
+    """What a wall display's photos can come from, for choosing on the display itself: {photos: its own choice (as
+    the setup's wallPhotos) or None, person: what it shows without one (the person's, Customize), albums: [{id,
+    name, n}], smart: [{id, name}] (ioPix's, as the person sees them)}."""
+    user = request.state.user
+    got = widgets.fetch(request, "iopix", "/api/suite/tile", {"kind": "albums"})
+    return {"photos": _own_photos(user), "person": photo_kind(layout.get(user["id"]) or {}),
+            "albums": got.get("albums") or [], "smart": got.get("smart") or []}
+
+
+def set_photos(request, body: dict) -> dict:
+    """Body: {photos: null (as the person's) or as the setup's wallPhotos}: the choice of the wall display that
+    asks, which is one once it signed in with an app password of its own. What it can choose from, again."""
+    user = request.state.user
+    pw = user.get("app_password")
+    if not pw:
+        raise PairError(403, "Only a wall display of its own has photos of its own: yours are in Customize")
+    seen(user)
+    set_device(user, pw["id"], {"photos": (body or {}).get("photos")})
+    return photos(request)
 
 
 def _temp(v, imperial: bool):
@@ -396,15 +434,13 @@ def days(request, tz: str = "", start: str = "", count: int = 42) -> dict:
 
 WEEK_EVENTS = 12   # as many events of the coming week as a wall's feed carries
 
-PHOTO_KIND = re.compile(r"[a-z]{2,20}(:[A-Za-z0-9_-]{1,40})?")
-
-
-def photo_kind(lay: dict) -> str:
-    """Which photos: the person's wall choice (wallPhotos: rediscover, onthisday, favorites, album:<id>,
-    smart:<id>), else the photo strip's (layout, else the home page's default); "off" still shows photos on the wall (rediscover)."""
-    k = lay.get("wallPhotos") or lay.get("strip") or apps.photo_strip()
+def photo_kind(lay: dict, own: str | None = None) -> str:
+    """Which photos: the display's own choice, else the person's for walls (wallPhotos: rediscover, onthisday,
+    favorites, or albums and smart albums: album:<id>, smart:<id>, joined by commas), else the photo strip's (layout,
+    else the home page's default); "off" still shows photos on the wall (rediscover)."""
+    k = own or lay.get("wallPhotos") or lay.get("strip") or apps.photo_strip()
     k = str(k or "rediscover")
-    if k == "off" or not PHOTO_KIND.fullmatch(k):
+    if k == "off" or not layout.WALL_PHOTOS.fullmatch(k):
         return "rediscover"
     return k
 
@@ -434,7 +470,7 @@ def feed(request, tz: str = "") -> dict:
     if "iotask" in has:
         jobs["tasks"] = lambda: widgets.fetch(request, "iotask", "/api/suite/tile", {"tz": zone_name, "n": 8})
     if pix and bg == "photos":
-        jobs["photos"] = lambda: widgets.fetch(request, "iopix", "/api/suite/tile", {"tz": zone_name, "kind": photo_kind(lay), "n": 24})
+        jobs["photos"] = lambda: widgets.fetch(request, "iopix", "/api/suite/tile", {"tz": zone_name, "kind": photo_kind(lay, _own_photos(user)), "n": 24})
     jobs["weather"] = lambda: _weather(zone, units)
     jobs["home"] = lambda: _home(user)
     got, errors = {}, {}

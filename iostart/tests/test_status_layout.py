@@ -120,8 +120,12 @@ def test_my_layout(client):
     assert client.put("/api/me/layout", json={"wallEvery": True}).status_code == 400
     r = client.put("/api/me/layout", json={"wallBg": "sky", "wallEvery": 300}).json()
     assert (r["wallBg"], r["wallEvery"]) == ("sky", 300)
-    for bad in ("album:", "album:x", "album:0", "smart:", "smart:0", "everything", 3):
+    for bad in ("album:", "album:x", "album:0", "smart:", "smart:0", "everything", 3, "album:1,", "album:1,favorites", "favorites,album:1",
+                "album:1;smart:2", ",".join(f"album:{i}" for i in range(1, 14))):
         assert client.put("/api/me/layout", json={"wallPhotos": bad}).status_code == 400, bad
+    # several albums and smart albums, each once
+    assert client.put("/api/me/layout", json={"wallPhotos": "album:12,smart:3,album:12"}).json()["wallPhotos"] == "album:12,smart:3"
+    assert client.put("/api/me/layout", json={"wallPhotos": ",".join(f"album:{i}" for i in range(1, 13))}).status_code == 200
     assert client.put("/api/me/layout", json={"wallPhotos": "album:12"}).json()["wallPhotos"] == "album:12"
     assert client.put("/api/me/layout", json={"wallPhotos": "smart:3"}).json()["wallPhotos"] == "smart:3"
     assert client.put("/api/me/layout", json={"wallPhotos": "favorites"}).json()["wallPhotos"] == "favorites"

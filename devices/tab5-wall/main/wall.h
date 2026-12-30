@@ -339,6 +339,7 @@ void ui_weather_reset(void);
 void ui_toast(const char *text);
 void ui_toast_ms(const char *text, int ms);   /* the same, shown this long */
 void ui_show_settings(void);
+void ui_open_photos(void);     /* which photos this display shows (ui_photos.c) */
 void ui_open_event(const wall_event_t *ev);
 void ui_open_add(void);
 void ui_open_add_on(int ahead);  /* an event, for the day that many days from today */
@@ -504,9 +505,15 @@ bool send_beside(void);   /* it does so (false: the task could not be started, o
 /* ------------------------------------------------------------------ bench.c */
 
 /** Measures the screen on the board: scrolls Settings, drags, swipes and changes the photo by itself, after_ms from
- *  now and on a task of its own, and says in the log what the frames of each took. */
+ *  now and on a task of its own, and says in the log what the frames of each took. Only a build made to measure
+ *  (WALL_BENCH=1) has it; in every other one nothing touches the screen by itself. */
+#if defined(WALL_BENCH)
 void bench_start(int after_ms);
 bool bench_running(void);
+#else
+static inline void bench_start(int after_ms) { (void)after_ms; }
+static inline bool bench_running(void) { return false; }
+#endif
 
 /* ------------------------------------------------------------------ boot.c */
 

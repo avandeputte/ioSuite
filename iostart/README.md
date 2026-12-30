@@ -83,7 +83,8 @@ this day, last night's sleep…).
   next hours, and today's and the coming days' events with the birthdays, each with its place ("6:00 PM Dinner @ Nan
   Xiang Dumpling", the part before the first comma). Behind the photos, and instead of them without ioPix, a sky in
   the colours of the hour and the weather. Customize › Wall picks the background (photos, the sky or black), which photos
-  (as the photo strip, Rediscover, On this day, your ioPix favorites or one ioPix album), how often the photo changes
+  (as the photo strip, Rediscover, On this day, your ioPix favorites, or the ioPix albums and smart albums you tick,
+  up to twelve together; a wall display of its own can pick its own in its Settings), how often the photo changes
   and which calendars are on it (a wall is read by everyone who walks by: the family's calendars have a tick to
   begin with, one's own do not, and a calendar without its tick is left off the page's wall and off a display of its
   own. Under the list, one wall display of its own can have calendars
