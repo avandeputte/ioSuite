@@ -203,10 +203,11 @@ that, and is worth keeping when a screen is added or changed:
 - **A view shown again is not made again** while the start page has said nothing new for it: each view keeps its
   parts as they were laid out while another view or the wall shows, and they are only drawn. They are made anew when
   the view comes on after ten minutes, so that "5 min ago" is never an hour old.
-- **A connection to the start page is kept between calls,** one for each task that calls. Over https a new
-  connection is two seconds of the chip agreeing on keys with the server, and the screen is slower meanwhile; on a
-  kept one a call takes 10 to 150 ms (measured on the 7B). A connection the server has closed shows at the next
-  call, which is then made once more on a new one.
+- **A connection to the start page is kept between calls.** Over https a new connection is two seconds of the chip
+  agreeing on keys with the server, and the screen is slower meanwhile; on a kept one a call takes 10 to 150 ms
+  (measured on the 7B). A call goes out on the connection used last, so the timers' call of every ten seconds keeps
+  it open at the server for the feed and the photo of every minute; two calls at once are on two connections. A
+  connection the server has closed shows at the next call, which is then made once more on a new one.
 - **Behind a view the photo is darkened once,** on the photos' task, and kept beside the photo itself; a view's
   cards over it are one colour, the one they would have over the photo's mean. A see-through black over the whole
   screen and see-through cards over that were a pixel of the photo read, mixed and written for every pixel of
