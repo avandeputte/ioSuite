@@ -304,6 +304,11 @@ void ui_month_turned(void);
 void ui_month_stale(void);       /* the calendar has something new */
 void ui_month_tick(bool showing);
 void ui_month_reset(void);
+
+/* the weather in full, one of the views (ui_weather.c) */
+void ui_weather_build(lv_obj_t *body);
+void ui_weather_tick(bool showing);
+void ui_weather_reset(void);
 void ui_toast(const char *text);
 void ui_toast_ms(const char *text, int ms);   /* the same, shown this long */
 void ui_show_settings(void);
@@ -329,6 +334,10 @@ void kit_show(lv_obj_t *o, bool on);
 const lv_image_dsc_t *kit_icon(int kind, int px);
 lv_obj_t *kit_button(lv_obj_t *p, const char *text, lv_event_cb_t cb, void *ud, bool primary);
 int kit_badges(lv_obj_t *p, const wall_event_t *ev, int size);   /* whose an event is; returns their width */
+/* for a part that draws its own small things (ui.c) */
+void kit_fit(char *out, size_t size, const char *s, const lv_font_t *f, int w);
+void kit_draw_text(lv_layer_t *layer, const lv_font_t *f, lv_color_t c, lv_opa_t opa, const char *t, int x, int y, int w, lv_text_align_t align);
+void kit_draw_fill(lv_layer_t *layer, lv_color_t c, lv_opa_t opa, int radius, int x, int y, int w, int h);
 lv_obj_t *kit_textarea(lv_obj_t *p, const char *placeholder, bool password);
 lv_obj_t *kit_keyboard(lv_obj_t *p, lv_obj_t *ta, lv_event_cb_t on_ready, void *ud);
 /** A card over the screen with a title and a close button; returns the column its rows are put in, which scrolls

@@ -383,6 +383,55 @@ const lv_image_dsc_t *kit_icon(int kind, int px)
     return im;
 }
 
+/* ------------------------------------------------------------------ parts that draw themselves
+
+A part with many small things in it (the days of a month, the hours of the weather) draws them itself, in its
+LV_EVENT_DRAW_MAIN, with these: as LVGL's own parts they would be hundreds, made anew whenever what they say changes. */
+
+/* as much of a line as fits in w, with "…" after it when that is not all */
+void kit_fit(char *out, size_t size, const char *s, const lv_font_t *f, int w)
+{
+    strlcpy(out, s, size);
+    size_t len = strlen(out);
+    if (lv_text_get_width(out, len, f, 0) <= w) return;
+    int dots = lv_text_get_width("…", 3, f, 0);
+    size_t at = 0, good = 0;
+    while (at < len) {
+        size_t next = at + 1;
+        while (next < len && ((unsigned char)out[next] & 0xC0) == 0x80) next++;
+        if (next + 4 > size || lv_text_get_width(out, next, f, 0) + dots > w) break;
+        good = at = next;
+    }
+    while (good && out[good - 1] == ' ') good--;
+    strcpy(out + good, "…");
+}
+
+/* one line of text (it stays where it is until the frame is drawn), in a box w wide from x, y */
+void kit_draw_text(lv_layer_t *layer, const lv_font_t *f, lv_color_t c, lv_opa_t opa, const char *t, int x, int y, int w, lv_text_align_t align)
+{
+    lv_draw_label_dsc_t d;
+    lv_draw_label_dsc_init(&d);
+    d.font = f;
+    d.color = c;
+    d.opa = opa;
+    d.text = t;
+    d.align = align;
+    d.flag = LV_TEXT_FLAG_EXPAND;   /* one line: never broken */
+    lv_area_t a = {x, y, x + w - 1, y + lv_font_get_line_height(f) - 1};
+    lv_draw_label(layer, &d, &a);
+}
+
+void kit_draw_fill(lv_layer_t *layer, lv_color_t c, lv_opa_t opa, int radius, int x, int y, int w, int h)
+{
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color = c;
+    d.bg_opa = opa;
+    d.radius = radius;
+    lv_area_t a = {x, y, x + w - 1, y + h - 1};
+    lv_draw_rect(layer, &d, &a);
+}
+
 /* A badge for each member of the family an event is for, in their colour: the first name, or its first letter when
  * they are many. Returns how wide they are together; nothing, and 0, when it is nobody's. */
 int kit_badges(lv_obj_t *parent, const wall_event_t *ev, int size)

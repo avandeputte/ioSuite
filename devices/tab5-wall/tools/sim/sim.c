@@ -199,6 +199,7 @@ api_resp_t api_request_auth(const char *method, const char *path, const char *bo
     if (!strncmp(path, "/api/wall/feed", 14)) strcpy(name, sim_feed_file);
     else if (!strncmp(path, "/api/wall/photo/", 16)) strcpy(name, "feed.json");   /* any bytes: the decoder here makes its own picture */
     else if (!strcmp(path, "/api/trmnl")) strcpy(name, "trmnl.json");
+    else if (!strcmp(path, "/api/weather")) strcpy(name, "weather-full.json");
     else if (!strncmp(path, "/api/trmnl/", 11)) {
         snprintf(name, sizeof name, "%s", path + 11);
         char *q = strchr(name, '?');

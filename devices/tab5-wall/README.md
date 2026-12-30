@@ -14,13 +14,16 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
   setting).
 - **Views a swipe away:** swipe left or right on the wall for the house, the calendar, today's tasks,
   the papers to renew and the weather, each over the photo, darkened. Money and health are never on a wall display, not even as
-  views to turn on: whoever walks by reads a wall. All but the house and the calendar are the start page's TRMNL screens (`/api/trmnl/<screen>`), so a view is there when
+  views to turn on: whoever walks by reads a wall. Tasks and documents are the start page's TRMNL screens (`/api/trmnl/<screen>`), so a view is there when
   the person signed in may see its app. Settings on the device chooses which are swiped to; a view left alone for
   three minutes goes back to the wall.
 - **The calendar:** the five weeks from this one, each day with what is on it and whose it is (an initial in the
   person's colour, the calendar's colour for an event of nobody's). The arrows beside its name turn to whole months,
   Today comes back. A tap on a day shows it in full at the right, with what comes after it; a tap on an event opens
   it, and Add an event adds one for that day (`/api/wall/days`, six weeks at a time).
+- **The weather:** now, with what it feels like, and the day's facts (high, low, wind, humidity, UV, air, sunrise,
+  sunset); the next twelve hours as a line with the chance of rain under it; the coming days with how far each
+  one's temperature goes within the week's; the warnings in force (`/api/weather`).
 - **The house (Home):** the Home Assistant things chosen for this display, a tile each, under their rooms' names: a
   tap switches a light, a switch or a fan and runs a scene; a light's tile has its brightness and a fan's its speed,
   a thermostat's − and +, a blind's Open, Stop and Close. The corner of a tile opens the thing whole: a
@@ -119,6 +122,7 @@ never updates itself; `WALL_VERSION=1.2 idf.py build` gives it a version.
 | `main/feed.c` | `/api/wall/feed` every minute, the photos (`/api/wall/photo/<id>.jpg`, the P4's JPEG decoder), taps |
 | `main/ui_views.c` | the views beside the wall (`/api/trmnl/<screen>`) and the swipe between them |
 | `main/ui_month.c` | the calendar by the week and the month (`/api/wall/days`), drawn as one part |
+| `main/ui_weather.c` | the weather in full (`/api/weather`): the hours and the days each drawn as one part |
 | `main/ui_home.c`, `ui_home_thing.c`, `ui_home_choose.c` | the house's view (`/api/ha/display`): its tiles, one thing whole, and what the display shows chosen |
 | `main/home_icons.c` | the tiles' icons (Material Icons, Apache 2.0: `main/fonts/MaterialIcons-LICENSE.txt`), made by `tools/make_home_icons.py` |
 | `main/ui.c`, `ui_wall.c`, `ui_setup.c`, `ui_panels.c` | the screens (LVGL), laid out for 1280 × 720; `P()` brings each size to the board's screen |

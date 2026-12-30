@@ -1,7 +1,8 @@
 /* The views beside the wall, a swipe away: the house (Home Assistant's rooms and things as this display shows them,
- * ui_home.c), the calendar by the week and the month (ui_month.c), today's tasks, the papers to renew and the weather.
+ * ui_home.c), the calendar by the week and the month (ui_month.c), today's tasks, the papers to renew and the weather
+ * (ui_weather.c).
  * Never money, never health: a wall is read by everyone who walks by, and those are nobody else's business. Each but
- * the house and the calendar is one of the start page's TRMNL screens (/api/trmnl/<screen>: the same data, already worded, as
+ * those three is one of the start page's TRMNL screens (/api/trmnl/<screen>: the same data, already worded, as
  * the person the device is signed in as), drawn here over the wall's photo, darkened. Which ones there are is the
  * start page's answer (/api/trmnl: the apps this person may see); which of those are swiped to is chosen in Settings.
  *
@@ -35,15 +36,16 @@ typedef struct {
 
 static void draw_tasks(const cJSON *d);
 static void draw_docs(const cJSON *d);
-static void draw_weather(const cJSON *d);
 
 /* in the order of their bits in VIEWS_OFF, which Settings keeps */
 static const kind_t KINDS[VIEWS] = {
-    {"calendar", "Calendar", NULL}, {"tasks", "Tasks", draw_tasks}, {"docs", "Documents", draw_docs}, {"weather", "Weather", draw_weather},
+    {"calendar", "Calendar", NULL}, {"tasks", "Tasks", draw_tasks}, {"docs", "Documents", draw_docs}, {"weather", "Weather", NULL},
     {"home", "Home", NULL},
 };
 #define V_HOME 4
 #define V_CAL 0    /* the calendar by the week and the month draws itself too (ui_month.c) */
+#define V_WX 3     /* and the weather (ui_weather.c) */
+#define OWN(k) ((k) == V_HOME || (k) == V_CAL || (k) == V_WX)   /* not one of the start page's screens */
 /* and in the order they are swiped to: the house is the first one beside the wall */
 static const int ORDER[VIEWS] = {V_HOME, 0, 1, 2, 3};
 
@@ -146,19 +148,6 @@ static void more_line(lv_obj_t *parent, int more)
     if (more > 0) lv_label_set_text_fmt(label(parent, font_text(22), DIM, ""), "+%d more", more);
 }
 
-/* the start page names a weather glyph by its place in its own list (app/trmnl.py: WX) */
-static lv_obj_t *glyph(lv_obj_t *parent, int n, bool big)
-{
-    static const icon_kind_t MAP[] = {ICON_SUN, ICON_MOON, ICON_CLOUD, ICON_PARTLY_DAY, ICON_PARTLY_NIGHT, ICON_RAIN,
-                                      ICON_THUNDER, ICON_SNOW, ICON_FOG, ICON_WIND, ICON_SUN};
-    icon_kind_t k = n >= 0 && n < (int)(sizeof MAP / sizeof MAP[0]) ? MAP[n] : ICON_CLOUD;
-    lv_obj_t *i = lv_image_create(parent);
-    lv_image_set_src(i, kit_icon(k, P(big ? 112 : 52)));
-    lv_obj_set_style_image_recolor(i, k == ICON_MOON || k == ICON_PARTLY_NIGHT ? lv_color_hex(0xe8ecff) : SUNNY, 0);
-    lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
-    return i;
-}
-
 /* ------------------------------------------------------------------ tasks: what is due today */
 
 static void draw_tasks(const cJSON *d)
@@ -224,73 +213,6 @@ static void draw_docs(const cJSON *d)
     more_line(w, num(d, "more"));
 }
 
-/* ------------------------------------------------------------------ the weather: now, the next hours, the days */
-
-static void fact(char *out, size_t n, const char *name, const char *value)
-{
-    if (!value[0]) return;
-    size_t l = strlen(out);
-    snprintf(out + l, n - l, "%s%s %s", l ? "  ·  " : "", name, value);
-}
-
-static void draw_weather(const cJSON *d)
-{
-    const cJSON *hours = list(d, "hours"), *days = list(d, "days"), *x;
-    lv_obj_t *w = row(body, 56);
-    lv_obj_set_size(w, BODY_W, BODY_H);
-    lv_obj_set_flex_align(w, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-
-    int lw = P(700);
-    lv_obj_t *a = column(w, 8);
-    lv_obj_set_width(a, lw);
-    lv_obj_t *now = row(a, 22);
-    lv_obj_set_width(now, lw);
-    glyph(now, num(d, "icon"), true);
-    label(now, font_light(92), TEXT, str(d, "temp"));
-    lv_obj_t *nc = column(now, 2);
-    lv_obj_set_flex_grow(nc, 1);
-    line(nc, font_text(30), TEXT, str(d, "text"), lv_pct(100), false);
-    line(nc, font_text(24), DIM, str(d, "place"), lv_pct(100), false);
-    char t[160] = "";
-    fact(t, sizeof t, "Feels", str(d, "feels"));
-    fact(t, sizeof t, "High", str(d, "hi"));
-    fact(t, sizeof t, "Low", str(d, "lo"));
-    if (t[0]) line(a, font_text(24), TEXT, t, lw, false);
-    t[0] = 0;
-    fact(t, sizeof t, "Wind", str(d, "wind"));
-    fact(t, sizeof t, "Humidity", str(d, "humidity"));
-    fact(t, sizeof t, "UV", str(d, "uv"));
-    if (t[0]) line(a, font_text(24), DIM, t, lw, false);
-    if (str(d, "note")[0]) line(a, font_text(26), RAINY, str(d, "note"), lw, false);
-    if (count(hours)) {
-        lv_obj_t *hr = row(a, 0);
-        lv_obj_set_width(hr, lw);
-        lv_obj_set_style_pad_top(hr, P(22), 0);
-        lv_obj_set_flex_align(hr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        cJSON_ArrayForEach(x, hours) {
-            lv_obj_t *c = column(hr, 4);
-            lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            label(c, font_text(20), DIM, str(x, "time"));
-            glyph(c, num(x, "icon"), false);
-            label(c, font_bold(26), TEXT, str(x, "temp"));
-            label(c, font_text(20), RAINY, str(x, "rain"));
-        }
-    }
-
-    lv_obj_t *b = column(w, 14);
-    lv_obj_set_flex_grow(b, 1);
-    cJSON_ArrayForEach(x, days) {
-        lv_obj_t *r = row(b, 14);
-        lv_obj_set_width(r, lv_pct(100));
-        line(r, font_text(28), TEXT, str(x, "day"), P(96), false);
-        glyph(r, num(x, "icon"), false);
-        lv_obj_t *rain = line(r, font_text(22), RAINY, str(x, "rain"), 0, true);
-        lv_obj_set_style_min_width(rain, P(40), 0);
-        lv_label_set_text_fmt(label(r, font_text(28), TEXT, ""), "%s", str(x, "hi"));
-        line(r, font_text(28), DIM, str(x, "lo"), P(60), false);
-    }
-}
-
 /* ------------------------------------------------------------------ which views, and the one on screen */
 
 /* the views swiped to, in their order: what the start page has, less what Settings turned off */
@@ -348,7 +270,7 @@ static void draw(void)
     place_choose();
     draw_dots();
     draw_clock();
-    if (cur == V_CAL) {
+    if (cur == V_CAL || cur == V_WX) {
         char day[48] = "";
         time_t now = time(NULL);
         struct tm t;
@@ -361,7 +283,8 @@ static void draw(void)
         if (built != cur) {
             lv_obj_clean(body);
             built = cur;
-            ui_month_build(body);
+            if (cur == V_CAL) ui_month_build(body);
+            else ui_weather_build(body);
         }
         return;
     }
@@ -391,7 +314,7 @@ static void draw(void)
 static void fetch(void *arg)
 {
     int k = (int)(intptr_t)arg;
-    if (k < 0 || k >= VIEWS || k == V_HOME || k == V_CAL || !S.token[0]) return;
+    if (k < 0 || k >= VIEWS || OWN(k) || !S.token[0]) return;
     char path[160];
     snprintf(path, sizeof path, "/api/trmnl/%s?clock=%d%s%s", KINDS[k].key, S.clock24 ? 24 : 12, S.tz[0] ? "&tz=" : "", S.tz);
     api_resp_t r = api_request("GET", path, NULL, 32 * 1024, NULL);
@@ -441,7 +364,7 @@ static void show(int k)
     if (k == V_CAL) ui_month_shown();
     draw();
     if (k == V_HOME) ui_home_ask();
-    else if (k != V_CAL && (!data[k] || time(NULL) - got_at[k] > 20)) feed_run(fetch, (void *)(intptr_t)k);
+    else if (!OWN(k) && (!data[k] || time(NULL) - got_at[k] > 20)) feed_run(fetch, (void *)(intptr_t)k);
 }
 
 /* the house's view is named after its room when this display has the things of one, the calendar's after the weeks
@@ -491,10 +414,11 @@ void ui_views_reset(void)
     }
     listed = false;
     avail = 0;
-    if ((built == V_HOME || built == V_CAL) && body) lv_obj_clean(body);
+    if (built >= 0 && OWN(built) && body) lv_obj_clean(body);
     built = -1;
     ui_home_reset();
     ui_month_reset();
+    ui_weather_reset();
 }
 
 void ui_views_tick(void)
@@ -502,6 +426,7 @@ void ui_views_tick(void)
     if (!layer) return;
     ui_home_tick(cur == V_HOME);
     ui_month_tick(cur == V_CAL);
+    ui_weather_tick(cur == V_WX);
     if (cur < 0) return;
     if (lv_display_get_inactive_time(NULL) > BACK_AFTER_MS && !kit_panel_open()) {
         show(-1);
@@ -524,7 +449,7 @@ void views_poll(void)
     ui_lock();
     bool ask = !listed || now - listed_at > 1800 || now < listed_at;
     int k = cur;
-    bool stale = k >= 0 && k != V_HOME && k != V_CAL && now - got_at[k] >= FRESH_S;
+    bool stale = k >= 0 && !OWN(k) && now - got_at[k] >= FRESH_S;
     ui_unlock();
     ui_home_poll(!(VIEWS_OFF >> V_HOME & 1));
     if (ask) {

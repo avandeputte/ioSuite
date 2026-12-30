@@ -214,24 +214,6 @@ const char *ui_month_title(void)
 
 /* ------------------------------------------------------------------ the weeks */
 
-/* as much of a line as fits, with "…" after it when that is not all */
-static void fit(char *out, size_t size, const char *s, const lv_font_t *f, int w)
-{
-    strlcpy(out, s, size);
-    size_t len = strlen(out);
-    if (lv_text_get_width(out, len, f, 0) <= w) return;
-    int dots = lv_text_get_width("…", 3, f, 0);
-    size_t at = 0, good = 0;
-    while (at < len) {
-        size_t next = at + 1;
-        while (next < len && ((unsigned char)out[next] & 0xC0) == 0x80) next++;
-        if (next + 4 > size || lv_text_get_width(out, next, f, 0) + dots > w) break;
-        good = at = next;
-    }
-    while (good && out[good - 1] == ' ') good--;
-    strcpy(out + good, "…");
-}
-
 /* whose it is, as small as a day of the month has room for: the name's first letter */
 static void initial(char *out, const char *name)
 {
@@ -294,7 +276,7 @@ static void lay_cells(void)
                 if (!jcolor(ev, &c->ln[k].bar)) c->ln[k].bar = ACCENT;
                 x = P(4) + P(4);
             }
-            fit(c->ln[k].text, sizeof c->ln[k].text, jtext(ev, "title"), F_EV, inner - x);
+            kit_fit(c->ln[k].text, sizeof c->ln[k].text, jtext(ev, "title"), F_EV, inner - x);
         }
         if (total > show) snprintf(c->more, sizeof c->more, "+%d more", total - show);
     }
@@ -310,54 +292,29 @@ static void cell_area(lv_area_t *out, int i)
     out->y2 = out->y1 + ch - 2 * CELL_GAP - 1;
 }
 
-static void text_at(lv_layer_t *layer, const lv_font_t *f, lv_color_t c, lv_opa_t opa, const char *t, int x, int y, int w, lv_text_align_t align)
-{
-    lv_draw_label_dsc_t d;
-    lv_draw_label_dsc_init(&d);
-    d.font = f;
-    d.color = c;
-    d.opa = opa;
-    d.text = t;
-    d.align = align;
-    d.flag = LV_TEXT_FLAG_EXPAND;   /* one line: it was cut to its width */
-    lv_area_t a = {x, y, x + w - 1, y + lv_font_get_line_height(f) - 1};
-    lv_draw_label(layer, &d, &a);
-}
-
-static void fill_at(lv_layer_t *layer, lv_color_t c, lv_opa_t opa, int radius, int x, int y, int w, int h)
-{
-    lv_draw_rect_dsc_t d;
-    lv_draw_rect_dsc_init(&d);
-    d.bg_color = c;
-    d.bg_opa = opa;
-    d.radius = radius;
-    lv_area_t a = {x, y, x + w - 1, y + h - 1};
-    lv_draw_rect(layer, &d, &a);
-}
-
 static void on_grid_draw(lv_event_t *e)
 {
     lv_layer_t *layer = lv_event_get_layer(e);
     if (!CELL || !layer) return;
     lv_area_t a, c;
     lv_obj_get_coords(grid, &a);
-    for (int d = 0; d < 7; d++) text_at(layer, F_WD, DIM, LV_OPA_COVER, WD[d], a.x1 + d * cw, a.y1, cw, LV_TEXT_ALIGN_CENTER);
+    for (int d = 0; d < 7; d++) kit_draw_text(layer, F_WD, DIM, LV_OPA_COVER, WD[d], a.x1 + d * cw, a.y1, cw, LV_TEXT_ALIGN_CENTER);
     int num_h = lv_font_get_line_height(F_NUM), ev_h = lv_font_get_line_height(F_EV), ini_h = lv_font_get_line_height(F_INI);
     for (int i = 0; i < g_weeks * 7; i++) {
         cell_area(&c, i);
         if (c.x2 < layer->_clip_area.x1 || c.x1 > layer->_clip_area.x2 || c.y2 < layer->_clip_area.y1 || c.y1 > layer->_clip_area.y2) continue;
         const cell_t *cl = &CELL[i];
         int day = g_start + i;
-        if (day == picked) fill_at(layer, lv_color_white(), LV_OPA_30, P(12), c.x1, c.y1, lv_area_get_width(&c), lv_area_get_height(&c));
-        else fill_at(layer, lv_color_black(), cl->in ? 115 : 51, P(12), c.x1, c.y1, lv_area_get_width(&c), lv_area_get_height(&c));
+        if (day == picked) kit_draw_fill(layer, lv_color_white(), LV_OPA_30, P(12), c.x1, c.y1, lv_area_get_width(&c), lv_area_get_height(&c));
+        else kit_draw_fill(layer, lv_color_black(), cl->in ? 115 : 51, P(12), c.x1, c.y1, lv_area_get_width(&c), lv_area_get_height(&c));
         int x = c.x1 + CELL_PAD, y = c.y1 + P(3), w = lv_area_get_width(&c) - 2 * CELL_PAD;
         const lv_font_t *fn = cl->bold ? F_NUM_B : F_NUM;
         if (day == today) {
             int tw = lv_text_get_width(cl->num, strlen(cl->num), fn, 0);
-            fill_at(layer, ACCENT, LV_OPA_COVER, LV_RADIUS_CIRCLE, x - P(4), y, tw + 2 * P(8), num_h);
-            text_at(layer, fn, TEXT, LV_OPA_COVER, cl->num, x + P(4), y, w, LV_TEXT_ALIGN_LEFT);
+            kit_draw_fill(layer, ACCENT, LV_OPA_COVER, LV_RADIUS_CIRCLE, x - P(4), y, tw + 2 * P(8), num_h);
+            kit_draw_text(layer, fn, TEXT, LV_OPA_COVER, cl->num, x + P(4), y, w, LV_TEXT_ALIGN_LEFT);
         } else {
-            text_at(layer, fn, TEXT, cl->in ? LV_OPA_COVER : LV_OPA_50, cl->num, x, y, w, LV_TEXT_ALIGN_LEFT);
+            kit_draw_text(layer, fn, TEXT, cl->in ? LV_OPA_COVER : LV_OPA_50, cl->num, x, y, w, LV_TEXT_ALIGN_LEFT);
         }
         y += num_h + P(1);
         for (int k = 0; k < cl->n; k++, y += pitch) {
@@ -365,17 +322,17 @@ static void on_grid_draw(lv_event_t *e)
             for (int q = 0; q < cl->ln[k].nwho; q++) {
                 lv_color_t wc = cl->ln[k].who[q];
                 int top = y + (ev_h - INI_D) / 2, left = x + q * INI_STEP;
-                fill_at(layer, wc, LV_OPA_COVER, LV_RADIUS_CIRCLE, left, top, INI_D, INI_D);
-                text_at(layer, F_INI, light(wc) ? INK : TEXT, LV_OPA_COVER, cl->ln[k].ini[q], left, top + (INI_D - ini_h) / 2, INI_D, LV_TEXT_ALIGN_CENTER);
+                kit_draw_fill(layer, wc, LV_OPA_COVER, LV_RADIUS_CIRCLE, left, top, INI_D, INI_D);
+                kit_draw_text(layer, F_INI, light(wc) ? INK : TEXT, LV_OPA_COVER, cl->ln[k].ini[q], left, top + (INI_D - ini_h) / 2, INI_D, LV_TEXT_ALIGN_CENTER);
                 at = left + INI_D + P(4);
             }
             if (!cl->ln[k].nwho) {
-                fill_at(layer, cl->ln[k].bar, LV_OPA_COVER, LV_RADIUS_CIRCLE, at, y + P(3), P(4), ev_h - 2 * P(3));
+                kit_draw_fill(layer, cl->ln[k].bar, LV_OPA_COVER, LV_RADIUS_CIRCLE, at, y + P(3), P(4), ev_h - 2 * P(3));
                 at += P(4) + P(4);
             }
-            text_at(layer, F_EV, cl->in ? TEXT : DIM, LV_OPA_COVER, cl->ln[k].text, at, y, c.x2 - CELL_PAD - at + 1, LV_TEXT_ALIGN_LEFT);
+            kit_draw_text(layer, F_EV, cl->in ? TEXT : DIM, LV_OPA_COVER, cl->ln[k].text, at, y, c.x2 - CELL_PAD - at + 1, LV_TEXT_ALIGN_LEFT);
         }
-        if (cl->more[0]) text_at(layer, F_MORE, DIM, LV_OPA_COVER, cl->more, x, y + P(1), w, LV_TEXT_ALIGN_LEFT);
+        if (cl->more[0]) kit_draw_text(layer, F_MORE, DIM, LV_OPA_COVER, cl->more, x, y + P(1), w, LV_TEXT_ALIGN_LEFT);
     }
 }
 
