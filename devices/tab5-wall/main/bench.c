@@ -1,10 +1,11 @@
 /* The screen measured on the board itself: a finger that is not there scrolls Settings, drags a slider, swipes to a
  * view and back and asks for the next photo, and each of these is timed frame by frame (ui_frames_*). The result is
- * written to the log, a line per scene, and kept for Settings to show. This is how a change to the drawing is told
- * to be faster on the board and not only on a PC (tools/sim counts the work, never the board's time).
+ * written to the log, a line per scene. This is how a change to the drawing is told to be faster on the board and
+ * not only on a PC (tools/sim counts the work, never the board's time).
  *
- * Started from Settings › "Measure the screen", and by itself half a minute after the start on a pull request's
- * build (version "pr…"), so that a board on a cable is measured by restarting it. */
+ * Only a build made to measure has it (WALL_BENCH=1, see README.md): there it runs by itself half a minute after the
+ * start, and a board on a cable is measured by restarting it and reading its log. The build a wall runs, a pull
+ * request's too, has none of this in it. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,22 +20,21 @@
 #include "freertos/task.h"
 #include "lvgl_private.h"
 #include "wall.h"
+#include "wall_blend.h"
 
 static const char *TAG = "bench";
 
 static lv_indev_t *finger;          /* the finger that is not there */
 static volatile int at_x, at_y;
 static volatile bool down;
-static volatile bool running, fresh;
-#define RESULT_MAX 12000
-static char *result;   /* what the last measuring said, a line per scene: in the PSRAM, the memory inside is short */
+static volatile bool running;
 
 /* LVGL turns a touch's point with the screen (lv_indev.c): the finger is put where that ends at at_x, at_y */
 static void finger_read(lv_indev_t *i, lv_indev_data_t *d)
 {
     lv_display_t *disp = lv_indev_get_display(i);
     int w = lv_display_get_original_horizontal_resolution(disp), h = lv_display_get_original_vertical_resolution(disp);
-    /* on the screen as it stands now: on a pull request's build the 7B stands on its side for a moment */
+    /* on the screen as it stands now: the 7B stands on its side for a moment while it is measured */
     int x = LV_CLAMP(0, at_x, lv_display_get_horizontal_resolution(disp) - 1);
     int y = LV_CLAMP(0, at_y, lv_display_get_vertical_resolution(disp) - 1);
     switch (lv_display_get_rotation(disp)) {
@@ -51,7 +51,7 @@ static void wait_ms(int ms)
     vTaskDelay(pdMS_TO_TICKS(ms));
 }
 
-/* Where the time goes, on a pull request's build: a timer interrupts the screen's task two thousand times a second
+/* Where the time goes: a timer interrupts the screen's task two thousand times a second
  * and notes where it was (the program counter, and the return address, which for a function that calls nothing, as
  * memcpy, is who called it), and what it was at: between frames, laying one out, drawing, sending. After each scene
  * the places are written to the log as "where:" lines, and
@@ -270,6 +270,7 @@ void __wrap_lv_draw_sw_blend(lv_draw_task_t *t, const lv_draw_sw_blend_dsc_t *ds
         bool plain = dsc->opa >= LV_OPA_MAX && !dsc->mask_buf;
         p->calls++;
         if (!dsc->src_buf) *(plain ? &p->fill : &p->blend) += n;
+        else if (plain && wall_fade.on && (const uint8_t *)dsc->src_buf >= wall_fade.under && (const uint8_t *)dsc->src_buf < wall_fade.under + wall_fade.size) p->calls--;   /* not copied: mixed in from where it is (wall_blend.h) */
         else if (plain && (dsc->src_color_format == LV_COLOR_FORMAT_RGB565 || dsc->src_color_format == LV_COLOR_FORMAT_RGB888)) p->copy += n;
         else p->blend += n;
         if (dsc->mask_buf) masks[kind_of(dsc->mask_buf)] += n;
@@ -320,7 +321,7 @@ static void turn(void *arg)
 }
 
 #if defined(WALL_BOARD_WAVESHARE7B)
-/* The 7B stands as the Tab5 does for a moment, on a pull request's build: the Tab5's quarter turns go through the
+/* The 7B stands as the Tab5 does for a moment: the Tab5's quarter turns go through the
  * same sending (send.c), which looks at its first frames of each turn and says in the log whether they are in the
  * panel's frame as drawn. The picture is cut off meanwhile: the screens are not laid out for this. */
 static void quarter(void *arg)
@@ -581,6 +582,79 @@ static void settings_again(void *arg)
     ui_show_settings();
 }
 
+static void frame_on(void *arg) { ui_rest_try(1); }
+static void night_on(void *arg) { ui_rest_try(2); }
+static void rest_off(void *arg) { ui_rest_try(0); }
+
+/* Every view in turn, and each scrolled where it scrolls; twice round, for the first time a view is made its
+ * letters are drawn from their outlines and what it shows is still on its way from the start page. A scene is named
+ * after the view it ends on. No finger here, not even the one that is not there: a view has the house's sliders and
+ * switches where a swipe would begin. */
+static void from_here(int percent);
+static void say(const char *what);
+
+static void next_view(void *arg)
+{
+    int64_t t0 = esp_timer_get_time();
+    ui_views_swipe(1);
+    made_us = (uint32_t)(esp_timer_get_time() - t0);
+}
+
+static lv_obj_t *scrolls(lv_obj_t *o)
+{
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return NULL;
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_bottom(o) > 0) return o;
+    uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t *f = scrolls(lv_obj_get_child(o, i));
+        if (f) return f;
+    }
+    return NULL;
+}
+
+static lv_obj_t *volatile scrolled;
+
+static void scroll_down(void *arg)
+{
+    scrolled = scrolls(lv_screen_active());
+    if (scrolled) lv_obj_scroll_by(scrolled, 0, -LV_MIN(lv_obj_get_scroll_bottom(scrolled), WALL_H / 3), LV_ANIM_ON);
+}
+
+static void scroll_back(void *arg)
+{
+    /* the view may have been made anew meanwhile, with what the start page said */
+    if (scrolled && lv_obj_is_valid(scrolled)) lv_obj_scroll_to_y(scrolled, 0, LV_ANIM_ON);
+    scrolled = NULL;
+}
+
+static void views_round(bool again)
+{
+    char was[24] = "", name[24], what[64];
+    for (int v = 0; v < VIEWS; v++) {
+        from_here(10);
+        on_ui(next_view);
+        wait_ms(1500);
+        ui_lock();
+        strlcpy(name, ui_views_now(), sizeof name);
+        ui_unlock();
+        if (!name[0] || !strcmp(name, was)) break;   /* past the last one: the wall */
+        strlcpy(was, name, sizeof was);
+        snprintf(what, sizeof what, "To %s%s", name, again ? " again" : "");
+        say(what);
+        if (!again) continue;
+        from_here(0);
+        on_ui(scroll_down);
+        wait_ms(900);
+        if (!scrolled) continue;
+        on_ui(scroll_back);
+        wait_ms(900);
+        snprintf(what, sizeof what, "%s scrolled down and back", name);
+        say(what);
+    }
+    on_ui(home);
+    wait_ms(800);
+}
+
 /* the frames from here on are counted: those that send this share of the screen or more (0: every one) */
 static void from_here(int percent)
 {
@@ -595,9 +669,6 @@ static void from_here(int percent)
 static void note(const char *line)
 {
     ESP_LOGI(TAG, "%s", line);
-    if (!result) return;
-    size_t used = strlen(result);
-    snprintf(result + used, RESULT_MAX - used, "%s%s", used ? "\n" : "", line);
 }
 
 /* how fast the memory the screen is drawn in is by itself: a screen of pixels copied within the PSRAM, as a photo is
@@ -687,8 +758,6 @@ static void run(void *arg)
         vTaskDelete(NULL);
         return;
     }
-    if (!result) result = heap_caps_malloc(RESULT_MAX, MALLOC_CAP_SPIRAM);
-    if (result) result[0] = 0;
     char head[200];
     snprintf(head, sizeof head, "%s %s, %s%s, memory free: %u K inside, %u K outside", BOARD_NAME, wall_version(),
              S.flip ? "turned around" : "as mounted", send_beside() ? "" : " (turned frames sent the board package's way)",
@@ -704,7 +773,7 @@ static void run(void *arg)
         lv_indev_set_read_cb(finger, finger_read);
     }
     ui_unlock();
-    if (!strncmp(wall_version(), "pr", 2)) on_ui(where_setup);
+    on_ui(where_setup);
     on_ui(home);
     wait_ms(1500);
 
@@ -792,23 +861,14 @@ static void run(void *arg)
     on_ui(home);
     wait_ms(1500);
 
+    views_round(false);
+    on_ui(next_view);
+    wait_ms(1200);
     from_here(10);
-    drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
-    wait_ms(1200);
-    say("A swipe to a view");
-    from_here(10);
-    drag(WALL_W / 4, WALL_H / 2, WALL_W * 3 / 4, WALL_H / 2, 200);
-    wait_ms(1200);
-    say("A swipe back");
-    /* and once more: the first time, the view's letters are drawn from their outlines */
-    from_here(10);
-    drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
-    wait_ms(1200);
-    say("A swipe to the view again");
-    drag(WALL_W / 4, WALL_H / 2, WALL_W * 3 / 4, WALL_H / 2, 200);
-    wait_ms(1200);
     on_ui(home);
-    wait_ms(800);
+    wait_ms(1200);
+    say("Back to the wall");
+    views_round(true);
 
     /* the wall as it stands, all of it, ten times: a photo copied and the text over it, a whole screen sent */
     from_here(10);
@@ -823,33 +883,48 @@ static void run(void *arg)
     wait_ms(7000);   /* fetched, unpacked and faded in */
     say("The next photo");
 
+    /* the wall at rest: the photo by itself (decoded again, shaded for that, faded in) and back at a touch (there
+     * at once), then the night's clock and the wall again */
+    from_here(10);
+    on_ui(frame_on);
+    wait_ms(2500);
+    say("The photo frame begins");
+    from_here(10);
+    on_ui(rest_off);
+    wait_ms(1500);
+    say("The photo frame ends");
+    from_here(10);
+    on_ui(night_on);
+    wait_ms(1500);
+    say("The night's clock comes");
+    from_here(10);
+    on_ui(rest_off);
+    wait_ms(1200);
+    say("The night's clock goes");
+
 #if defined(WALL_BOARD_WAVESHARE7B)
-    if (!strncmp(wall_version(), "pr", 2)) {
-        on_ui(quarter);
-        wait_ms(700);
-        on_ui(whole);
-        wait_ms(500);
-        on_ui(quarter_other);
-        wait_ms(700);
-        on_ui(whole);
-        wait_ms(500);
-        on_ui(upright);
-        wait_ms(700);
-        ESP_LOGI(TAG, "stood on its side both ways for a moment and back");
-    }
+    on_ui(quarter);
+    wait_ms(700);
+    on_ui(whole);
+    wait_ms(500);
+    on_ui(quarter_other);
+    wait_ms(700);
+    on_ui(whole);
+    wait_ms(500);
+    on_ui(upright);
+    wait_ms(700);
+    ESP_LOGI(TAG, "stood on its side both ways for a moment and back");
 #endif
 
-    /* Settings once more, as it is left open for the result to be read: by now a view's parts are kept and the
-     * memory inside is at its shortest */
+    /* Settings once more: by now a view's parts are kept and the memory inside is at its shortest */
     on_ui(settings_again);
     wait_ms(1000);
     mem_say("at the end");
     probe_say("at the end");
     heap_caps_free(far);
     far = NULL;
-    fresh = true;
-    running = false;   /* before Settings is put together again: it shows the result only when the measuring is over */
-    on_ui(settings_again);
+    on_ui(home);   /* the wall is left as it was found */
+    running = false;
     ESP_LOGI(TAG, "done");
     vTaskDelete(NULL);
 }
@@ -866,14 +941,3 @@ bool bench_running(void)
     return running;
 }
 
-bool bench_fresh(void)
-{
-    bool was = fresh;
-    fresh = false;
-    return was;
-}
-
-const char *bench_result(void)
-{
-    return result ? result : "";
-}

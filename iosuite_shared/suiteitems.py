@@ -52,6 +52,7 @@ log = logging.getLogger("iosuite_shared.suiteitems")
 _pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="suiteitems")
 TZ = re.compile(r"[A-Za-z0-9_+\-/]{1,64}")
 MAX_N = 50
+KIND_MOST = 240  # a tile's kind: a word, or as ioPix's a dozen albums by their ids
 
 
 class Unavailable(Exception):
@@ -219,5 +220,5 @@ def router(auth, provider: Provider) -> APIRouter:
         @r.get("/api/suite/tile", dependencies=[access.signed_in])
         async def suite_tile(request: Request, tz: str = "", n: int = 0, kind: str = ""):
             """What the start page's tile shows of this app, for you."""
-            return await run(request, provider.tile, zone(tz), max(0, min(n, MAX_N)), kind[:20])
+            return await run(request, provider.tile, zone(tz), max(0, min(n, MAX_N)), kind[:KIND_MOST])
     return r

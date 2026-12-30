@@ -1,0 +1,26 @@
+{
+ "enabled": true,
+ "rooms": [
+  {
+   "id": "attic",
+   "name": "Attic",
+   "count": 0
+  },
+  {
+   "id": "bedroom",
+   "name": "Bedroom",
+   "count": 1
+  },
+  {
+   "id": "kitchen",
+   "name": "Kitchen",
+   "count": 8
+  },
+  {
+   "id": "living_room",
+   "name": "Living room",
+   "count": 6
+  }
+ ],
+ "canEdit": true
+}

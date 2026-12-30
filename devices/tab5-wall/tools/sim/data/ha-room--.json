@@ -1,0 +1,56 @@
+{
+ "enabled": true,
+ "id": "-",
+ "name": "",
+ "live": false,
+ "items": [
+  {
+   "id": "scene.movie",
+   "domain": "scene",
+   "name": "Movie night",
+   "state": "unknown",
+   "text": "Tap to run",
+   "unit": "",
+   "on": null,
+   "class": "",
+   "icon": "",
+   "control": true,
+   "changed": null,
+   "own": true,
+   "canTap": true,
+   "tap": true
+  },
+  {
+   "id": "input_boolean.guests",
+   "domain": "input_boolean",
+   "name": "Guests",
+   "state": "off",
+   "text": "Off",
+   "unit": "",
+   "on": false,
+   "class": "",
+   "icon": "",
+   "control": false,
+   "changed": null,
+   "own": true,
+   "canTap": true,
+   "tap": true
+  },
+  {
+   "id": "script.goodnight",
+   "domain": "script",
+   "name": "Good night",
+   "state": "off",
+   "text": "",
+   "unit": "",
+   "on": false,
+   "class": "",
+   "icon": "",
+   "control": false,
+   "changed": null,
+   "own": false,
+   "canTap": true,
+   "tap": true
+  }
+ ]
+}

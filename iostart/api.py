@@ -391,17 +391,34 @@ def wall_days(request: Request, tz: str = "", start: str = "", days: int = 42):
 
 @router.get("/api/wall/devices", dependencies=[access.signed_in])
 def wall_devices(request: Request):
-    """The person's wall displays of their own, each with the calendars it shows when it has a choice of its own:
+    """The person's wall displays of their own, each with what it shows when it has a choice of its own:
     {devices: [{id, name, calendars: null (as the person's, Customize) or {off: [family calendars left out], on:
-    [calendars of their own shown]}}]}."""
+    [calendars of their own shown]}, photos: null (as the person's) or as the setup's wallPhotos}]}."""
     return {"devices": wall.devices(request.state.user)}
 
 
 @router.put("/api/wall/devices/{device}", dependencies=[access.signed_in])
 async def wall_device(device: int, request: Request):
-    """Body: {calendars: null or {off, on}}: the calendars that one wall display shows. The list again."""
+    """Body: {calendars: null or {off, on}} and/or {photos: null or as the setup's wallPhotos}: what that one wall
+    display shows; a choice not named stays. The list again."""
     b = await json_body(request)
     return await run_in_threadpool(_wall, wall.set_device, request.state.user, device, b)
+
+
+@router.get("/api/wall/photos", dependencies=[access.signed_in])
+def wall_photos(request: Request):
+    """What a wall display's photos can come from, for choosing on the display: {photos: the choice of the display
+    that asks (rediscover, onthisday, favorites, or album:<id> and smart:<id> joined by commas) or null (as the
+    person's), person: what it shows without one, albums: [{id, name, n}], smart: [{id, name}]}."""
+    return _wall(wall.photos, request)
+
+
+@router.put("/api/wall/photos", dependencies=[access.signed_in])
+async def wall_photos_set(request: Request):
+    """Body: {photos: null or a choice as above}: the photos of the wall display that asks (403 for a browser,
+    whose photos are the person's, in Customize). The answer of the GET again."""
+    b = await json_body(request)
+    return await run_in_threadpool(_wall, wall.set_photos, request, b)
 
 
 @router.get("/api/wall/photo/{photo_id}.jpg", dependencies=[access.signed_in])

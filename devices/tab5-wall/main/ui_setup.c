@@ -282,7 +282,10 @@ static void on_addr_next(lv_event_t *e)
     }
     lv_label_set_text_fmt(addr_status, "Asking %s…", j->base);
     lv_obj_set_style_text_color(addr_status, DIM, 0);
-    feed_run(check_job, j);
+    if (!feed_run(check_job, j)) {
+        free(j);
+        lv_label_set_text(addr_status, "Busy just now. Try again.");
+    }
 }
 
 static void on_addr_back(lv_event_t *e)
@@ -489,7 +492,10 @@ static void on_pw_go(lv_event_t *e)
     lv_textarea_set_text(pw_ta, "");
     lv_label_set_text(pw_status, "Signing in…");
     lv_obj_set_style_text_color(pw_status, DIM, 0);
-    feed_run(password_job, j);
+    if (!feed_run(password_job, j)) {
+        free(j);
+        lv_label_set_text(pw_status, "Busy just now. Try again.");
+    }
 }
 
 static void on_name_ready(lv_event_t *e)

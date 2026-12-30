@@ -13,6 +13,13 @@ dependencies:
     version: "~1.0.3"
     rules:
       - if: "$WALL_BOARD == waveshare7b"
+  # the wake word "Jarvis" (voice.c), where it is built. 2.3.1: the last version that asks for nothing but the two
+  # small libraries below it (later ones bring esp-dl and a cJSON of their own, beside ESP-IDF's)
+  espressif/esp-sr:
+    version: "2.3.1"
+    rules:
+      - if: "$WALL_BOARD == waveshare7b"
+      - if: "$WALL_CHIP != rev3"
   lvgl/lvgl: "~9.3.0"
   # Wi-Fi through the ESP32-C6: the versions M5Stack's own firmware uses with the C6's ESP-Hosted 1.4 firmware
   espressif/esp_hosted: "1.4.0"

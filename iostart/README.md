@@ -83,7 +83,8 @@ this day, last night's sleep…).
   next hours, and today's and the coming days' events with the birthdays, each with its place ("6:00 PM Dinner @ Nan
   Xiang Dumpling", the part before the first comma). Behind the photos, and instead of them without ioPix, a sky in
   the colours of the hour and the weather. Customize › Wall picks the background (photos, the sky or black), which photos
-  (as the photo strip, Rediscover, On this day, your ioPix favorites or one ioPix album), how often the photo changes
+  (as the photo strip, Rediscover, On this day, your ioPix favorites, or the ioPix albums and smart albums you tick,
+  up to twelve together; a wall display of its own can pick its own in its Settings), how often the photo changes
   and which calendars are on it (a wall is read by everyone who walks by: the family's calendars have a tick to
   begin with, one's own do not, and a calendar without its tick is left off the page's wall and off a display of its
   own. Under the list, one wall display of its own can have calendars
@@ -197,7 +198,7 @@ this day, last night's sleep…).
   at the wall shows within a second; without the
   websocket (HA_FEED=0) the states come in one call kept five seconds.
 - **A wall display's own Home page**: a wall display (the [ioWall](https://github.com/avandeputte/iosuite-apps/tree/main/iowall)
-  tablet) has a Home page of its own (`/api/ha/display`, kept by the app password it signed in with): the rooms it
+  tablet, the [Tab5 and 7B displays](../devices/tab5-wall/)) has a Home page of its own (`/api/ha/display`, kept by the app password it signed in with): the rooms it
   shows whole, and single things from any other room or from none, so a display that hangs between two rooms has
   things of both. The rooms are Home Assistant's own areas, with what it has in each (`/api/ha/rooms`), so there is no
   second list to keep: a whole room shows what people use of its area (the lights, the thermostat, the players, the
@@ -218,8 +219,9 @@ this day, last night's sleep…).
   shows what Home Assistant heard and what it answers, and reads the answer aloud; the search box offers "Ask" for
   what is typed there ("turn off the kitchen lights": Enter asks). The server is the bridge: it runs the question
   through Home Assistant's Assist pipeline over its websocket with the one token (`POST /api/ha/assist` for words,
-  `POST /api/ha/assist/audio` for 16-bit mono sound, raw or a WAV file), so anything that can post sound here can ask,
-  the wall display's firmware in time too. A device that listens for a wake word by itself sends the sound from the
+  `POST /api/ha/assist/audio` for 16-bit mono sound, raw or a WAV file), so anything that can post sound here can ask:
+  the wall display's firmware does, after its wake word (`format=wav` has the answer said as a WAV file, for a device
+  that decodes no MP3). A device that listens for a wake word by itself sends the sound from the
   wake word on and names it (`?wake=hey jarvis`): the words are made first, and only when the wake word is among
   them is what came after it asked, so talk that only sounded like the wake word is neither answered nor acted on. Assist reaches whatever is exposed to Assist in Home Assistant, not only
   the entities picked for the card. Settings › Home page: on or off, which assistant answers, answers aloud or not.

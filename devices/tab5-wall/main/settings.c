@@ -12,6 +12,10 @@
 
 wall_settings_t S;
 uint32_t VIEWS_OFF;
+uint8_t FRAME_MIN = 10, NIGHT_WALL;
+uint32_t ALARM_DAY[ALARMS];
+uint8_t VOICE_ON;
+bool VOICE_STOPPED;
 
 static void defaults(void)
 {
@@ -45,6 +49,15 @@ void settings_load(void)
     }
     /* a bit per view, in ui_views.c's order; the key is of the four views there are since money and health went */
     if (nvs_get_u32(h, "views_hid", &VIEWS_OFF) != ESP_OK) VIEWS_OFF = 0;
+    if (nvs_get_u8(h, "voice", &VOICE_ON) != ESP_OK) VOICE_ON = 0;
+    if (nvs_get_u8(h, "frame_min", &FRAME_MIN) != ESP_OK) FRAME_MIN = 10;
+    if (nvs_get_u8(h, "night_wall", &NIGHT_WALL) != ESP_OK) NIGHT_WALL = 0;
+    size_t days = sizeof ALARM_DAY;
+    if (nvs_get_blob(h, "alarm_day", ALARM_DAY, &days) != ESP_OK || days != sizeof ALARM_DAY) memset(ALARM_DAY, 0, sizeof ALARM_DAY);
+    if (VOICE_ON == 2) {   /* the last run stopped while the microphone was starting: not again by itself */
+        VOICE_ON = 0;
+        VOICE_STOPPED = true;
+    }
     wall_settings_t got;
     size_t n = sizeof got;
     if (nvs_get_blob(h, "cfg", &got, &n) == ESP_OK && n == sizeof got && got.version == CFG_VERSION) {
@@ -63,7 +76,7 @@ void settings_load(void)
  * on at once, and what a switch, a slider let go and a row of chips set one after another goes out in as few writes
  * as it takes. */
 static TaskHandle_t saver;
-static volatile bool cfg_due, views_due;
+static volatile bool cfg_due, views_due, voice_due, days_due, rest_due;
 
 static void write_now(void)
 {
@@ -82,6 +95,21 @@ static void write_now(void)
         views_due = false;
         nvs_set_u32(h, "views_hid", VIEWS_OFF);
     }
+    if (voice_due) {
+        voice_due = false;
+        nvs_set_u8(h, "voice", VOICE_ON);
+    }
+    if (rest_due) {
+        rest_due = false;
+        nvs_set_u8(h, "frame_min", FRAME_MIN);
+        nvs_set_u8(h, "night_wall", NIGHT_WALL);
+    }
+    if (days_due) {
+        days_due = false;
+        static uint32_t days[ALARMS];
+        memcpy(days, ALARM_DAY, sizeof days);
+        nvs_set_blob(h, "alarm_day", days, sizeof days);
+    }
     nvs_commit(h);
     nvs_close(h);
 }
@@ -90,7 +118,7 @@ static void save_loop(void *arg)
 {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        while (cfg_due || views_due) write_now();
+        while (cfg_due || views_due || voice_due || days_due || rest_due) write_now();
     }
 }
 
@@ -114,6 +142,27 @@ void settings_save_views(void)
     else write_now();
 }
 
+void settings_save_rest(void)
+{
+    rest_due = true;
+    if (saver) xTaskNotifyGive(saver);
+    else write_now();
+}
+
+void settings_save_voice(void)
+{
+    voice_due = true;
+    if (saver) xTaskNotifyGive(saver);
+    else write_now();
+}
+
+void settings_save_days(void)
+{
+    days_due = true;
+    if (saver) xTaskNotifyGive(saver);
+    else write_now();
+}
+
 void settings_forget_sign_in(void)
 {
     S.token[0] = 0;
@@ -127,4 +176,11 @@ void settings_reset(void)
     settings_save();
     VIEWS_OFF = 0;
     settings_save_views();
+    VOICE_ON = 0;
+    settings_save_voice();
+    FRAME_MIN = 10;
+    NIGHT_WALL = 0;
+    settings_save_rest();
+    memset(ALARM_DAY, 0, sizeof ALARM_DAY);
+    settings_save_days();
 }

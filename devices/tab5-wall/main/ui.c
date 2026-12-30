@@ -74,6 +74,8 @@ static const lv_font_t *font_of(int kind, int px)
     f->get_glyph_dsc = glyph_dsc;
     if (nfonts < (int)(sizeof fonts / sizeof fonts[0])) {
         fonts[nfonts++] = (font_slot_t){kind, px, f};
+    } else {
+        ESP_LOGE(TAG_WALL, "more sizes of letters than are kept: %d px is made anew each time", px);
     }
     return f;
 }
@@ -186,6 +188,8 @@ void ui_apply_brightness(void)
     bright_shown = want;
 }
 
+bool ui_night(void) { return night_now() && esp_timer_get_time() > woken_until; }
+
 bool ui_screen_dark(void)
 {
     return bright_shown == 0;
@@ -213,7 +217,9 @@ static void toast_gone(lv_timer_t *t)
     toast_timer = NULL;
 }
 
-void ui_toast(const char *text)
+void ui_toast(const char *text) { ui_toast_ms(text, 3500); }
+
+void ui_toast_ms(const char *text, int ms)
 {
     if (!toast) {
         toast = lv_label_create(lv_layer_top());
@@ -233,7 +239,7 @@ void ui_toast(const char *text)
     lv_obj_move_foreground(toast);
     lv_obj_align(toast, LV_ALIGN_BOTTOM_MID, 0, -P(40));
     if (toast_timer) lv_timer_delete(toast_timer);
-    toast_timer = lv_timer_create(toast_gone, 3500, NULL);
+    toast_timer = lv_timer_create(toast_gone, ms, NULL);
     lv_timer_set_repeat_count(toast_timer, 1);
 }
 
@@ -243,6 +249,7 @@ static void tick(lv_timer_t *t)
 {
     alarm_tick();
     ui_wall_tick();
+    ui_rest_tick();
     static int n;
     if (++n % 10 == 0) {
         ui_apply_brightness();
@@ -255,6 +262,7 @@ static void on_any_press(lv_event_t *e)
 {
     bool was_dark = ui_screen_dark();
     ui_wake();
+    if (ui_rest_touched()) was_dark = true;   /* a photo frame, the night's clock: the touch brings the wall back, no more */
     if (was_dark) {
         lv_indev_t *in = lv_indev_active();
         if (in) lv_indev_wait_release(in);
@@ -379,6 +387,165 @@ const lv_image_dsc_t *kit_icon(int kind, int px)
     }
     *at = im;
     return im;
+}
+
+/* ------------------------------------------------------------------ parts that draw themselves
+
+A part with many small things in it (the days of a month, the hours of the weather) draws them itself, in its
+LV_EVENT_DRAW_MAIN, with these: as LVGL's own parts they would be hundreds, made anew whenever what they say changes. */
+
+/* as much of a line as fits in w, with "…" after it when that is not all */
+void kit_fit(char *out, size_t size, const char *s, const lv_font_t *f, int w)
+{
+    strlcpy(out, s, size);
+    size_t len = strlen(out);
+    if (lv_text_get_width(out, len, f, 0) <= w) return;
+    int dots = lv_text_get_width("…", 3, f, 0);
+    size_t at = 0, good = 0;
+    while (at < len) {
+        size_t next = at + 1;
+        while (next < len && ((unsigned char)out[next] & 0xC0) == 0x80) next++;
+        if (next + 4 > size || lv_text_get_width(out, next, f, 0) + dots > w) break;
+        good = at = next;
+    }
+    while (good && out[good - 1] == ' ') good--;
+    strcpy(out + good, "…");
+}
+
+/* one line of text (it stays where it is until the frame is drawn), in a box w wide from x, y */
+void kit_draw_text(lv_layer_t *layer, const lv_font_t *f, lv_color_t c, lv_opa_t opa, const char *t, int x, int y, int w, lv_text_align_t align)
+{
+    lv_draw_label_dsc_t d;
+    lv_draw_label_dsc_init(&d);
+    d.font = f;
+    d.color = c;
+    d.opa = opa;
+    d.text = t;
+    d.align = align;
+    d.flag = LV_TEXT_FLAG_EXPAND;   /* one line: never broken */
+    lv_area_t a = {x, y, x + w - 1, y + lv_font_get_line_height(f) - 1};
+    lv_draw_label(layer, &d, &a);
+}
+
+void kit_draw_fill(lv_layer_t *layer, lv_color_t c, lv_opa_t opa, int radius, int x, int y, int w, int h)
+{
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color = c;
+    d.bg_opa = opa;
+    d.radius = radius;
+    lv_area_t a = {x, y, x + w - 1, y + h - 1};
+    lv_draw_rect(layer, &d, &a);
+}
+
+/* A view's cards and tiles are see-through, and what is behind a view is a photo darkened for it. Mixing the two is
+ * a pixel of the photo read, mixed and written for every pixel of every card at every redraw: measured on the 7B, 40
+ * ms for a screen of it, when the same pixels are filled with one colour in 9. So over that photo a see-through
+ * colour is drawn as the one colour it has over the photo's mean: a card is then as dark as it was, of the photo's
+ * own tint, and without the little of the photo that showed through it. Over the sky nothing changes. */
+#define GLASSES 8
+typedef struct {
+    lv_color_t c;
+    lv_opa_t opa;
+    lv_style_t style;
+} glass_t;
+static glass_t glasses[GLASSES];
+static int nglasses;
+static bool far_on;
+static lv_color_t far_mean;
+
+lv_color_t kit_over(lv_color_t c, lv_opa_t opa, lv_opa_t *is)
+{
+    if (!far_on || opa >= LV_OPA_COVER) {
+        *is = opa;
+        return c;
+    }
+    *is = LV_OPA_COVER;
+    return lv_color_mix(c, far_mean, opa);
+}
+
+static void glass_set(glass_t *g)
+{
+    lv_opa_t is;
+    lv_color_t c = kit_over(g->c, g->opa, &is);
+    lv_style_set_bg_color(&g->style, c);
+    lv_style_set_bg_opa(&g->style, is);
+}
+
+lv_style_t *kit_glass(lv_color_t c, lv_opa_t opa)
+{
+    for (int i = 0; i < nglasses; i++) {
+        if (lv_color_eq(glasses[i].c, c) && glasses[i].opa == opa) return &glasses[i].style;
+    }
+    if (nglasses == GLASSES) {
+        ESP_LOGE(TAG_WALL, "more see-through colours than are kept");
+        return &glasses[0].style;
+    }
+    glass_t *g = &glasses[nglasses++];
+    g->c = c;
+    g->opa = opa;
+    lv_style_init(&g->style);
+    glass_set(g);
+    return &g->style;
+}
+
+void kit_far(const lv_color_t *mean)
+{
+    bool on = mean != NULL;
+    if (on == far_on && (!on || lv_color_eq(*mean, far_mean))) return;
+    far_on = on;
+    if (on) far_mean = *mean;
+    for (int i = 0; i < nglasses; i++) {
+        glass_set(&glasses[i]);
+        lv_obj_report_style_change(&glasses[i].style);
+    }
+}
+
+void kit_draw_glass(lv_layer_t *layer, lv_color_t c, lv_opa_t opa, int radius, int x, int y, int w, int h)
+{
+    lv_opa_t is;
+    c = kit_over(c, opa, &is);
+    kit_draw_fill(layer, c, is, radius, x, y, w, h);
+}
+
+/* A badge for each member of the family an event is for, in their colour: the first name, or its first letter when
+ * they are many. Returns how wide they are together; nothing, and 0, when it is nobody's. */
+int kit_badges(lv_obj_t *parent, const wall_event_t *ev, int size)
+{
+    if (!ev->nwho) return 0;
+    int wide = 0;
+    lv_obj_t *r = lv_obj_create(parent);
+    lv_obj_remove_style_all(r);
+    lv_obj_set_size(r, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(r, P(6), 0);
+    for (int i = 0; i < ev->nwho; i++) {
+        lv_color_t c = ev->who[i].has_color ? color_hex(ev->who[i].color) : lv_color_hex(0x3f86c9);
+        bool light = 299 * c.red + 587 * c.green + 114 * c.blue > 153000;
+        char name[32];
+        const char *from = ev->who[i].name;
+        while (*from == ' ') from++;
+        strlcpy(name, from, sizeof name);
+        if (ev->nwho > 3) {
+            size_t n = name[0] ? 1 : 0;
+            while (n && n < 4 && ((unsigned char)name[n] & 0xC0) == 0x80) n++;
+            name[n] = 0;
+            if (n == 1 && name[0] >= 'a' && name[0] <= 'z') name[0] = (char)(name[0] - 32);
+        } else {
+            char *sp = strchr(name, ' ');
+            if (sp) *sp = 0;
+        }
+        lv_obj_t *l = kit_label(r, font_bold(size), light ? lv_color_hex(0x14181f) : lv_color_white(), name);
+        lv_obj_set_style_bg_color(l, c, 0);
+        lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(l, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_pad_hor(l, P(size * 11 / 20), 0);
+        lv_obj_set_style_pad_ver(l, P(2), 0);
+        wide += (i ? P(6) : 0) + lv_text_get_width(name, strlen(name), font_bold(size), 0) + 2 * P(size * 11 / 20);
+    }
+    return wide;
 }
 
 lv_obj_t *kit_button(lv_obj_t *p, const char *text, lv_event_cb_t cb, void *ud, bool primary)
@@ -916,14 +1083,3 @@ void ui_frames_beside(uint32_t us, uint32_t px)
     if (px >= frames.from) frames.sum.beside += us;
 }
 
-void ui_frames_text(char *out, size_t n)
-{
-    const ui_frames_t *f = &frames.sum;
-    if (!f->n) {
-        strlcpy(out, "Nothing large drawn yet", n);
-        return;
-    }
-    unsigned all = (f->all / f->n + 500) / 1000, sending = (f->sending / f->n + 500) / 1000;
-    snprintf(out, n, "%u large redraws · %u ms each (%u drawing, %u sending) · the slowest %u ms", (unsigned)f->n, all,
-             all > sending ? all - sending : 0, sending, (unsigned)((f->worst + 500) / 1000));
-}

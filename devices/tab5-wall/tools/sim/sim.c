@@ -10,6 +10,8 @@
 #include "src/draw/lv_draw_private.h"
 #include "src/draw/sw/blend/lv_draw_sw_blend_private.h"
 #include "wall.h"
+#include "wall_blend.h"
+#include "ui_home.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -17,13 +19,12 @@
 #include "driver/jpeg_decode.h"
 
 int sim_quiet = 1, sim_notified;
-/* what a run of the board's own measuring leaves in Settings (bench.c) */
-static const char *sim_bench = "Settings opens: 2 frames of 100% of the screen, 80.1 ms each (61.0 drawing, 19.1 sending), the slowest 120\n"
-                               "Settings scrolled: 150 frames of 61% of the screen, 44.8 ms each (30.1 drawing, 14.7 sending), the slowest 61";
 static uint32_t now_ms = 1000;
 static lv_display_t *disp;
 static lv_indev_t *indev;
 static uint16_t *fb;            /* what the panel shows */
+static uint16_t *seen[8];       /* each view as it was when first swiped to */
+static int nseen;
 static int touch_x, touch_y;
 static bool touch_down;
 
@@ -46,6 +47,9 @@ void __wrap_lv_draw_sw_blend(lv_draw_task_t *t, const lv_draw_sw_blend_dsc_t *ds
         bool plain = dsc->opa >= LV_OPA_MAX && !dsc->mask_buf;
         if (dsc->src_buf) {
             bool alpha = dsc->src_color_format != LV_COLOR_FORMAT_RGB565 && dsc->src_color_format != LV_COLOR_FORMAT_RGB888;
+            /* the photo under one that fades in is not copied by the firmware's own drawing (wall_blend.h) */
+            bool left = plain && wall_fade.on && (const uint8_t *)dsc->src_buf >= wall_fade.under && (const uint8_t *)dsc->src_buf < wall_fade.under + wall_fade.size;
+            if (left) n = 0;
             if (plain && !alpha) C.copy += n; else C.blend += n;
         } else if (plain) C.fill += n;
         else C.blend += n;
@@ -127,12 +131,26 @@ BaseType_t xQueueReceive(QueueHandle_t q, void *item, TickType_t t) { return pdF
 /* settings.c */
 wall_settings_t S;
 uint32_t VIEWS_OFF;
+uint32_t ALARM_DAY[ALARMS];
 int sim_saves;
 void settings_load(void) {}
 void settings_save(void) { sim_saves++; }
 void settings_save_views(void) { sim_saves++; }
+void settings_save_days(void) { sim_saves++; }
 void settings_forget_sign_in(void) {}
 void settings_reset(void) {}
+
+/* voice.c: as on a board that listens, switched on */
+uint8_t VOICE_ON = 1;
+bool VOICE_STOPPED;
+void settings_save_voice(void) { sim_saves++; }
+uint8_t FRAME_MIN = 10, NIGHT_WALL;
+void settings_save_rest(void) { sim_saves++; }
+void voice_start(void) {}
+bool voice_built(void) { return true; }
+void voice_set(bool on) { VOICE_ON = on; }
+void voice_ask(void) {}
+void voice_text(char *out, size_t n) { snprintf(out, n, "Listening"); }
 
 /* net.c */
 net_state_t net_state(void) { return NET_UP; }
@@ -142,13 +160,10 @@ int net_scan(net_ap_t *out, int max) { return 0; }
 void net_init(void) {}
 void net_connect(const char *ssid, const char *pass) {}
 bool clock_is_set(void) { return true; }
+bool clock_from_network(void) { return true; }
 void clock_set_zone(const char *posix) {}
 
 /* ota.c */
-void bench_start(int after_ms) {}
-bool bench_running(void) { return false; }
-bool bench_fresh(void) { return false; }
-const char *bench_result(void) { return sim_bench; }
 void ota_start(void) {}
 void ota_check_now(bool install) {}
 ota_state_t ota_state(void) { return OTA_NONE; }
@@ -175,6 +190,8 @@ static char *slurp(const char *name, size_t *len)
 
 int sim_requests;
 const char *sim_feed_file = "feed.json";
+const char *sim_home_file = "ha-display.json";
+const char *sim_timers_file;   /* the family's timers; NULL: a start page that has none to tell of */
 api_resp_t api_request_auth(const char *method, const char *path, const char *body, size_t max, const char *base, const char *authorization)
 {
     api_resp_t r = {0};
@@ -183,13 +200,58 @@ api_resp_t api_request_auth(const char *method, const char *path, const char *bo
     if (!strncmp(path, "/api/wall/feed", 14)) strcpy(name, sim_feed_file);
     else if (!strncmp(path, "/api/wall/photo/", 16)) strcpy(name, "feed.json");   /* any bytes: the decoder here makes its own picture */
     else if (!strcmp(path, "/api/trmnl")) strcpy(name, "trmnl.json");
+    else if (!strcmp(path, "/api/weather")) strcpy(name, "weather-full.json");
+    else if (!strcmp(path, "/api/news")) strcpy(name, "news-feeds.json");
+    else if (!strncmp(path, "/api/news/items?", 16)) strcpy(name, "news.json");
+    else if (!strncmp(path, "/api/news/items/", 16)) strcpy(name, "news-item.json");
     else if (!strncmp(path, "/api/trmnl/", 11)) {
         snprintf(name, sizeof name, "%s", path + 11);
         char *q = strchr(name, '?');
         if (q) *q = 0;
         strcat(name, ".json");
     }
-    if (!strcmp(method, "POST")) { r.status = 200; r.body = strdup("{}"); r.len = 2; return r; }
+    else if (!strcmp(path, "/api/timers") && !strcmp(method, "GET") && sim_timers_file) strcpy(name, sim_timers_file);
+    /* six weeks of the calendar from a day: a file for the weeks the script turns to, and weeks with nothing on */
+    else if (!strncmp(path, "/api/wall/days?start=", 21)) {
+        snprintf(name, sizeof name, "days-%.10s.json", path + 21);
+        r.body = slurp(name, &r.len);
+        if (!r.body) { r.body = strdup("{\"days\":[],\"more\":0}"); r.len = strlen(r.body); }
+        r.status = 200;
+        return r;
+    }
+    /* the display's photos: what there is to choose from, with the choice as it was last sent */
+    else if (!strcmp(path, "/api/wall/photos")) {
+        static char chosen[320];
+        if (!strcmp(method, "PUT")) {
+            const char *v = body ? strstr(body, "\"photos\":\"") : NULL;
+            chosen[0] = 0;
+            if (v) snprintf(chosen, sizeof chosen, "%.*s", (int)strcspn(v + 10, "\""), v + 10);
+        }
+        size_t n;
+        char *all = slurp("wall-photos.json", &n), *at = all ? strstr(all, "\"photos\": null") : NULL;
+        if (at && chosen[0]) {
+            r.body = malloc(n + sizeof chosen);
+            r.len = (size_t)sprintf(r.body, "%.*s\"photos\": \"%s\"%s", (int)(at - all), all, chosen, at + 14);
+            free(all);
+        } else {
+            r.body = all;
+            r.len = n;
+        }
+        r.status = r.body ? 200 : 404;
+        if (!r.body) r.body = strdup("");
+        return r;
+    }
+    /* the house: what this display shows (the same after it is chosen anew), the rooms, one room */
+    else if (!strcmp(path, "/api/ha/display")) strcpy(name, sim_home_file);
+    else if (!strcmp(path, "/api/ha/rooms")) strcpy(name, "ha-rooms.json");
+    else if (!strncmp(path, "/api/ha/rooms/", 14)) {
+        snprintf(name, sizeof name, "ha-room-%s", path + 14);
+        char *q = strchr(name, '?');
+        if (q) *q = 0;
+        strcat(name, ".json");
+    }
+    if (!strcmp(method, "PUT") && !strcmp(path, "/api/ha/display")) sim_home_file = "ha-display.json";
+    if (!strcmp(method, "POST") || !strcmp(path, "/api/ha/taps")) { r.status = 200; r.body = strdup("{}"); r.len = 2; return r; }
     r.body = name[0] ? slurp(name, &r.len) : NULL;
     r.status = r.body ? 200 : 404;
     if (!r.body) { r.body = strdup(""); strcpy(r.why, "The start page answered 404"); }
@@ -287,7 +349,13 @@ static void step(void)
     now_ms += 5;
 }
 
-static void run(int ms) { for (int i = 0; i < ms / 5; i++) step(); }
+static void run(int ms)
+{
+    for (int i = 0; i < ms / 5; i++) {
+        step();
+        if (reframe) photo_reframe();   /* the photos' task, here */
+    }
+}
 
 static void tap(int x, int y)
 {
@@ -356,6 +424,49 @@ static void center(lv_obj_t *o, int *x, int *y)
     lv_obj_get_coords(o, &a);
     *x = (a.x1 + a.x2) / 2;
     *y = (a.y1 + a.y2) / 2;
+}
+
+/* the label that says this, on the ringing screen, in a panel, then on the screen under it; nth: the one after that
+ * many others */
+static lv_obj_t *find_text(const char *text, int nth)
+{
+    lv_obj_t *tops[3] = {lv_layer_sys(), kit_panel_open() ? kit_panel_layer() : lv_layer_top(), lv_screen_active()};
+    for (int t = 0; t < 3; t++) {
+        lv_obj_t *l;
+        for (int i = 0;; i++) {
+            int skip = i;
+            if (!(l = find_in(tops[t], &lv_label_class, &skip))) break;
+            if (!strcmp(lv_label_get_text(l), text) && nth-- == 0) return l;
+        }
+    }
+    return NULL;
+}
+
+/* a tap on it, or beside it by so much; said when there is no such label, for the script counts on it */
+static bool tap_text(const char *text, int nth, int dx)
+{
+    lv_obj_t *l = find_text(text, nth);
+    if (!l) {
+        printf("!!! no \"%s\" to tap\n", text);
+        return false;
+    }
+    int x, y;
+    center(l, &x, &y);
+    tap(x + dx, y);
+    return true;
+}
+
+/* the corner of a Home tile, where the rest of its thing opens: to the right of its name, at the tile's edge */
+static void tap_corner(const char *name)
+{
+    lv_obj_t *l = find_text(name, 0);
+    if (!l) {
+        printf("!!! no tile \"%s\"\n", name);
+        return;
+    }
+    lv_area_t a;
+    lv_obj_get_coords(l, &a);
+    tap(a.x1 - P(54) + P(285) - P(34), (a.y1 + a.y2) / 2);
 }
 
 static void new_photo(void)
@@ -471,6 +582,58 @@ int main(int argc, char **argv)
         tap(x, y);
         run(400);
     }
+    /* a list that drops down (LVGL draws it through a see-through layer, for its round corners), and one of it picked */
+    lv_obj_t *dd = find(&lv_dropdown_class, 0);
+    if (dd) {
+        center(dd, &x, &y);
+        reset();
+        tap(x, y);
+        run(400);
+        report("the night's first hour dropped down");
+        shot("settings-dropdown");
+        tap(x, y + P(140));
+        run(400);
+        if (lv_dropdown_get_selected(dd) == 0) printf("!!! no hour picked from the list\n");
+        lv_dropdown_set_selected(dd, 0);
+        lv_obj_send_event(dd, LV_EVENT_VALUE_CHANGED, NULL);
+        run(200);
+    }
+    /* the display's own photos: the kinds, the albums and the smart albums of ioPix, two albums picked and one put back */
+    if (tap_text("Choose the albums", 0, 0)) {
+        run(400);
+        report("Photos opens");
+        shot("photos");
+        if (!find_text("As the start page says (2 albums)", 0)) printf("!!! Photos does not say what the start page has\n");
+        tap_text("Art (48)", 0, 0);
+        run(300);
+        tap_text("The dog", 0, 0);
+        run(300);
+        tap_text("Hikes (377)", 0, 0);
+        run(300);
+        tap_text("Art (48)", 0, 0);
+        run(300);
+        shot("photos-picked");
+        tap_text("My favorites", 0, 0);
+        run(300);
+        shot("photos-favorites");
+        tap_text("As the start page says (2 albums)", 0, 0);
+        run(300);
+        reset();
+        ui_show_settings();
+        run(400);
+    }
+    /* what is set once is on a page of its own, reached from the end of Settings */
+    lv_obj_t *open = find_text("Open", 0);
+    if (open) {
+        lv_obj_scroll_to_view_recursive(lv_obj_get_parent(lv_obj_get_parent(open)), LV_ANIM_OFF);   /* its row */
+        run(300);
+        shot("settings-end");
+        reset();
+        tap_text("Open", 0, 0);
+        run(400);
+        report("Wi-Fi and sign-in opens");
+        shot("settings-connection");
+    } else printf("!!! no way to Wi-Fi and sign-in in Settings\n");
     reset();
     kit_close_panel();
     run(300);
@@ -492,9 +655,60 @@ int main(int argc, char **argv)
     run(5000);
     report("Timers open with one running, 5 s");
     shot("timers");
+    /* one of the family's, started elsewhere: listed here within seconds, and gone when it is stopped there */
+    sim_timers_file = "timers.json";
+    run(11000);
+    shot("timers-family");
+    if (!TIMER[1].on || TIMER[1].id != 7) printf("!!! the family's timer is not listed\n");
+    timer_more(1, 60);
+    run(300);
+    sim_timers_file = "timers-none.json";
+    run(9000);
+    if (TIMER[1].on) printf("!!! a timer stopped elsewhere still runs here\n");
+    if (!TIMER[0].on) printf("!!! this display's own timer went with it\n");
+    sim_timers_file = NULL;
     kit_close_panel();
     timer_cancel(0);
     run(1200);
+    /* two timers end one after the other: the first rings with a minute more to give it, not an alarm's snooze; the
+       second waits and rings when the first is stopped */
+    timer_add(2, "Eggs");
+    timer_add(3, "Pasta");
+    run(4500);
+    shot("timer-rings");
+    if (!alarm_ringing() || !find_text("Eggs timer", 0)) printf("!!! the timer that ended does not ring\n");
+    if (!find_text("+1 min", 0) || find_text("Snooze 9 min", 0)) printf("!!! a ringing timer is not offered a minute more\n");
+    alarm_stop();
+    run(1500);
+    if (!alarm_ringing() || !find_text("Pasta timer", 0)) printf("!!! the timer that ended meanwhile does not ring after it\n");
+    alarm_stop();
+    run(1500);
+    if (alarm_ringing() || timer_any()) printf("!!! a timer is left after both rang\n");
+    /* by voice: what was heard after "Jarvis", and what the display did of it (the clock stands at a Monday morning) */
+    {
+        static const struct { const char *heard, *said; } SAID[] = {
+            {"Set a timer for ten minutes for the pasta.", "A timer of 10 minutes for pasta"},
+            {"cancel the timer", "The timer is cancelled"},
+            {"Stop the timer.", "No timer is running"},
+            {"Set an alarm for 6:45 a.m. on weekdays", "An alarm for 6:45 AM on weekdays"},
+            {"set a swim alarm for 7 pm on Friday", "An alarm for 7:00 PM on Friday, swim"},
+            {"what alarms are set", "Alarms: 7:00 AM on weekdays, 6:45 AM on weekdays, 7:00 PM on Friday"},
+            {"cancel the alarm", "Which one? Say its time: 7:00 AM on weekdays, 6:45 AM on weekdays, 7:00 PM on Friday"},
+            {"cancel the 6 45 alarm", "The 6:45 AM alarm is cancelled"},
+            {"cancel the seven pm alarm", "The 7:00 PM alarm is cancelled"},
+            {"turn on the kitchen light", NULL},
+        };
+        for (size_t i = 0; i < sizeof SAID / sizeof SAID[0]; i++) {
+            char said[400];
+            bool here = alarm_by_voice(SAID[i].heard, said, sizeof said);
+            if (here != (SAID[i].said != NULL) || (here && strcmp(said, SAID[i].said))) printf("!!! \"%s\": %s\n", SAID[i].heard, here ? said : "not for the display");
+        }
+        ui_open_alarms();
+        run(300);
+        shot("alarms-by-voice");
+        kit_close_panel();
+        run(200);
+    }
     reset();
     ui_open_add();
     run(300);
@@ -529,28 +743,248 @@ int main(int argc, char **argv)
     reset();
     drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
     run(1500);
-    report("a swipe to the first view");
-    shot("view-calendar");
-    for (int i = 0; i < 5; i++) {
+    report("a swipe to the first view: the house");
+    shot("view-home");
+
+    /* the house: a light tapped, a tile's slider, a thing whole (a purifier, a thermostat, a light, a blind), and
+     * what the display shows chosen anew */
+    reset();
+    tap_text("Counter", 0, 0);
+    run(300);
+    report("a light tapped");
+    reset();
+    {
+        lv_obj_t *sl = find(&lv_slider_class, 0);
+        if (sl) {
+            lv_area_t a;
+            lv_obj_get_coords(sl, &a);
+            drag(a.x1 + (a.x2 - a.x1) * 7 / 10, (a.y1 + a.y2) / 2, a.x1 + (a.x2 - a.x1) / 4, (a.y1 + a.y2) / 2, 300);
+            run(300);
+            report("a light's brightness dragged");
+        }
+    }
+    shot("home-tapped");
+    reset();
+    drag(WALL_W / 2, WALL_H - P(160), WALL_W / 2, P(260), 300);
+    run(1200);
+    report("the house scrolled");
+    shot("home-scrolled");
+    drag(WALL_W / 2, P(260), WALL_W / 2, WALL_H - P(60), 300);
+    run(1200);
+    reset();
+    tap_corner("Purifier");
+    run(400);
+    report("a purifier opens");
+    shot("home-purifier");
+    drag(WALL_W / 2, WALL_H - P(160), WALL_W / 2, P(200), 300);
+    run(1000);
+    shot("home-purifier-scrolled");
+    kit_close_panel();
+    run(200);
+    reset();
+    tap_text("Thermostat", 0, 0);
+    run(400);
+    report("the thermostat opens");
+    shot("home-thermostat");
+    tap_text("+", 0, 0);
+    run(300);
+    tap_text("Cool", 0, 0);
+    run(300);
+    shot("home-thermostat-set");
+    kit_close_panel();
+    run(200);
+    tap_corner("Lamp");
+    run(400);
+    shot("home-light");
+    kit_close_panel();
+    run(200);
+    tap_corner("Blind");
+    run(400);
+    shot("home-blind");
+    kit_close_panel();
+    run(200);
+    reset();
+    tap_text("Choose", 0, 0);
+    run(400);
+    report("Choose opens");
+    shot("home-choose");
+    reset();
+    tap_text("Single things", 1, 0);
+    run(400);
+    report("a room's things");
+    shot("home-room");
+    tap_text("On this display", 2, 0);
+    run(300);
+    tap_text("A tap switches it", 0, 0);
+    run(300);
+    drag(WALL_W / 2, WALL_H - P(160), WALL_W / 2, P(200), 300);
+    run(1000);
+    shot("home-room-scrolled");
+    tap_text("All rooms", 0, 0);
+    run(400);
+    shot("home-choose-again");
+    tap_text("Single things", 3, 0);
+    run(400);
+    shot("home-no-room");
+    kit_close_panel();
+    run(200);
+    /* a display that shows nothing yet */
+    sim_home_file = "ha-display-empty.json";
+    ui_home_fetch(NULL);
+    run(300);
+    shot("home-empty");
+    sim_home_file = "ha-display.json";
+    ui_home_fetch(NULL);
+    run(300);
+
+    for (int i = 0; i < VIEWS && ui_views_showing(); i++) {
         reset();
         drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
         run(1500);
+        if (!ui_views_showing()) break;
         char name[40];
         snprintf(name, sizeof name, "a swipe to view %d", i + 2);
         report(name);
         snprintf(name, sizeof name, "view-%d", i + 2);
         shot(name);
+        seen[nseen] = malloc((size_t)WALL_W * WALL_H * 2);
+        memcpy(seen[nseen++], fb, (size_t)WALL_W * WALL_H * 2);
+        if (i == 2) {
+            /* the headlines: one of the list opened, with its own text when it has come */
+            int x = WALL_W - P(48) - P(200), y = P(150) + P(60);
+            tap(x, y);
+            run(600);
+            shot("news-article");
+            if (!kit_panel_open() || !find_text("The Kitchen Bench", 0)) printf("!!! a headline tapped does not open\n");
+            /* the code to go on with it on a phone, at the article's end */
+            lv_obj_t *code = find(&lv_qrcode_class, 0);
+            if (code) {
+                lv_obj_scroll_to_view_recursive(code, LV_ANIM_OFF);
+                run(300);
+                shot("news-article-code");
+            } else printf("!!! an article without its code\n");
+            kit_close_panel();
+            run(200);
+            tap(P(48) + P(200), P(150) + P(200));
+            run(800);
+            shot("news-lead");
+            if (!kit_panel_open() || !find_text("21 min ago  ·  Dana Whitfield", 0)) printf("!!! the newest one does not open\n");
+            kit_close_panel();
+            run(200);
+        }
+        if (i == 0) {
+            /* the calendar: a day tapped, the month after and the one after that, a day of the month before it,
+               an event opened, one added for a day of the month, and back to the weeks from this one */
+            int cw = (WALL_W - 2 * P(48)) / 7, top = P(150) + P(24), ch = (WALL_H - P(150) - P(56) - P(24)) / 5;
+            tap(P(48) + 6 * cw + cw / 2, top + ch / 2);          /* Saturday the 28th */
+            run(300);
+            shot("month-day");
+            if (!kit_panel_open() || !find_text("Saturday, November 28", 0)) printf("!!! the day tapped does not open\n");
+            if (tap_text("Swim meet", 0, 0)) {
+                run(400);
+                shot("month-event");
+                if (!find_text("Leo", 0)) printf("!!! the event opened does not say whose it is\n");
+                kit_close_panel();
+                run(200);
+            }
+            tap_text(LV_SYMBOL_RIGHT, 0, 0);
+            run(400);
+            shot("month-next");
+            if (strcmp(ui_month_title(), "December 2026")) printf("!!! after the weeks ahead comes %s\n", ui_month_title());
+            tap_text(LV_SYMBOL_RIGHT, 0, 0);
+            run(400);
+            shot("month-six-weeks");
+            if (strcmp(ui_month_title(), "January 2027")) printf("!!! then comes %s\n", ui_month_title());
+            ch = (WALL_H - P(150) - P(56) - P(24)) / 6;
+            tap(P(48) + 4 * cw + cw / 2, top + ch / 2);          /* Thursday, December 31: the month before */
+            run(400);
+            if (strcmp(ui_month_title(), "December 2026")) printf("!!! a day of the month before does not turn to it\n");
+            ch = (WALL_H - P(150) - P(56) - P(24)) / 5;
+            tap(P(48) + 4 * cw + cw / 2, top + 4 * ch + ch / 2);   /* and there it opens */
+            run(400);
+            if (!find_text("New Year's Eve", 0)) printf("!!! the day does not say what is on it\n");
+            if (tap_text("Add an event", 0, 0)) {
+                run(500);
+                shot("month-add");
+                if (!find_text("Thu 31 December", 0)) printf("!!! the event is not added for the day tapped\n");
+                kit_close_panel();
+                run(200);
+            }
+            tap_text(LV_SYMBOL_LEFT, 0, 0);
+            run(400);
+            if (strcmp(ui_month_title(), "November 2026")) printf("!!! a month back is %s\n", ui_month_title());
+            shot("month-back");
+            tap_text("Today", 0, 0);
+            run(400);
+            if (strcmp(ui_month_title(), "Nov 22 – Dec 26")) printf("!!! Today goes to %s\n", ui_month_title());
+        }
     }
+    report("a swipe back to the wall");
+    shot("wall-again");
+    /* every view once more: its parts were kept, and it looks as it did (but for the minute of its clock) */
+    drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
+    run(1500);
+    for (int i = 0; i < nseen && ui_views_showing(); i++) {
+        reset();
+        drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
+        run(1500);
+        if (!ui_views_showing()) break;
+        char name[40];
+        snprintf(name, sizeof name, "a swipe to view %d again", i + 2);
+        report(name);
+        int other = 0;
+        for (int p = 0; p < WALL_W * WALL_H; p++) other += fb[p] != seen[i][p];
+        if (other > WALL_W * WALL_H / 100) {
+            printf("!!! view %d come back to is not as it was: %d pixels differ\n", i + 2, other);
+            snprintf(name, sizeof name, "view-%d-again", i + 2);
+            shot(name);
+        }
+        free(seen[i]);
+    }
+    ui_views_home();
+    run(600);
+    /* the wall at rest: left alone a minute it is a photo frame, and the touch that ends that is not a tap on the
+       wall; in the night's hours it is a large clock */
+    FRAME_MIN = 1;
+    int alerts = FEED->nalerts;
+    FEED->nalerts = 0;   /* while the house has something to say the wall stays */
+    run(62000);
+    shot("frame");
+    if (!ui_rest_framed()) printf("!!! the wall left alone is no photo frame\n");
+    if (!for_frame) printf("!!! the photo frame's photo is shaded as the wall's\n");
+    if (find_text("Week", 0)) printf("!!! the wall's own parts show in the photo frame\n");
+    tap(P(190), P(297));   /* where Week is */
+    run(400);
+    if (ui_rest_framed() || !find_text("TOMORROW", 0)) printf("!!! a touch on the photo frame does not just bring the wall back\n");
+    if (for_frame) printf("!!! back from the photo frame, the photo is not shaded for the wall\n");
+    shot("wall-after-frame");
+    FRAME_MIN = 0;
+    FEED->nalerts = alerts;
+    S.night_from = 9;
+    S.night_to = 11;
+    run(32000);
+    shot("night");
+    /* the wall's own clock says the same under it: the night's is the second of the two */
+    char at[8] = "";
+    for (int m = 0; m < 10 && !find_text(at, 0); m++) snprintf(at, sizeof at, "10:0%d", m);
+    if (!find_text(at, 1)) printf("!!! no clock at night\n");
+    tap(WALL_W / 2, WALL_H / 2);
+    run(400);
+    if (find_text(at, 1)) printf("!!! a touch does not end the night's clock\n");
+    S.night_from = S.night_to = 0;
+    run(1200);
+    reset();
+    drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
+    run(1500);
+    drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
+    run(1500);
     reset();
     fetch_once();
     views_poll();
     run(300);
     report("a feed while a view shows");
-    reset();
-    drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
-    run(1500);
-    report("a swipe back to the wall");
-    shot("wall-again");
+    ui_views_home();
+    run(300);
 
     reset();
     new_photo();
@@ -583,7 +1017,7 @@ int main(int argc, char **argv)
     run(1500);
     shot("edge-two-photos");
     ui_lock();
-    ui_wall_photo(NULL, "");
+    ui_wall_photo(NULL, NULL, "", true);
     has_shown = false;
     ui_unlock();
     run(300);
@@ -603,7 +1037,7 @@ int main(int argc, char **argv)
     run(600);
     shot("edge-back-from-view");
     strcpy(FEED->bg, "black");
-    ui_wall_photo(NULL, "");
+    ui_wall_photo(NULL, NULL, "", true);
     ui_wall_feed_changed();
     run(300);
     shot("edge-black");

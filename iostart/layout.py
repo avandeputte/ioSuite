@@ -25,7 +25,10 @@ STRIP_EVERY = (30, 60, 120, 300, 600, 1800)  # how often, in seconds (null: 60)
 WALL_BGS = ("photos", "sky", "black")  # behind the wall display (null: photos, or the sky without ioPix)
 WALL_EVERY = (20, 60, 300, 900)  # how often its photo changes, in seconds (null: 60)
 STYLES = ("cards", "today", "grid")  # how the apps are laid out: a card per app, one Today card under a row of the apps, or the person's own grid of blocks (null: cards)
-WALL_PHOTOS = re.compile(r"rediscover|onthisday|favorites|(album|smart):[1-9][0-9]{0,12}")  # which ioPix photos (null: as the strip)
+WALL_ALBUMS = 12  # as many ioPix albums and smart albums as a wall display's photos can come from
+_ALBUM = r"(?:album|smart):[1-9][0-9]{0,12}"
+# which ioPix photos (null: as the strip): one of the three kinds, or albums and smart albums, joined by commas
+WALL_PHOTOS = re.compile(rf"rediscover|onthisday|favorites|{_ALBUM}(?:,{_ALBUM}){{0,{WALL_ALBUMS - 1}}}")
 SIZES = ("card", "tile")  # an app in the cards layout: always a full card, always a low tile with one line (not named: by itself)
 TODAY_PARTS = ("events", "tasks", "birthdays", "bills", "health", "photos")  # what the Today layout shows, each one to switch off
 TODAY_DAYS = (0, 1, 2, 3)  # how many of the coming days the Today card lists under today (null: the week)
@@ -116,9 +119,10 @@ def _wall_photos(v, strict):
         return None
     if not (isinstance(v, str) and WALL_PHOTOS.fullmatch(v)):
         if strict:
-            raise Invalid("wallPhotos: rediscover, onthisday, favorites, album:<id>, smart:<id>, or nothing (as the photo strip)")
+            raise Invalid(f"wallPhotos: rediscover, onthisday, favorites, up to {WALL_ALBUMS} of album:<id> and smart:<id> "
+                          "joined by commas, or nothing (as the photo strip)")
         return None
-    return v
+    return ",".join(dict.fromkeys(v.split(",")))  # an album named twice counts once
 
 
 def _today_days(v, strict):
@@ -462,7 +466,8 @@ def get(user_id: int, device: str | None = None) -> dict:
     strip: rediscover|onthisday|off|null, search: a web search engine (ENGINES) | null,
     stripMove: shuffle|page|off|null, stripEvery: seconds (STRIP_EVERY) | null,
     wallBg: photos|sky|black|null, wallEvery: seconds (WALL_EVERY) | null,
-    wallPhotos: rediscover|onthisday|favorites|album:<ioPix album id>|smart:<ioPix smart album id>|null,
+    wallPhotos: rediscover|onthisday|favorites|null, or ioPix albums and smart albums (album:<id>, smart:<id>), up to
+    WALL_ALBUMS of them joined by commas,
     wallCalendarsOff: [ids of the family's ioCalendar calendars a wall display leaves out],
     wallCalendarsOn: [ids of one's own ioCalendar calendars it shows all the same], style: cards|today|null,
     sizes: {app key: card|tile}, todayOff: [events|tasks|birthdays|bills|health|photos], todayDays: 0-3|null,

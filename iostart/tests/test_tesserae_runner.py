@@ -65,10 +65,11 @@ def test_it_is_started_watched_started_again_and_stopped(client, home, port, mon
         o = client.get("/api/tesserae/overview").json()
         assert o["stage"] == "up" and o["pid"] == first and o["password"] is True and o["signIn"] == ""
         assert [d["name"] for d in o["screens"]] == ["Kitchen"] and o["elsewhere"] is False
-        # the page's repeated looks do not ask Tesserae's management API again (each ask shows there as an agent at work)
+        # the page's repeated looks do not ask Tesserae's management API again (each ask shows there as an agent at work);
+        # the runner's own asks, for the widgets it puts in place once Tesserae is up, are not the page's
         asks = []
         real = tesserae.ask
-        monkeypatch.setattr(tesserae, "ask", lambda *a, **k: (asks.append(a), real(*a, **k))[1])
+        monkeypatch.setattr(tesserae, "ask", lambda *a, **k: (asks.append(a[1]) if a[1] == "/devices" else None, real(*a, **k))[1])
         again = client.get("/api/tesserae/overview?screens=0").json()
         assert [d["name"] for d in again["screens"]] == ["Kitchen"] and asks == []
         assert client.get("/api/tesserae/overview").json()["screens"] and len(asks) == 1

@@ -135,6 +135,9 @@ def image(local, kind, item_id, p):
     return None
 
 
+SOURCES = 12   # as many albums and smart albums as one ask for the wall's photos names
+
+
 def _random(local, n, params=None) -> list[dict]:
     got = local.get("/api/random", {"n": n, **(params or {})})
     ws, hs = got.get("w") or [], got.get("h") or []
@@ -150,7 +153,8 @@ def tile(local, tz, n, kind):
     wall display prefers landscape ones). kind asks for one of the two (onthisday still falls back to rediscover).
     For the wall display, kind "favorites" (the viewer's), "album:<id>" (one of the app's albums the viewer may see)
     or "smart:<id>" (a smart album, its saved search run live) picks n of those at random ({kind, items}; none: the
-    library's, as rediscover), and "albums" lists the albums and smart albums to choose from: {kind: albums, albums:
+    library's, as rediscover); several albums and smart albums joined by commas (up to SOURCES) pick n among the
+    photos of all of them. "albums" lists the albums and smart albums to choose from: {kind: albums, albums:
     [{id, name, n}], smart: [{id, name}]}. On this day, rediscover and favorites leave out the photos kept out of
     memories and walls (iopix/data/surfaced.py); an album or smart album chosen for the wall shows all its photos."""
     n = n or 4
@@ -159,12 +163,14 @@ def tile(local, tz, n, kind):
         return {"kind": "albums", "albums": [{"id": a.get("id"), "name": a.get("name"), "n": a.get("n") or 0}
                                              for a in state.get("albums") or [] if a.get("id") and a.get("name")],
                 "smart": [{"id": s.get("id"), "name": s.get("name")} for s in state.get("searches") or [] if s.get("id") and s.get("name")]}
-    pick = ({"fav": "1"} if kind == "favorites" else {"ualbum": kind[6:]} if kind.startswith("album:") and kind[6:].isdigit()
-            else {"search": kind[6:]} if kind.startswith("smart:") and kind[6:].isdigit() else None)
-    if pick:
-        items = _random(local, n, pick)
-        if items:
-            return {"kind": kind, "items": items}
+    picks = [{"fav": "1"}] if kind == "favorites" else [
+        {"ualbum": k[6:]} if k.startswith("album:") else {"search": k[6:]}
+        for k in dict.fromkeys(kind.split(",")[:SOURCES]) if k.startswith(("album:", "smart:")) and k[6:].isdigit()]
+    if picks:
+        # of several, n from each: a photo in two of them counts once, and a small album is not lost among large ones
+        found = {it["id"]: it for pick in picks for it in _random(local, n, pick)}
+        if found:
+            return {"kind": kind, "items": random.sample(list(found.values()), min(n, len(found)))}
         kind = "rediscover"
     today = dt.datetime.now(_zone(tz)).date()
     by_year: dict[int, list] = {}

@@ -95,20 +95,11 @@ bool power_on_battery(int *pct)
 
 bool power_charging(void) { return known && on_battery && charging; }
 
-void power_text(char *out, size_t n)
-{
-    if (!dev) snprintf(out, n, "No power monitor answers on this board");
-    else if (!known) snprintf(out, n, "Not read yet");
-    else snprintf(out, n, "%d.%02d V, %d mA%s", millivolts / 1000, millivolts % 1000 / 10, milliamps,
-                  millivolts <= 5000 ? " (no battery)" : milliamps < -30 ? " (out of the battery)" : milliamps > 30 ? " (into the battery)" : " (battery idle)");
-}
-
 #else
 
 void power_start(void) {}
 void power_tick(void) {}
 bool power_on_battery(int *pct) { return false; }
 bool power_charging(void) { return false; }
-void power_text(char *out, size_t n) { snprintf(out, n, "This board does not measure its battery"); }
 
 #endif

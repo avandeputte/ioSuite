@@ -93,7 +93,7 @@ def test_feed(client, apps_answer):
     assert d["birthdays"] == [{"name": "Ava", "in": 1, "label": "birthday", "turns": 9}]  # the next week only
     assert [p["id"] for p in d["photos"]] == ["8", "7"]  # landscape first
     assert d["weather"] is None and d["home"] is None  # neither set up
-    assert d["can"] == {"addTask": True, "addEvent": True, "favorite": True, "home": True}
+    assert d["can"] == {"addTask": True, "addEvent": True, "favorite": True, "home": True, "ask": False}
     assert all(p.get("tz") == "America/New_York" for _, path, p, _ in asked if path == "/api/tasks")
     # an app that does not answer leaves the rest
     del table[("iotask", "/api/tasks")]
@@ -123,6 +123,60 @@ def test_feed_background_and_photo_kind(client, apps_answer):
     assert d["bg"] == "black" and d["photos"] is None and not any(k == "iopix" for k, *_ in asked)
     assert wall.photo_kind({"strip": "off"}) == "rediscover" and wall.photo_kind({"wallPhotos": "album:12"}) == "album:12"
     assert wall.photo_kind({"wallPhotos": "x;y"}) == "rediscover"
+    assert wall.photo_kind({"wallPhotos": "album:12,smart:3"}) == "album:12,smart:3"
+    assert wall.photo_kind({"wallPhotos": "album:12"}, "favorites") == "favorites"  # the display's own before the person's
+
+
+def test_one_device_shows_photos_of_its_own(client, apps_answer):
+    """The person's choice of photos (Customize, wallPhotos: one kind, or several albums and smart albums) counts on
+    all their wall displays, until one of them picks its own, on the display itself: that display alone then asks
+    ioPix for those, and gives the choice back by picking nothing."""
+    table, asked, _ = apps_answer
+    table[("iopix", "/api/state")] = {"albums": [{"id": 4, "name": "Summer", "n": 31}, {"id": 7, "name": "Art", "n": 9}],
+                                      "searches": [{"id": 9, "name": "Garden"}]}
+    table[("iopix", "/api/random")] = lambda p: {"id": [int(p.get("ualbum") or p.get("search") or 1) * 10 + i for i in range(3)], "ts": [0, 0, 0]}
+
+    def display(label):
+        p = _pair(client, label)
+        assert client.post(f"/api/wall/pair/code/{p['code']}").status_code == 200
+        return {"Authorization": f"Bearer {client.get('/api/wall/pair/' + p['token']).json()['password']}"}
+    kitchen, office = display("Kitchen wall"), display("Office wall")
+    cookies = dict(client.cookies)
+
+    def as_device(h, method, path, **kw):
+        client.cookies.clear()  # as the device: its app password alone
+        try:
+            return client.request(method, path, headers=h, **kw)
+        finally:
+            client.cookies.update(cookies)
+
+    def shows(h):
+        return sorted(int(p["id"]) // 10 for p in as_device(h, "GET", "/api/wall/feed").json()["photos"])
+    assert client.put("/api/me/layout", json={"wallPhotos": "album:4,smart:9"}).status_code == 200
+    assert shows(kitchen) == [4, 4, 4, 9, 9, 9] and shows(office) == [4, 4, 4, 9, 9, 9]
+    # what the display can choose from, and what it shows while it has no choice of its own
+    d = as_device(office, "GET", "/api/wall/photos").json()
+    assert d == {"photos": None, "person": "album:4,smart:9", "albums": [{"id": 4, "name": "Summer", "n": 31}, {"id": 7, "name": "Art", "n": 9}],
+                 "smart": [{"id": 9, "name": "Garden"}]}
+    r = as_device(office, "PUT", "/api/wall/photos", json={"photos": "album:7,album:7"})
+    assert r.status_code == 200 and r.json()["photos"] == "album:7" and r.json()["person"] == "album:4,smart:9"
+    assert shows(office) == [7, 7, 7] and shows(kitchen) == [4, 4, 4, 9, 9, 9]
+    devs = client.get("/api/wall/devices").json()["devices"]
+    assert [(v["name"], v["photos"], v["calendars"]) for v in devs] == [("Kitchen wall", None, None), ("Office wall", "album:7", None)]
+    # the person's change does not reach it; its calendars and its photos are set apart
+    assert client.put("/api/me/layout", json={"wallPhotos": "favorites"}).status_code == 200
+    assert client.put(f"/api/wall/devices/{devs[1]['id']}", json={"calendars": {"off": [3], "on": []}}).json()["devices"][1]["photos"] == "album:7"
+    assert shows(office) == [7, 7, 7]
+    assert client.put(f"/api/wall/devices/{devs[1]['id']}", json={"photos": "smart:9"}).json()["devices"][1] == {
+        "id": devs[1]["id"], "name": "Office wall", "calendars": {"off": [3], "on": []}, "photos": "smart:9"}
+    assert shows(office) == [9, 9, 9]
+    for bad in ("album:x", "everything", 4, ["album:4"], "album:4,favorites"):
+        assert as_device(office, "PUT", "/api/wall/photos", json={"photos": bad}).status_code == 400, bad
+    # nothing picked: as the person's again; a browser has no photos of its own to set
+    assert as_device(office, "PUT", "/api/wall/photos", json={"photos": None}).json()["photos"] is None
+    assert client.get("/api/wall/devices").json()["devices"][1]["calendars"] == {"off": [3], "on": []}
+    assert client.put("/api/wall/photos", json={"photos": "album:4"}).status_code == 403
+    assert client.get("/api/wall/photos").json()["photos"] is None
 
 
 def test_photo_cut_to_the_screen(client, apps_answer, monkeypatch):

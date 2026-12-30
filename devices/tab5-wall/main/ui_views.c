@@ -1,6 +1,8 @@
-/* The views beside the wall, a swipe away: the calendar's week, today's tasks, the papers to renew and the weather.
- * Never money, never health: a wall is read by everyone who walks by, and those are nobody else's business. Each is
- * one of the start page's TRMNL screens (/api/trmnl/<screen>: the same data, already worded, as
+/* The views beside the wall, a swipe away: the house (Home Assistant's rooms and things as this display shows them,
+ * ui_home.c), the calendar by the week and the month (ui_month.c), the weather (ui_weather.c), the headlines (ui_news.c),
+ * today's tasks and the papers to renew.
+ * Never money, never health: a wall is read by everyone who walks by, and those are nobody else's business. Each but
+ * tasks and papers draws itself from the start page's own answers; those two are the start page's TRMNL screens (/api/trmnl/<screen>: the same data, already worded, as
  * the person the device is signed in as), drawn here over the wall's photo, darkened. Which ones there are is the
  * start page's answer (/api/trmnl: the apps this person may see); which of those are swiped to is chosen in Settings.
  *
@@ -12,6 +14,7 @@
 #include "esp_log.h"
 #include "wall.h"
 #include "icons.h"
+#include "ui_home.h"
 
 #define TEXT lv_color_white()
 #define DIM lv_color_hex(0xc3c7cf)
@@ -25,22 +28,31 @@
 #define BODY_H (WALL_H - P(150) - P(56))
 #define BACK_AFTER_MS 180000   /* left alone this long: the wall again */
 #define FRESH_S 55             /* a view on screen is asked again this often */
+#define KEEP_MS 600000         /* a view's parts are made anew when it comes on after this long: "5 min ago" is not kept for an hour */
 
 typedef struct {
     const char *key, *name;
     void (*draw)(const cJSON *d);
 } kind_t;
 
-static void draw_calendar(const cJSON *d);
 static void draw_tasks(const cJSON *d);
 static void draw_docs(const cJSON *d);
-static void draw_weather(const cJSON *d);
 
+/* in the order of their bits in VIEWS_OFF, which Settings keeps */
 static const kind_t KINDS[VIEWS] = {
-    {"calendar", "Calendar", draw_calendar}, {"tasks", "Tasks", draw_tasks}, {"docs", "Documents", draw_docs}, {"weather", "Weather", draw_weather},
+    {"calendar", "Calendar", NULL}, {"tasks", "Tasks", draw_tasks}, {"docs", "Documents", draw_docs}, {"weather", "Weather", NULL},
+    {"home", "Home", NULL}, {"news", "Headlines", NULL},
 };
+#define V_HOME 4
+#define V_CAL 0    /* the calendar by the week and the month draws itself too (ui_month.c) */
+#define V_WX 3     /* and the weather (ui_weather.c) */
+#define V_NEWS 5   /* and the headlines (ui_news.c) */
+#define OWN(k) ((k) == V_HOME || (k) == V_CAL || (k) == V_WX || (k) == V_NEWS)   /* not one of the start page's screens */
+/* and in the order they are swiped to: the house is the first one beside the wall */
+static const int ORDER[VIEWS] = {V_HOME, V_CAL, V_WX, V_NEWS, 1, 2};
 
-static lv_obj_t *layer, *title, *clock_lbl, *date_lbl, *body, *dots;
+static lv_obj_t *layer, *title, *clock_lbl, *date_lbl, *body, *dots, *choose, *turn;
+static lv_obj_t *bodies[VIEWS];  /* each view's own parts, kept while another view or the wall shows */
 static int cur = -1;             /* the view on screen; -1: the wall */
 static uint32_t avail;           /* the views the start page has for this person, a bit each */
 static bool listed;
@@ -49,7 +61,8 @@ static cJSON *data[VIEWS];
 static time_t got_at[VIEWS];
 static char why[VIEWS][96];
 static int shown_min = -1;
-static int built = -1;           /* the view whose parts the body holds, made from its data as it is now; -1: none */
+static uint32_t made;            /* the views whose parts are in their body, made from their data as it is now */
+static uint32_t made_ms[VIEWS];
 
 /* ------------------------------------------------------------------ small parts */
 
@@ -139,76 +152,6 @@ static void more_line(lv_obj_t *parent, int more)
     if (more > 0) lv_label_set_text_fmt(label(parent, font_text(22), DIM, ""), "+%d more", more);
 }
 
-/* the start page names a weather glyph by its place in its own list (app/trmnl.py: WX) */
-static lv_obj_t *glyph(lv_obj_t *parent, int n, bool big)
-{
-    static const icon_kind_t MAP[] = {ICON_SUN, ICON_MOON, ICON_CLOUD, ICON_PARTLY_DAY, ICON_PARTLY_NIGHT, ICON_RAIN,
-                                      ICON_THUNDER, ICON_SNOW, ICON_FOG, ICON_WIND, ICON_SUN};
-    icon_kind_t k = n >= 0 && n < (int)(sizeof MAP / sizeof MAP[0]) ? MAP[n] : ICON_CLOUD;
-    lv_obj_t *i = lv_image_create(parent);
-    lv_image_set_src(i, kit_icon(k, P(big ? 112 : 52)));
-    lv_obj_set_style_image_recolor(i, k == ICON_MOON || k == ICON_PARTLY_NIGHT ? lv_color_hex(0xe8ecff) : SUNNY, 0);
-    lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
-    return i;
-}
-
-/* ------------------------------------------------------------------ the calendar: today and the coming days */
-
-static void draw_calendar(const cJSON *d)
-{
-    const cJSON *days = list(d, "days"), *day, *ev;
-    if (!num(d, "count")) {
-        message("Nothing on the calendar for the coming days");
-        return;
-    }
-    const lv_font_t *ft = font_text(26), *fh = font_bold(26);
-    int rh = lv_font_get_line_height(ft) + P(6), hh = lv_font_get_line_height(fh) + P(6), gap = P(18);
-    /* as many events of each day as lets the whole week fit in three columns: a full week shows fewer per day */
-    int cap = 6;
-    for (; cap > 1; cap--) {
-        int col = 0, y = 0, i = 0;
-        cJSON_ArrayForEach(day, days) {
-            int n = count(list(day, "events"));
-            if (!n && i++) continue;
-            i++;
-            int h = hh + (n > cap ? cap + 1 : n ? n : 1) * rh;
-            if (y && y + h > BODY_H) { col++; y = 0; }
-            y += h + gap;
-        }
-        if (col < 3) break;
-    }
-    lv_obj_t *w = box(body);
-    lv_obj_set_size(w, BODY_W, BODY_H);
-    lv_obj_set_flex_flow(w, LV_FLEX_FLOW_COLUMN_WRAP);
-    lv_obj_set_style_pad_row(w, gap, 0);
-    lv_obj_set_style_pad_column(w, P(28), 0);
-    int cw = (BODY_W - 2 * P(28)) / 3, i = 0;
-    cJSON_ArrayForEach(day, days) {
-        const cJSON *evs = list(day, "events");
-        int n = count(evs), k = 0;
-        if (!n && i++) continue;   /* an empty day is left out, but for today */
-        i++;
-        lv_obj_t *b = column(w, 0);
-        lv_obj_set_width(b, cw);
-        lv_obj_t *h = row(b, 12);
-        lv_obj_set_height(h, hh);
-        label(h, fh, TEXT, str(day, "label"));
-        label(h, font_text(22), DIM, str(day, "date"));
-        if (!n) line(b, ft, DIM, "Nothing left today", cw, false);
-        cJSON_ArrayForEach(ev, evs) {
-            if (k++ >= cap) break;
-            lv_obj_t *r = row(b, 10);
-            lv_obj_set_size(r, cw, rh);
-            line(r, font_text(22), DIM, str(ev, "time"), P(98), false);
-            char t[160];
-            const char *place = str(ev, "place");
-            snprintf(t, sizeof t, "%s%s%s", str(ev, "title"), place[0] ? " @ " : "", place);
-            line(r, ft, TEXT, t, 0, true);
-        }
-        more_line(b, n - cap);
-    }
-}
-
 /* ------------------------------------------------------------------ tasks: what is due today */
 
 static void draw_tasks(const cJSON *d)
@@ -274,81 +217,15 @@ static void draw_docs(const cJSON *d)
     more_line(w, num(d, "more"));
 }
 
-/* ------------------------------------------------------------------ the weather: now, the next hours, the days */
-
-static void fact(char *out, size_t n, const char *name, const char *value)
-{
-    if (!value[0]) return;
-    size_t l = strlen(out);
-    snprintf(out + l, n - l, "%s%s %s", l ? "  ·  " : "", name, value);
-}
-
-static void draw_weather(const cJSON *d)
-{
-    const cJSON *hours = list(d, "hours"), *days = list(d, "days"), *x;
-    lv_obj_t *w = row(body, 56);
-    lv_obj_set_size(w, BODY_W, BODY_H);
-    lv_obj_set_flex_align(w, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-
-    int lw = P(700);
-    lv_obj_t *a = column(w, 8);
-    lv_obj_set_width(a, lw);
-    lv_obj_t *now = row(a, 22);
-    lv_obj_set_width(now, lw);
-    glyph(now, num(d, "icon"), true);
-    label(now, font_light(92), TEXT, str(d, "temp"));
-    lv_obj_t *nc = column(now, 2);
-    lv_obj_set_flex_grow(nc, 1);
-    line(nc, font_text(30), TEXT, str(d, "text"), lv_pct(100), false);
-    line(nc, font_text(24), DIM, str(d, "place"), lv_pct(100), false);
-    char t[160] = "";
-    fact(t, sizeof t, "Feels", str(d, "feels"));
-    fact(t, sizeof t, "High", str(d, "hi"));
-    fact(t, sizeof t, "Low", str(d, "lo"));
-    if (t[0]) line(a, font_text(24), TEXT, t, lw, false);
-    t[0] = 0;
-    fact(t, sizeof t, "Wind", str(d, "wind"));
-    fact(t, sizeof t, "Humidity", str(d, "humidity"));
-    fact(t, sizeof t, "UV", str(d, "uv"));
-    if (t[0]) line(a, font_text(24), DIM, t, lw, false);
-    if (str(d, "note")[0]) line(a, font_text(26), RAINY, str(d, "note"), lw, false);
-    if (count(hours)) {
-        lv_obj_t *hr = row(a, 0);
-        lv_obj_set_width(hr, lw);
-        lv_obj_set_style_pad_top(hr, P(22), 0);
-        lv_obj_set_flex_align(hr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        cJSON_ArrayForEach(x, hours) {
-            lv_obj_t *c = column(hr, 4);
-            lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            label(c, font_text(20), DIM, str(x, "time"));
-            glyph(c, num(x, "icon"), false);
-            label(c, font_bold(26), TEXT, str(x, "temp"));
-            label(c, font_text(20), RAINY, str(x, "rain"));
-        }
-    }
-
-    lv_obj_t *b = column(w, 14);
-    lv_obj_set_flex_grow(b, 1);
-    cJSON_ArrayForEach(x, days) {
-        lv_obj_t *r = row(b, 14);
-        lv_obj_set_width(r, lv_pct(100));
-        line(r, font_text(28), TEXT, str(x, "day"), P(96), false);
-        glyph(r, num(x, "icon"), false);
-        lv_obj_t *rain = line(r, font_text(22), RAINY, str(x, "rain"), 0, true);
-        lv_obj_set_style_min_width(rain, P(40), 0);
-        lv_label_set_text_fmt(label(r, font_text(28), TEXT, ""), "%s", str(x, "hi"));
-        line(r, font_text(28), DIM, str(x, "lo"), P(60), false);
-    }
-}
-
 /* ------------------------------------------------------------------ which views, and the one on screen */
 
 /* the views swiped to, in their order: what the start page has, less what Settings turned off */
 static int pages(int out[VIEWS])
 {
     int n = 0;
-    for (int i = 0; i < VIEWS; i++) {
-        if ((avail >> i & 1) && !(VIEWS_OFF >> i & 1)) out[n++] = i;
+    for (int k = 0; k < VIEWS; k++) {
+        int i = ORDER[k];
+        if (ui_views_has(i) && !(VIEWS_OFF >> i & 1)) out[n++] = i;
     }
     return n;
 }
@@ -377,20 +254,67 @@ static void draw_clock(void)
     kit_set_text(clock_lbl, at);
 }
 
+/* beside the house's name: what this display shows of it is chosen there (ui_home_choose.c); beside the calendar's:
+ * its arrows (ui_month.c) */
+static void place_choose(void)
+{
+    kit_show(choose, cur == V_HOME);
+    kit_show(turn, cur == V_CAL);
+    if (cur != V_HOME && cur != V_CAL) return;
+    lv_obj_update_layout(title);
+    lv_obj_align_to(cur == V_HOME ? choose : turn, title, LV_ALIGN_OUT_RIGHT_BOTTOM, P(28), -P(22));
+}
+
+static void on_choose(lv_event_t *e) { ui_home_open_choose(); }
+
+/* The view on screen has its own body, and its parts stay there while another view or the wall shows. Making a
+ * view's parts and laying them out is much of what a swipe to it took (measured on the 7B: the calendar's 51 ms to
+ * make and 26 to lay out, the headlines' 35, the weather's 26 and 13, before the 60 to 100 of drawing them). True:
+ * the body is empty and its parts are to be made. */
+static bool take_body(void)
+{
+    for (int i = 0; i < VIEWS; i++) kit_show(bodies[i], i == cur);
+    body = bodies[cur];
+    if (made >> cur & 1) return false;
+    lv_obj_clean(body);
+    made |= 1u << cur;
+    made_ms[cur] = lv_tick_get();
+    return true;
+}
+
 static void draw(void)
 {
     if (cur < 0) return;
-    kit_set_text(title, KINDS[cur].name);
+    kit_set_text(title, cur == V_HOME ? ui_home_title() : cur == V_CAL ? ui_month_title() : KINDS[cur].name);
+    place_choose();
     draw_dots();
     draw_clock();
+    if (cur == V_CAL || cur == V_WX || cur == V_NEWS) {
+        char day[48] = "";
+        time_t now = time(NULL);
+        struct tm t;
+        localtime_r(&now, &t);
+        if (clock_is_set()) {
+            strftime(day, sizeof day, "%a, %b", &t);
+            snprintf(day + strlen(day), sizeof day - strlen(day), " %d", t.tm_mday);
+        }
+        kit_set_text(date_lbl, day);
+        if (take_body()) {   /* each follows what the start page says by itself, also while another view shows */
+            if (cur == V_CAL) ui_month_build(body);
+            else if (cur == V_WX) ui_weather_build(body);
+            else ui_news_build(body);
+        }
+        return;
+    }
+    if (cur == V_HOME) {   /* its parts follow the house by themselves (ui_home.c), also while another view shows */
+        kit_set_text(date_lbl, "");
+        if (take_body()) ui_home_build(body);
+        return;
+    }
     const cJSON *d = data[cur];
     kit_set_text(date_lbl, d ? str(d, "date_short") : "");
-    /* The view that was shown last, and the start page has said nothing new for it since: its parts are there as
-     * they were. Making a view's parts and laying them out is most of what a swipe to it takes (measured on the 7B:
-     * some 120 ms to make them and 70 to lay them out, then 110 to draw them). */
-    if (built == cur) return;
-    lv_obj_clean(body);
-    built = cur;
+    /* the start page has said nothing new for it since its parts were made: they are there as they were */
+    if (!take_body()) return;
     if (!d) message(why[cur][0] ? why[cur] : "Asking the start page…");
     else if (str(d, "missing")[0]) message(str(d, "missing"));
     else KINDS[cur].draw(d);
@@ -400,7 +324,7 @@ static void draw(void)
 static void fetch(void *arg)
 {
     int k = (int)(intptr_t)arg;
-    if (k < 0 || k >= VIEWS || !S.token[0]) return;
+    if (k < 0 || k >= VIEWS || OWN(k) || !S.token[0]) return;
     char path[160];
     snprintf(path, sizeof path, "/api/trmnl/%s?clock=%d%s%s", KINDS[k].key, S.clock24 ? 24 : 12, S.tz[0] ? "&tz=" : "", S.tz);
     api_resp_t r = api_request("GET", path, NULL, 32 * 1024, NULL);
@@ -429,11 +353,18 @@ static void fetch(void *arg)
         got_at[k] = time(NULL);
     }
     strlcpy(why[k], w, sizeof why[k]);
-    if (built == k && (j ? !same : !data[k])) built = -1;   /* its parts say something else now */
+    if (j ? !same : !data[k]) made &= ~(1u << k);   /* its parts say something else now */
     /* what is on screen stays when the start page does not answer for a moment */
     if (cur == k && !same && (j || !data[k])) draw();
     ui_unlock();
     if (old) cJSON_Delete(old);
+}
+
+/* a list that was scrolled is at its top again when its view is come back to from the wall */
+static void to_top(lv_obj_t *o)
+{
+    if (lv_obj_get_scroll_y(o)) lv_obj_scroll_to_y(o, 0, LV_ANIM_OFF);
+    for (uint32_t i = 0, n = lv_obj_get_child_count(o); i < n; i++) to_top(lv_obj_get_child(o, i));
 }
 
 static void show(int k)
@@ -442,13 +373,28 @@ static void show(int k)
     cur = k;
     if (k < 0) {
         kit_show(layer, false);
-        if (was) ui_wall_viewing(false);
+        if (was) {
+            ui_wall_viewing(false);
+            for (int i = 0; i < VIEWS; i++) to_top(bodies[i]);
+        }
         return;
     }
     kit_show(layer, true);
     if (!was) ui_wall_viewing(true);
+    if ((made >> k & 1) && lv_tick_elaps(made_ms[k]) > KEEP_MS) made &= ~(1u << k);
+    if (k == V_CAL) ui_month_shown();
     draw();
-    if (!data[k] || time(NULL) - got_at[k] > 20) feed_run(fetch, (void *)(intptr_t)k);
+    if (k == V_HOME) ui_home_ask();
+    else if (!OWN(k) && (!data[k] || time(NULL) - got_at[k] > 20)) feed_run(fetch, (void *)(intptr_t)k);
+}
+
+/* the house's view is named after its room when this display has the things of one, the calendar's after the weeks
+ * or the month it shows */
+void ui_views_named(void)
+{
+    if (!layer || (cur != V_HOME && cur != V_CAL)) return;
+    kit_set_text(title, cur == V_HOME ? ui_home_title() : ui_month_title());
+    place_choose();
 }
 
 void ui_views_swipe(int dir)
@@ -489,12 +435,22 @@ void ui_views_reset(void)
     }
     listed = false;
     avail = 0;
-    built = -1;
+    for (int i = 0; i < VIEWS && layer; i++) lv_obj_clean(bodies[i]);
+    made = 0;
+    ui_home_reset();
+    ui_month_reset();
+    ui_weather_reset();
+    ui_news_reset();
 }
 
 void ui_views_tick(void)
 {
-    if (!layer || cur < 0) return;
+    if (!layer) return;
+    ui_home_tick(cur == V_HOME);
+    ui_month_tick(cur == V_CAL);
+    ui_weather_tick(cur == V_WX);
+    ui_news_tick(cur == V_NEWS);
+    if (cur < 0) return;
     if (lv_display_get_inactive_time(NULL) > BACK_AFTER_MS && !kit_panel_open()) {
         show(-1);
         return;
@@ -506,7 +462,8 @@ void ui_views_tick(void)
 }
 
 const char *ui_views_name(int i) { return i >= 0 && i < VIEWS ? KINDS[i].name : ""; }
-bool ui_views_has(int i) { return i >= 0 && i < VIEWS && (avail >> i & 1); }
+const char *ui_views_now(void) { return cur >= 0 ? KINDS[cur].name : ""; }
+bool ui_views_has(int i) { return i == V_HOME ? ui_home_has() : i == V_NEWS ? ui_news_has() : i >= 0 && i < VIEWS && (avail >> i & 1); }
 
 /* on the feed's task, after each feed: which views there are (now and then), and the one on screen once more */
 void views_poll(void)
@@ -516,8 +473,9 @@ void views_poll(void)
     ui_lock();
     bool ask = !listed || now - listed_at > 1800 || now < listed_at;
     int k = cur;
-    bool stale = k >= 0 && now - got_at[k] >= FRESH_S;
+    bool stale = k >= 0 && !OWN(k) && now - got_at[k] >= FRESH_S;
     ui_unlock();
+    ui_home_poll(!(VIEWS_OFF >> V_HOME & 1));
     if (ask) {
         api_resp_t r = api_request("GET", "/api/trmnl", NULL, 32 * 1024, NULL);
         cJSON *j = r.status == 200 ? cJSON_Parse(r.body) : NULL;
@@ -526,7 +484,7 @@ void views_poll(void)
             const cJSON *s;
             cJSON_ArrayForEach(s, list(j, "screens")) {
                 for (int i = 0; i < VIEWS; i++) {
-                    if (!strcmp(str(s, "key"), KINDS[i].key)) m |= 1u << i;
+                    if (i != V_HOME && i != V_NEWS && !strcmp(str(s, "key"), KINDS[i].key)) m |= 1u << i;
                 }
             }
             cJSON_Delete(j);
@@ -540,6 +498,7 @@ void views_poll(void)
             ESP_LOGW(TAG_WALL, "which views there are: %d %s", r.status, r.why);
         }
         api_free(&r);
+        if (!(VIEWS_OFF >> V_NEWS & 1)) ui_news_poll();   /* and the headlines, when the person follows a feed */
     }
     if (stale) fetch((void *)(intptr_t)k);
 }
@@ -553,16 +512,35 @@ void ui_views_init(lv_obj_t *parent)
     lv_obj_add_flag(layer, LV_OBJ_FLAG_HIDDEN);
     title = label(layer, font_light(92), TEXT, "");
     lv_obj_set_pos(title, P(48), P(18));
+    choose = lv_obj_create(layer);
+    lv_obj_remove_style_all(choose);
+    lv_obj_set_size(choose, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_radius(choose, P(14), 0);
+    lv_obj_set_style_bg_color(choose, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(choose, LV_OPA_40, 0);
+    lv_obj_set_style_bg_opa(choose, LV_OPA_70, LV_STATE_PRESSED);
+    lv_obj_set_style_pad_hor(choose, P(22), 0);
+    lv_obj_set_style_pad_ver(choose, P(12), 0);
+    lv_obj_set_ext_click_area(choose, P(10));
+    label(choose, font_text(24), TEXT, "Choose");
+    lv_obj_add_event_cb(choose, on_choose, LV_EVENT_SHORT_CLICKED, NULL);
+    lv_obj_add_flag(choose, LV_OBJ_FLAG_HIDDEN);
+    turn = ui_month_bar(layer);
+    lv_obj_add_flag(turn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *tr = column(layer, 0);
     lv_obj_set_flex_align(tr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_align(tr, LV_ALIGN_TOP_RIGHT, -P(48), P(36));
     clock_lbl = label(tr, font_light(46), TEXT, "");
     date_lbl = label(tr, font_text(26), DIM, "");
-    body = box(layer);
-    lv_obj_set_size(body, BODY_W, BODY_H);
-    lv_obj_set_pos(body, BODY_X, BODY_Y);
+    for (int i = 0; i < VIEWS; i++) {
+        bodies[i] = box(layer);
+        lv_obj_set_size(bodies[i], BODY_W, BODY_H);
+        lv_obj_set_pos(bodies[i], BODY_X, BODY_Y);
+        lv_obj_add_flag(bodies[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    body = bodies[0];
     dots = row(layer, 12);
     lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -P(20));
     cur = -1;
-    built = -1;
+    made = 0;
 }

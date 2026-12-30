@@ -133,6 +133,7 @@ function wallSlideshow(el, caption, kind, every) {
 export const WALL_BGS = { photos: 'ioPix photos', sky: 'the sky', black: 'black' };
 export const WALL_BG_NAMES = { photos: 'Photos from ioPix', sky: 'The sky: colours of the hour and the weather', black: 'Black' };
 export const WALL_EVERY = [20, 60, 300, 900];  // seconds
+export const WALL_ALBUMS = 12;  // as many albums and smart albums as the wall's photos can come from (layout.WALL_ALBUMS)
 export const WALL_DEFAULT_EVERY = 60;
 /** The wall bar's background button: the next of photos, sky and black, kept in the person's layout. */
 async function wallNextBg(bg, pix) {

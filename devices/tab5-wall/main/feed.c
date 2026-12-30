@@ -2,8 +2,10 @@
  * (the person's choice on the start page: Customize › Wall display), cut by the start page to the screen's size and decoded
  * here by the P4's JPEG engine into one of two frame buffers in PSRAM, so the one on screen is never written while
  * it fades; darkened there too where the wall's text is (wall_shade_photo), before the screen sees it. A third task runs the taps' HTTP calls (feed_run), so the screen never waits on the network. */
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 #include "cJSON.h"
 #include "driver/jpeg_decode.h"
 #include "esp_cache.h"
@@ -16,6 +18,7 @@
 
 wall_feed_t *FEED;
 static TaskHandle_t feed_task, photo_task;
+static volatile bool photos_now;   /* other photos were chosen: one of the next answer is shown at once */
 static QueueHandle_t jobs;
 
 /* ------------------------------------------------------------------ JSON */
@@ -77,6 +80,9 @@ static bool jcolor(const cJSON *o, const char *k, uint32_t *out)
     return false;
 }
 
+static void parse_event(const cJSON *o, wall_event_t *e);
+void feed_event(const cJSON *o, wall_event_t *e) { parse_event(o, e); }
+
 static void parse_event(const cJSON *o, wall_event_t *e)
 {
     memset(e, 0, sizeof *e);
@@ -126,9 +132,11 @@ static bool parse(const char *text, wall_feed_t *f)
     jstr(u, "name", f->user, sizeof f->user);
     jstr(u, "role", f->role, sizeof f->role);
     time_t now = jtime(root, "now");
-    if (now > 1700000000 && !clock_is_set()) {
+    /* The start page's time, while no time server has answered (no internet, and none in the house): at the first
+     * feed, and again whenever the clock has gone two seconds off it. */
+    if (now > 1700000000 && !clock_from_network() && (!clock_is_set() || llabs((long long)(time(NULL) - now)) > 2)) {
         struct timeval tv = {.tv_sec = now};
-        settimeofday(&tv, NULL);  /* until SNTP answers */
+        settimeofday(&tv, NULL);
     }
 
     const cJSON *w = cJSON_GetObjectItem(root, "weather");
@@ -264,6 +272,7 @@ static bool parse(const char *text, wall_feed_t *f)
     f->can_add_event = jbool(can, "addEvent");
     f->can_fav = jbool(can, "favorite");
     f->can_home = jbool(can, "home");
+    f->can_ask = jbool(can, "ask");
     cJSON_Delete(root);
     f->ok = true;
     return true;
@@ -331,7 +340,8 @@ static void fetch_once(void)
             if (FEED->tasks[j].done && !strcmp(FEED->tasks[j].id, f->tasks[i].id)) f->tasks[i].done = true;
         }
     }
-    bool photos_changed = FEED->nphotos != f->nphotos || strcmp(FEED->bg, f->bg);
+    bool photos_changed = FEED->nphotos != f->nphotos || strcmp(FEED->bg, f->bg) || photos_now;
+    photos_now = false;
     /* into the feed the screens read, not in its place: the wall's rows point at its events, tasks and switches, and
      * the wall makes again only the rows of what changed (ui_wall_feed_changed) */
     memcpy(FEED, f, sizeof *FEED);
@@ -367,6 +377,12 @@ void feed_refresh(void)
     }
 }
 
+void feed_refresh_photos(void)
+{
+    photos_now = true;
+    feed_refresh();
+}
+
 /* ------------------------------------------------------------------ the photos */
 
 static jpeg_decoder_handle_t jpeg;
@@ -375,6 +391,8 @@ static size_t frame_size;
 static uint8_t *in_buf;
 static size_t in_size;
 static lv_image_dsc_t dsc[2];
+static uint8_t *far_room[2];   /* each photo once more, as it is behind a view (wall_far_photo) */
+static lv_image_dsc_t far_dsc[2];
 static int cur = -1;           /* the frame on screen */
 static int shown = -1;         /* its index in FEED->photos */
 static wall_photo_t shown_photo;
@@ -417,52 +435,50 @@ void feed_set_photo_favorite(bool on)
     }
 }
 
-static bool photo_setup(void)
+/* The JPEG engine is made when the board starts, not with the first photo. Its two lists for the chip's copying
+ * must be in the chip's own memory, and they are asked for in a way the part of it set aside for drivers does not
+ * answer (MALLOC_CAP_DEFAULT with MALLOC_CAP_DMA): once the screens' parts have filled the rest, there is no engine
+ * and no photo until the next start (seen on the 7B: "no memory for jpeg decode rxlink"). */
+static bool photo_engine(void)
 {
     if (jpeg) return true;
     jpeg_decode_engine_cfg_t ec = {.intr_priority = 0, .timeout_ms = 2000};
     if (jpeg_new_decoder_engine(&ec, &jpeg) != ESP_OK) {
+        jpeg = NULL;
         ESP_LOGE(TAG_WALL, "no JPEG engine");
         return false;
     }
+    return true;
+}
+
+static bool photo_setup(void)
+{
+    if (!photo_engine()) return false;
+    if (frame[1]) return true;
     jpeg_decode_memory_alloc_cfg_t oc = {.buffer_direction = JPEG_DEC_ALLOC_OUTPUT_BUFFER};
     for (int i = 0; i < 2; i++) {
+        if (frame[i]) continue;
         /* the engine works in 16-pixel blocks: room for the screen rounded up to them (600 rows: 608) */
         frame[i] = jpeg_alloc_decoder_mem(((WALL_W + 15) & ~15) * ((WALL_H + 15) & ~15) * 2, &oc, &frame_size);
         if (!frame[i]) {
             ESP_LOGE(TAG_WALL, "no memory for the photos");
             return false;
         }
+        far_room[i] = heap_caps_malloc(frame_size, MALLOC_CAP_SPIRAM);   /* without it a view darkens the photo itself */
     }
     return true;
 }
 
-/* one photo: fetched, decoded into the frame not on screen, handed to the wall */
-static bool show_photo(const wall_photo_t *p)
+static size_t in_len;        /* the JPEG of the photo shown, kept: the photo frame has it shaded its own way */
+static bool for_frame;       /* how the photo shown is shaded */
+static volatile bool reframe;
+
+/* the JPEG that is in, decoded into the frame not on screen and handed to the wall: fading in, or there at once */
+static bool put_photo(const wall_photo_t *p, bool now)
 {
-    char path[96];
-    snprintf(path, sizeof path, "/api/wall/photo/%s.jpg?w=%d&h=%d", p->id, WALL_W, WALL_H);
-    api_resp_t r = api_request("GET", path, NULL, 3 * 1024 * 1024, NULL);
-    if (r.status != 200 || r.len < 100) {
-        ESP_LOGW(TAG_WALL, "photo %s: %d %s", p->id, r.status, r.why);
-        api_free(&r);
-        return false;
-    }
-    if (r.len > in_size) {
-        if (in_buf) free(in_buf);
-        jpeg_decode_memory_alloc_cfg_t ic = {.buffer_direction = JPEG_DEC_ALLOC_INPUT_BUFFER};
-        in_buf = jpeg_alloc_decoder_mem(r.len + 4096, &ic, &in_size);
-        if (!in_buf) {
-            in_size = 0;
-            api_free(&r);
-            return false;
-        }
-    }
-    memcpy(in_buf, r.body, r.len);
-    size_t len = r.len;
-    api_free(&r);
+    size_t len = in_len;
     jpeg_decode_picture_info_t info;
-    if (jpeg_decoder_get_info(in_buf, len, &info) != ESP_OK || info.width > WALL_W || info.height > WALL_H || !info.width || !info.height) {
+    if (!len || jpeg_decoder_get_info(in_buf, len, &info) != ESP_OK || info.width > WALL_W || info.height > WALL_H || !info.width || !info.height) {
         ESP_LOGW(TAG_WALL, "photo %s: not a JPEG of the screen's size", p->id);
         return false;
     }
@@ -475,6 +491,7 @@ static bool show_photo(const wall_photo_t *p)
     uint32_t out = 0;
     ui_lock();
     lv_image_cache_drop(&dsc[next]);  /* the buffer is about to change */
+    lv_image_cache_drop(&far_dsc[next]);
     ui_unlock();
     if (jpeg_decoder_process(jpeg, &dc, in_buf, len, frame[next], frame_size, &out) != ESP_OK) {
         ESP_LOGW(TAG_WALL, "photo %s: the JPEG engine refused it", p->id);
@@ -487,7 +504,10 @@ static bool show_photo(const wall_photo_t *p)
         .data_size = w * info.height * 2,
         .data = frame[next],
     };
-    wall_shade_photo(&dsc[next]);  /* here, on this task: the screen's does not wait for it */
+    bool framed = ui_rest_framed();
+    wall_shade_photo(&dsc[next], framed);  /* here, on this task: the screen's does not wait for it */
+    bool far = far_room[next] && !framed;   /* no view opens over the photo frame */
+    if (far) wall_far_photo(&dsc[next], &far_dsc[next], far_room[next]);
     /* what that wrote is in the processor's cache for a while; out to the memory now, so that nothing of it is left
      * to land on the next photo the JPEG engine puts into this frame behind the cache's back */
     esp_cache_msync(frame[next], frame_size, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
@@ -496,12 +516,61 @@ static bool show_photo(const wall_photo_t *p)
     else if (p->ago > 1) snprintf(cap, sizeof cap, "%d years ago today", p->ago);
     else if (p->year > 0) snprintf(cap, sizeof cap, "%d", p->year);
     ui_lock();
-    ui_wall_photo(&dsc[next], cap);
+    ui_wall_photo(&dsc[next], far ? &far_dsc[next] : NULL, cap, now);
     shown_photo = *p;
     has_shown = true;
+    for_frame = framed;
     ui_unlock();
     cur = next;
     return true;
+}
+
+/* one photo: fetched and shown */
+static bool show_photo(const wall_photo_t *p)
+{
+    char path[96];
+    snprintf(path, sizeof path, "/api/wall/photo/%s.jpg?w=%d&h=%d", p->id, WALL_W, WALL_H);
+    api_resp_t r = api_request("GET", path, NULL, 3 * 1024 * 1024, NULL);
+    if (r.status != 200 || r.len < 100) {
+        ESP_LOGW(TAG_WALL, "photo %s: %d %s", p->id, r.status, r.why);
+        api_free(&r);
+        return false;
+    }
+    /* from here the JPEG that is in is no longer the shown photo's */
+    in_len = 0;
+    if (r.len > in_size) {
+        if (in_buf) free(in_buf);
+        jpeg_decode_memory_alloc_cfg_t ic = {.buffer_direction = JPEG_DEC_ALLOC_INPUT_BUFFER};
+        in_buf = jpeg_alloc_decoder_mem(r.len + 4096, &ic, &in_size);
+        if (!in_buf) {
+            in_size = 0;
+            api_free(&r);
+            return false;
+        }
+    }
+    memcpy(in_buf, r.body, r.len);
+    in_len = r.len;
+    api_free(&r);
+    if (put_photo(p, false)) return true;
+    in_len = 0;
+    return false;
+}
+
+/* The photo frame began or ended: the photo shown, decoded again and shaded for where it is now. Into the frame it
+ * fades, for nobody is at the screen; out of it it is there at once, for somebody is. */
+static void photo_reframe(void)
+{
+    reframe = false;
+    bool framed = ui_rest_framed();
+    if (!has_shown || !in_len || framed == for_frame) return;
+    wall_photo_t p = shown_photo;
+    put_photo(&p, !framed);
+}
+
+void feed_photo_reframe(void)
+{
+    reframe = true;
+    if (photo_task) xTaskNotifyGive(photo_task);
 }
 
 static void photo_loop(void *arg)
@@ -509,6 +578,11 @@ static void photo_loop(void *arg)
     int wait_s = 2;
     for (;;) {
         uint32_t asked = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_s * 1000));
+        if (reframe) {
+            /* not a call for the next photo: the one shown, again, and the wait for the next one from here */
+            photo_reframe();
+            continue;
+        }
         if (!asked && bench_running()) continue;   /* while the screen is measured, a photo comes when it asks for one */
         wall_photo_t pick[3];
         int npick = 0;
@@ -521,7 +595,7 @@ static void photo_loop(void *arg)
                 pick[npick++] = FEED->photos[(shown + 1 + k) % FEED->nphotos];
             }
         } else if (has_shown) {
-            ui_wall_photo(NULL, "");
+            ui_wall_photo(NULL, NULL, "", true);
             has_shown = false;
         }
         ui_unlock();
@@ -570,12 +644,14 @@ static void job_loop(void *arg)
     }
 }
 
-void feed_run(void (*fn)(void *), void *arg)
+bool feed_run(void (*fn)(void *), void *arg)
 {
     job_t j = {fn, arg};
     if (!jobs || xQueueSend(jobs, &j, 0) != pdTRUE) {
         ESP_LOGW(TAG_WALL, "busy: a tap was dropped");
+        return false;
     }
+    return true;
 }
 
 /* what the screens need from their first moment: a feed to read (empty), and the task that runs their calls */
@@ -587,6 +663,7 @@ void feed_init(void)
     FEED->every = 60;
     jobs = xQueueCreate(8, sizeof(job_t));
     xTaskCreatePinnedToCore(job_loop, "taps", 8192, NULL, 4, NULL, 1);
+    photo_engine();   /* while the chip's own memory has room for it */
 }
 
 void feed_start(void)

@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "icons.h"
 #include "wall.h"
+#include "wall_blend.h"
 
 #define TEXT lv_color_white()
 #define DIM lv_color_hex(0xd8dbe2)
@@ -32,6 +33,9 @@ static lv_obj_t *caption, *status_pill, *bar, *fav_btn;
 static lv_timer_t *bar_timer;
 static bool week_view;
 static bool viewing;   /* a view (ui_views.c) is over the wall */
+static const lv_image_dsc_t *near_im[2], *far_im[2];   /* each photo as the wall has it, and as it is behind a view */
+static lv_color_t far_mean[2];                          /* the mean colour of that one: what a view's cards are drawn over */
+static bool framing;   /* left alone, the wall is a photo frame (ui_rest.c): its own parts do not show */
 static int shown_min = -1, shown_mday = -1;
 static wall_feed_t *drawn;     /* the feed as the wall's parts were last drawn from it */
 static bool draw_all = true;   /* draw every part at the next ui_wall_feed_changed, whatever the feed says */
@@ -118,6 +122,20 @@ static void backdrop(void)
     kit_show(shade_bottom, plain);
     lv_opa_t want = photo_covers ? LV_OPA_TRANSP : LV_OPA_COVER;
     if (lv_obj_get_style_bg_opa(scr, 0) != want) lv_obj_set_style_bg_opa(scr, want, 0);
+    /* Behind a view everything is far back. A photo that fills the screen comes darkened for that from the photos'
+     * task (wall_far_photo), and is then all there is under the view: a see-through black over the whole screen was
+     * a pixel of the photo mixed for every pixel of everything a view drew again. That black is still what darkens
+     * the sky, and a photo there was no room to darken. */
+    bool far = viewing && photo_covers && img_top >= 0 && far_im[img_top];
+    if (img_top >= 0) {
+        const lv_image_dsc_t *is = far ? far_im[img_top] : near_im[img_top];
+        if (is && lv_image_get_src(img[img_top]) != is) lv_image_set_src(img[img_top], is);
+    }
+    kit_show(dim, viewing && !far);
+    /* what a view's cards are drawn over; left as it was while no view shows, for telling the cards costs their
+     * views a laying out */
+    if (far) kit_far(&far_mean[img_top]);
+    else if (viewing) kit_far(NULL);
 }
 
 static void paint_sky(void)
@@ -202,7 +220,7 @@ static void toggle_favorite(void)
     if (!lv_obj_has_flag(bar, LV_OBJ_FLAG_HIDDEN)) {
         lv_obj_set_style_text_color(lv_obj_get_child(fav_btn, 0), j->on ? lv_color_hex(0xff6b81) : TEXT, 0);
     }
-    feed_run(fav_call, j);
+    if (!feed_run(fav_call, j)) free(j);
 }
 
 static void on_bar(lv_event_t *e)
@@ -265,6 +283,8 @@ static void on_swipe(lv_event_t *e)
 
 /* ------------------------------------------------------------------ the agenda */
 
+#define AGENDA_W P(660)
+
 static void on_event_row(lv_event_t *e)
 {
     const wall_event_t *ev = lv_event_get_user_data(e);
@@ -289,7 +309,8 @@ static void event_row(lv_obj_t *parent, const wall_event_t *ev, bool show_when)
     char when[24];
     fmt_event_when(when, sizeof when, ev);
     lv_obj_t *w = label(r, font_text(24), DIM, show_when ? when : "");
-    lv_obj_set_width(w, S.clock24 ? P(76) : P(112));
+    int when_w = S.clock24 ? P(76) : P(112);
+    lv_obj_set_width(w, when_w);
     /* "Dinner @ Nan Xiang Soup Dumplings" on one line; the place without what follows " - " (a branch, a town) */
     char line[176];
     if (ev->place[0]) {
@@ -303,8 +324,16 @@ static void event_row(lv_obj_t *parent, const wall_event_t *ev, bool show_when)
     }
     lv_obj_t *t = label(r, font_text(28), TEXT, line);
     one_line(t, font_text(28));
-    lv_obj_set_flex_grow(t, 1);
-    lv_obj_set_style_min_width(t, P(80), 0);
+    /* whose it is, right after what it is: the line is as wide as its words, or as what the badges leave it (short
+       of the agenda's edge, which the tasks beside it reach) */
+    int badges = kit_badges(r, ev, 18);
+    if (badges) {
+        int room = AGENDA_W - P(12) - when_w - 3 * P(12) - badges - P(24), words = lv_text_get_width(line, strlen(line), font_text(28), 0) + 2;
+        lv_obj_set_width(t, words < room ? words : room);
+    } else {
+        lv_obj_set_flex_grow(t, 1);
+        lv_obj_set_style_min_width(t, P(80), 0);
+    }
 }
 
 static void head(lv_obj_t *parent, const char *text)
@@ -467,7 +496,7 @@ static void on_task(lv_event_t *e)
     task_job_t *j = calloc(1, sizeof *j);
     if (!j) return;
     strlcpy(j->id, t->id, sizeof j->id);
-    feed_run(task_call, j);
+    if (!feed_run(task_call, j)) free(j);
     sound_beep(40);
     ui_wall_feed_changed();
 }
@@ -559,7 +588,7 @@ static void on_ha(lv_event_t *e)
         ui_wall_feed_changed();
     }
     sound_beep(30);
-    feed_run(ha_call, j);
+    if (!feed_run(ha_call, j)) free(j);
 }
 
 static void draw_ha(void)
@@ -840,13 +869,43 @@ void ui_wall_tick(void)
 #define SHADE_BOTTOM_PLAIN 190
 #define VIEW_DIM 190             /* under a view: what is behind it far back */
 
+wall_fade_t wall_fade;
+
+/* Whether the photo under the one fading in is left out of the drawing and mixed in from its own pixels
+ * (wall_blend.h): when the two are of one size at one place, the lower one whole, and the upper one see-through
+ * enough for LVGL to draw it at all (it draws nothing at 2 of 255 and less, and the lower one must then be there). */
+static void fade_pass(int32_t v)
+{
+    int top = img_top, low = top == 0 ? 1 : 0;
+    const lv_image_dsc_t *a = top >= 0 ? near_im[top] : NULL, *b = top >= 0 ? near_im[low] : NULL;
+    lv_area_t ca, cb;
+    bool on = v >= 8 && a && b && a != b && a->data && b->data && a->data_size == b->data_size
+              && a->header.w == b->header.w && a->header.h == b->header.h && a->header.stride == b->header.stride
+              && a->header.cf == LV_COLOR_FORMAT_RGB565 && b->header.cf == LV_COLOR_FORMAT_RGB565
+              && lv_image_get_src(img[top]) == a && lv_image_get_src(img[low]) == b
+              && !lv_obj_has_flag(img[low], LV_OBJ_FLAG_HIDDEN) && lv_obj_get_style_opa(img[low], 0) == LV_OPA_COVER;
+    if (on) {
+        lv_obj_get_coords(img[top], &ca);
+        lv_obj_get_coords(img[low], &cb);
+        on = ca.x1 == cb.x1 && ca.y1 == cb.y1 && ca.x2 == cb.x2 && ca.y2 == cb.y2;
+    }
+    wall_fade.on = false;
+    if (!on) return;
+    wall_fade.over = a->data;
+    wall_fade.under = b->data;
+    wall_fade.size = a->data_size;
+    wall_fade.on = true;
+}
+
 static void fade_cb(void *o, int32_t v)
 {
     lv_obj_set_style_opa(o, (lv_opa_t)v, 0);
+    fade_pass(v);
 }
 
 static void fade_done(lv_anim_t *a)
 {
+    wall_fade.on = false;
     if (img_top < 0) return;
     kit_show(img[img_top == 0 ? 1 : 0], false);
     const lv_image_dsc_t *im = lv_image_get_src(img[img_top]);
@@ -883,11 +942,14 @@ static int between(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v
  * little and on snow, sand or a white sky a lot. Three of them, as over the sky: one over the whole photo (none on a
  * dark one), one behind the clock and the weather, one behind the agenda and the tasks. They were three see-through
  * layers the size of the screen, blended over the photo at every redraw of anything on the wall; darkening the
- * pixels once, on the photos' task, draws the same picture for nothing. No LVGL in here: it runs without the lock. */
-void wall_shade_photo(lv_image_dsc_t *im)
+ * pixels once, on the photos' task, draws the same picture for nothing. No LVGL in here: it runs without the lock.
+ *
+ * The photo frame has the photo as it is, darker only towards its foot, where its clock and the weather are. */
+void wall_shade_photo(lv_image_dsc_t *im, bool framed)
 {
     int w = im->header.w, h = im->header.h;
     int all = brightness(im, 0, h), top = brightness(im, 0, h * 45 / 100), bottom = brightness(im, h * 38 / 100, h);
+    int foot = h * 2 / 5, a_foot = between(120 + (brightness(im, h - foot, h) - 70) * 6 / 10, 120, 210);
     int a_all = between((all - 70) * 9 / 10, 0, 110);
     int a_top = between(SHADE_TOP_PLAIN + (top - 70) * 8 / 10, SHADE_TOP_PLAIN, 225);
     int a_bottom = between(SHADE_BOTTOM_PLAIN + (bottom - 70) * 5 / 10, SHADE_BOTTOM_PLAIN, 240);
@@ -898,6 +960,7 @@ void wall_shade_photo(lv_image_dsc_t *im)
         int ab = r <= 0 ? 0 : r >= full ? a_bottom : a_bottom * r / full;
         /* what is left of the light, of 256 */
         uint32_t k = (uint32_t)((255 - a_all) * (255 - at) * (255 - ab)) / (255 * 255 * 255 / 256);
+        if (framed) k = y <= h - foot ? 256 : 256 - (uint32_t)(a_foot * (y - (h - foot)) / foot);
         if (k >= 256) continue;
         /* each pixel cut down to a whole step of its colour, with nothing spread to its neighbours to hide the
          * steps: LVGL blends a see-through thing (a panel's shade, the bar, a view's) over a run of pixels of one
@@ -910,23 +973,64 @@ void wall_shade_photo(lv_image_dsc_t *im)
     }
 }
 
-void ui_wall_photo(const lv_image_dsc_t *im, const char *cap)
+/* The photo as it is behind a view: every pixel at what the view's black lets through of it. On the photos' task. */
+void wall_far_photo(const lv_image_dsc_t *im, lv_image_dsc_t *far, uint8_t *room)
+{
+    static uint16_t R[32], G[64], B[32];
+    if (!G[63]) {
+        for (int i = 0; i < 64; i++) {
+            G[i] = (uint16_t)((i * (255 - VIEW_DIM) / 255) << 5);
+            if (i < 32) {
+                R[i] = (uint16_t)((i * (255 - VIEW_DIM) / 255) << 11);
+                B[i] = (uint16_t)(i * (255 - VIEW_DIM) / 255);
+            }
+        }
+    }
+    *far = *im;
+    far->data = room;
+    const uint16_t *from = (const uint16_t *)im->data;
+    uint16_t *to = (uint16_t *)room;
+    for (size_t n = im->data_size / 2; n; n--) {
+        uint16_t c = *from++;
+        *to++ = R[c >> 11] | G[(c >> 5) & 63] | B[c & 31];
+    }
+}
+
+void ui_wall_photo(const lv_image_dsc_t *im, const lv_image_dsc_t *far, const char *cap, bool now)
 {
     if (!scr) return;
     /* a fade still under way ends here: its photo is the one under the new one, whole */
     lv_anim_delete(img[0], fade_cb);
     lv_anim_delete(img[1], fade_cb);
+    wall_fade.on = false;
     if (!im) {
         kit_show(img[0], false);
         kit_show(img[1], false);
         kit_set_text(caption, "");
         img_top = -1;
         photo_covers = false;
+        near_im[0] = near_im[1] = far_im[0] = far_im[1] = NULL;
         backdrop();
         return;
     }
     if (img_top >= 0) lv_obj_set_style_opa(img[img_top], LV_OPA_COVER, 0);
     int next = img_top == 0 ? 1 : 0;
+    near_im[next] = im;
+    far_im[next] = far;
+    if (far) {
+        /* its mean colour, from one pixel in sixty-four */
+        uint32_t r = 0, g = 0, b = 0, n = 0;
+        for (uint32_t y = 0; y < far->header.h; y += 8) {
+            const uint16_t *p = (const uint16_t *)(far->data + (size_t)y * far->header.stride);
+            for (uint32_t x = 0; x < far->header.w; x += 8, n++) {
+                r += p[x] >> 11;
+                g += (p[x] >> 5) & 63;
+                b += p[x] & 31;
+            }
+        }
+        if (!n) n = 1;
+        far_mean[next] = lv_color_make((uint8_t)(r * 255 / 31 / n), (uint8_t)(g * 255 / 63 / n), (uint8_t)(b * 255 / 31 / n));
+    }
     lv_image_set_src(img[next], im);
     lv_obj_set_style_opa(img[next], LV_OPA_TRANSP, 0);
     kit_show(img[next], true);
@@ -935,7 +1039,7 @@ void ui_wall_photo(const lv_image_dsc_t *im, const char *cap)
     kit_set_text(caption, cap ? cap : "");
     /* behind a panel, the bar or a view the photo is there at once: a fade is the whole screen drawn again some
      * twenty times, just when a touch is on its way (a tap on the photo asks for the next one and shows the bar) */
-    if (viewing || kit_panel_open() || !lv_obj_has_flag(bar, LV_OBJ_FLAG_HIDDEN)) {
+    if (now || viewing || kit_panel_open() || !lv_obj_has_flag(bar, LV_OBJ_FLAG_HIDDEN)) {
         lv_obj_set_style_opa(img[next], LV_OPA_COVER, 0);
         fade_done(NULL);
         return;
@@ -957,18 +1061,39 @@ void ui_wall_photo(const lv_image_dsc_t *im, const char *cap)
 static void parts_show(void)
 {
     bool none = !FEED->has_tasks && !(FEED->has_home && (FEED->nha || FEED->nalerts)) && !FEED->nhours;
-    kit_show(top_left, !viewing);
-    kit_show(agenda, !viewing);
-    kit_show(caption, !viewing);
-    kit_show(wx_box, !viewing && FEED->has_weather);
-    kit_show(right, !viewing && !none);
+    bool own = !viewing && !framing;
+    kit_show(top_left, own);
+    kit_show(agenda, own);
+    kit_show(caption, own);
+    kit_show(wx_box, own && FEED->has_weather);
+    kit_show(right, own && !none);
 }
+
+void ui_wall_framed(bool on)
+{
+    if (!scr || framing == on) return;
+    framing = on;
+    parts_show();
+    if (!on) ui_wall_feed_changed();   /* what the feed brought meanwhile */
+}
+
+bool ui_wall_photo_covers(void) { return photo_covers && !strcmp(FEED->bg, "photos"); }
+bool ui_wall_showing(void) { return scr && lv_screen_active() == scr; }
+const char *ui_wall_caption(void) { return caption ? lv_label_get_text(caption) : ""; }
 
 void ui_wall_viewing(bool on)
 {
     if (!scr) return;
     viewing = on;
-    kit_show(dim, on);
+    /* a photo still fading in is whole from here: under a view a fade is the whole screen mixed at every frame of it */
+    bool fading = lv_anim_delete(img[0], fade_cb);
+    fading |= lv_anim_delete(img[1], fade_cb);
+    if (fading && img_top >= 0) {
+        lv_obj_set_style_opa(img[img_top], LV_OPA_COVER, 0);
+        fade_done(NULL);
+    } else {
+        backdrop();
+    }
     parts_show();
     if (!on) ui_wall_feed_changed();   /* what the feed brought meanwhile */
 }
@@ -990,7 +1115,7 @@ static bool other(size_t from, size_t to)
  * too; all of them made every minute was a redraw of the whole screen every minute, whatever was on it. */
 void ui_wall_feed_changed(void)
 {
-    if (!scr || viewing) return;   /* under a view the wall's parts do not show: ui_wall_viewing(false) comes here */
+    if (!scr || viewing || framing) return;   /* under a view, and as a photo frame, the wall's parts do not show */
     if (!drawn) drawn = heap_caps_calloc(1, sizeof *drawn, MALLOC_CAP_SPIRAM);
     bool weather = other(AT(has_weather), AT(has_home));
     bool home = other(AT(has_home), AT(bdays));
@@ -1085,7 +1210,7 @@ static void build(void)
 
     /* the agenda: bottom left */
     agenda = column(scr, 6);
-    lv_obj_set_size(agenda, P(660), WALL_H - P(280) - P(20));   /* down to the screen's edge, whatever its height */
+    lv_obj_set_size(agenda, AGENDA_W, WALL_H - P(280) - P(20));   /* down to the screen's edge, whatever its height */
     lv_obj_set_pos(agenda, P(40), P(280));
     lv_obj_add_flag(agenda, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *tabs = row(agenda, 6);
@@ -1117,6 +1242,7 @@ static void build(void)
     lv_obj_align(caption, LV_ALIGN_BOTTOM_RIGHT, -P(16), -P(4));
 
     ui_views_init(scr);   /* over the wall's own parts, under the status and the bar */
+    ui_rest_init(scr);
 
     status_pill = label(scr, font_text(24), TEXT, "");
     lv_obj_set_style_bg_color(status_pill, lv_color_hex(0x40140f), 0);
