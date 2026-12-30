@@ -298,8 +298,7 @@ static lv_obj_t *sheet(lv_obj_t *parent, lv_event_cb_t draw)
     lv_obj_t *o = box(parent);
     lv_obj_set_width(o, lv_pct(100));
     lv_obj_set_style_radius(o, P(18), 0);
-    lv_obj_set_style_bg_color(o, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(o, 115, 0);
+    lv_obj_add_style(o, kit_glass(lv_color_black(), 115), 0);
     lv_obj_add_event_cb(o, draw, LV_EVENT_DRAW_MAIN, NULL);
     return o;
 }
@@ -310,8 +309,7 @@ static void fact(lv_obj_t *row, const char *name, const char *value)
     lv_obj_set_height(t, lv_pct(100));
     lv_obj_set_flex_grow(t, 1);
     lv_obj_set_style_radius(t, P(16), 0);
-    lv_obj_set_style_bg_color(t, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(t, 115, 0);
+    lv_obj_add_style(t, kit_glass(lv_color_black(), 115), 0);
     lv_obj_set_style_pad_hor(t, P(16), 0);
     lv_obj_set_flex_flow(t, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(t, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);

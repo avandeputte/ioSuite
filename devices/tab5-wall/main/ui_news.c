@@ -300,7 +300,7 @@ static void on_rows_draw(lv_event_t *e)
         int y = a.y1 + i * row_h, h = row_h - gap;
         if (y + h < layer->_clip_area.y1 || y > layer->_clip_area.y2) continue;
         const row_t *r = &ROW[i];
-        kit_draw_fill(layer, lv_color_black(), 115, P(16), a.x1, y, w, h);
+        kit_draw_glass(layer, lv_color_black(), 115, P(16), a.x1, y, w, h);
         int tall = lh * (r->l2[0] ? 2 : 1) + P(4) + fh, ty = y + (h - tall) / 2, x = a.x1 + P(16), tw = w - 2 * P(16);
         kit_draw_text(layer, F_ROW, TEXT, LV_OPA_COVER, r->l1, x, ty, tw, LV_TEXT_ALIGN_LEFT);
         if (r->l2[0]) kit_draw_text(layer, F_ROW, TEXT, LV_OPA_COVER, r->l2, x, ty + lh, tw, LV_TEXT_ALIGN_LEFT);
@@ -359,9 +359,8 @@ static void fill(void)
     lv_obj_t *card = box(root);
     lv_obj_set_size(card, lw, H);
     lv_obj_set_style_radius(card, P(22), 0);
-    lv_obj_set_style_bg_color(card, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(card, 115, 0);
-    lv_obj_set_style_bg_opa(card, 160, LV_STATE_PRESSED);
+    lv_obj_add_style(card, kit_glass(lv_color_black(), 115), 0);
+    lv_obj_add_style(card, kit_glass(lv_color_black(), 160), LV_STATE_PRESSED);
     lv_obj_set_style_pad_all(card, P(30), 0);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(card, P(14), 0);

@@ -365,6 +365,12 @@ int kit_badges(lv_obj_t *p, const wall_event_t *ev, int size);   /* whose an eve
 void kit_fit(char *out, size_t size, const char *s, const lv_font_t *f, int w);
 void kit_draw_text(lv_layer_t *layer, const lv_font_t *f, lv_color_t c, lv_opa_t opa, const char *t, int x, int y, int w, lv_text_align_t align);
 void kit_draw_fill(lv_layer_t *layer, lv_color_t c, lv_opa_t opa, int radius, int x, int y, int w, int h);
+/* What is see-through in a view: a card, a tile. Over the photo behind a view it is drawn as one colour that is not
+ * see-through, the colour it has over the photo's mean (kit_far says what that is, and when there is no such photo). */
+void kit_far(const lv_color_t *mean);
+lv_color_t kit_over(lv_color_t c, lv_opa_t opa, lv_opa_t *is);
+lv_style_t *kit_glass(lv_color_t c, lv_opa_t opa);   /* a background of it, kept right as the photo changes */
+void kit_draw_glass(lv_layer_t *layer, lv_color_t c, lv_opa_t opa, int radius, int x, int y, int w, int h);
 lv_obj_t *kit_textarea(lv_obj_t *p, const char *placeholder, bool password);
 lv_obj_t *kit_keyboard(lv_obj_t *p, lv_obj_t *ta, lv_event_cb_t on_ready, void *ud);
 /** A card over the screen with a title and a close button; returns the column its rows are put in, which scrolls

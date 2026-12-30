@@ -33,6 +33,7 @@ static lv_timer_t *bar_timer;
 static bool week_view;
 static bool viewing;   /* a view (ui_views.c) is over the wall */
 static const lv_image_dsc_t *near_im[2], *far_im[2];   /* each photo as the wall has it, and as it is behind a view */
+static lv_color_t far_mean[2];                          /* the mean colour of that one: what a view's cards are drawn over */
 static bool framing;   /* left alone, the wall is a photo frame (ui_rest.c): its own parts do not show */
 static int shown_min = -1, shown_mday = -1;
 static wall_feed_t *drawn;     /* the feed as the wall's parts were last drawn from it */
@@ -130,6 +131,7 @@ static void backdrop(void)
         if (is && lv_image_get_src(img[img_top]) != is) lv_image_set_src(img[img_top], is);
     }
     kit_show(dim, viewing && !far);
+    kit_far(far ? &far_mean[img_top] : NULL);
 }
 
 static void paint_sky(void)
@@ -980,6 +982,20 @@ void ui_wall_photo(const lv_image_dsc_t *im, const lv_image_dsc_t *far, const ch
     int next = img_top == 0 ? 1 : 0;
     near_im[next] = im;
     far_im[next] = far;
+    if (far) {
+        /* its mean colour, from one pixel in sixty-four */
+        uint32_t r = 0, g = 0, b = 0, n = 0;
+        for (uint32_t y = 0; y < far->header.h; y += 8) {
+            const uint16_t *p = (const uint16_t *)(far->data + (size_t)y * far->header.stride);
+            for (uint32_t x = 0; x < far->header.w; x += 8, n++) {
+                r += p[x] >> 11;
+                g += (p[x] >> 5) & 63;
+                b += p[x] & 31;
+            }
+        }
+        if (!n) n = 1;
+        far_mean[next] = lv_color_make((uint8_t)(r * 255 / 31 / n), (uint8_t)(g * 255 / 63 / n), (uint8_t)(b * 255 / 31 / n));
+    }
     lv_image_set_src(img[next], im);
     lv_obj_set_style_opa(img[next], LV_OPA_TRANSP, 0);
     kit_show(img[next], true);

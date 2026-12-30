@@ -438,6 +438,76 @@ void kit_draw_fill(lv_layer_t *layer, lv_color_t c, lv_opa_t opa, int radius, in
     lv_draw_rect(layer, &d, &a);
 }
 
+/* A view's cards and tiles are see-through, and what is behind a view is a photo darkened for it. Mixing the two is
+ * a pixel of the photo read, mixed and written for every pixel of every card at every redraw: measured on the 7B, 40
+ * ms for a screen of it, when the same pixels are filled with one colour in 9. So over that photo a see-through
+ * colour is drawn as the one colour it has over the photo's mean: a card is then as dark as it was, of the photo's
+ * own tint, and without the little of the photo that showed through it. Over the sky nothing changes. */
+#define GLASSES 8
+typedef struct {
+    lv_color_t c;
+    lv_opa_t opa;
+    lv_style_t style;
+} glass_t;
+static glass_t glasses[GLASSES];
+static int nglasses;
+static bool far_on;
+static lv_color_t far_mean;
+
+lv_color_t kit_over(lv_color_t c, lv_opa_t opa, lv_opa_t *is)
+{
+    if (!far_on || opa >= LV_OPA_COVER) {
+        *is = opa;
+        return c;
+    }
+    *is = LV_OPA_COVER;
+    return lv_color_mix(c, far_mean, opa);
+}
+
+static void glass_set(glass_t *g)
+{
+    lv_opa_t is;
+    lv_color_t c = kit_over(g->c, g->opa, &is);
+    lv_style_set_bg_color(&g->style, c);
+    lv_style_set_bg_opa(&g->style, is);
+}
+
+lv_style_t *kit_glass(lv_color_t c, lv_opa_t opa)
+{
+    for (int i = 0; i < nglasses; i++) {
+        if (lv_color_eq(glasses[i].c, c) && glasses[i].opa == opa) return &glasses[i].style;
+    }
+    if (nglasses == GLASSES) {
+        ESP_LOGE(TAG_WALL, "more see-through colours than are kept");
+        return &glasses[0].style;
+    }
+    glass_t *g = &glasses[nglasses++];
+    g->c = c;
+    g->opa = opa;
+    lv_style_init(&g->style);
+    glass_set(g);
+    return &g->style;
+}
+
+void kit_far(const lv_color_t *mean)
+{
+    bool on = mean != NULL;
+    if (on == far_on && (!on || lv_color_eq(*mean, far_mean))) return;
+    far_on = on;
+    if (on) far_mean = *mean;
+    for (int i = 0; i < nglasses; i++) {
+        glass_set(&glasses[i]);
+        lv_obj_report_style_change(&glasses[i].style);
+    }
+}
+
+void kit_draw_glass(lv_layer_t *layer, lv_color_t c, lv_opa_t opa, int radius, int x, int y, int w, int h)
+{
+    lv_opa_t is;
+    c = kit_over(c, opa, &is);
+    kit_draw_fill(layer, c, is, radius, x, y, w, h);
+}
+
 /* A badge for each member of the family an event is for, in their colour: the first name, or its first letter when
  * they are many. Returns how wide they are together; nothing, and 0, when it is nobody's. */
 int kit_badges(lv_obj_t *parent, const wall_event_t *ev, int size)

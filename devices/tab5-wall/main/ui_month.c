@@ -305,8 +305,8 @@ static void on_grid_draw(lv_event_t *e)
         if (c.x2 < layer->_clip_area.x1 || c.x1 > layer->_clip_area.x2 || c.y2 < layer->_clip_area.y1 || c.y1 > layer->_clip_area.y2) continue;
         const cell_t *cl = &CELL[i];
         int day = g_start + i;
-        if (day == picked) kit_draw_fill(layer, lv_color_white(), LV_OPA_30, P(12), c.x1, c.y1, lv_area_get_width(&c), lv_area_get_height(&c));
-        else kit_draw_fill(layer, lv_color_black(), cl->in ? 115 : 51, P(12), c.x1, c.y1, lv_area_get_width(&c), lv_area_get_height(&c));
+        if (day == picked) kit_draw_glass(layer, lv_color_white(), LV_OPA_30, P(12), c.x1, c.y1, lv_area_get_width(&c), lv_area_get_height(&c));
+        else kit_draw_glass(layer, lv_color_black(), cl->in ? 115 : 51, P(12), c.x1, c.y1, lv_area_get_width(&c), lv_area_get_height(&c));
         int x = c.x1 + CELL_PAD, y = c.y1 + P(3), w = lv_area_get_width(&c) - 2 * CELL_PAD;
         const lv_font_t *fn = cl->bold ? F_NUM_B : F_NUM;
         if (day == today) {
@@ -535,8 +535,7 @@ static void fill(void)
     lv_obj_set_size(sheet, sw, H);
     lv_obj_set_pos(sheet, W - sw, 0);
     lv_obj_set_style_radius(sheet, P(18), 0);
-    lv_obj_set_style_bg_color(sheet, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(sheet, 115, 0);
+    lv_obj_add_style(sheet, kit_glass(lv_color_black(), 115), 0);
     lv_obj_set_style_pad_all(sheet, P(16), 0);
     lv_obj_set_flex_flow(sheet, LV_FLEX_FLOW_COLUMN);
     head_lbl = line(sheet, font_bold(32), TEXT, "");

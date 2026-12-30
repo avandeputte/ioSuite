@@ -340,6 +340,7 @@ enum { K_NONE, K_LIGHT, K_FAN, K_CLIMATE, K_COVER };
 typedef struct {
     char id[72];
     lv_obj_t *obj, *icon, *name, *text, *tune, *slider, *value;
+    lv_style_t *glass;   /* its background (kit_glass) */
     lv_obj_t *mini[3];
     int kind;
     bool big;
@@ -381,8 +382,11 @@ static void tile_fill(tile_t *t, const cJSON *it)
     bool on = home_on(it), gone = home_gone(it), lit = on && home_in(dom, LIT);
     lv_color_t ink = lv_color_hex(0x1b1b1b), dim = lv_color_hex(0xc3c7cf), sunny = lv_color_hex(0xffd36b);
     lv_color_t main = lit ? ink : lv_color_white();
-    lv_obj_set_style_bg_color(t->obj, lit ? sunny : lv_color_hex(0x141c28), 0);
-    lv_obj_set_style_bg_opa(t->obj, lit ? 0xf0 : 0xb3, 0);
+    lv_style_t *glass = lit ? kit_glass(sunny, 0xf0) : kit_glass(lv_color_hex(0x141c28), 0xb3);
+    if (glass != t->glass) {
+        if (t->glass) lv_obj_remove_style(t->obj, t->glass, 0);
+        lv_obj_add_style(t->obj, t->glass = glass, 0);
+    }
     lv_obj_set_style_image_recolor(t->icon, lit ? ink : on ? sunny : dim, 0);
     lv_obj_set_style_text_color(t->name, gone ? dim : main, 0);
     lv_obj_set_style_text_color(t->text, lit ? lv_color_hex(0x3a3a3a) : on ? sunny : dim, 0);
