@@ -26,6 +26,9 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
   after it is sent, to the start page, which passes it to Home Assistant's assistant (the start page's Settings ›
   Home page › Ask Home Assistant). Off until switched on in the display's Settings, where Ask now does the same
   without the wake word and a line shows what the microphone hears.
+- **The time** comes from the network: the time server the router's DHCP names, the internet's, the router itself,
+  and the start page's feed until one of them answers. So after a power cut the clock is right, and alarms ring,
+  as soon as the Wi-Fi and the start page are back, with or without the internet. The board keeps no time while it has no power.
 - **Night:** dims from 22:00 to 06:00 by default (or turns the screen off); a touch lights it for 30 seconds.
   Hours and brightness are in Settings on the device.
 - **On its battery** (Tab5): how full it is, beside the date, while the battery is in use (with a charge mark
@@ -88,7 +91,7 @@ never updates itself; `WALL_VERSION=1.2 idf.py build` gives it a version.
 | `main/main.c` | starts everything |
 | `main/board.h` | what differs between the boards |
 | `main/settings.c` | what is kept across restarts (NVS) |
-| `main/net.c` | Wi-Fi, the clock (SNTP) |
+| `main/net.c` | Wi-Fi, the clock (time servers of the network and the internet) |
 | `main/api.c` | HTTP to the start page with the device's app password |
 | `main/feed.c` | `/api/wall/feed` every minute, the photos (`/api/wall/photo/<id>.jpg`, the P4's JPEG decoder), taps |
 | `main/ui_views.c` | the views beside the wall (`/api/trmnl/<screen>`) and the swipe between them |

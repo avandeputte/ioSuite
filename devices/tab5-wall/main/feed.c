@@ -2,8 +2,10 @@
  * (the person's choice on the start page: Customize › Wall display), cut by the start page to the screen's size and decoded
  * here by the P4's JPEG engine into one of two frame buffers in PSRAM, so the one on screen is never written while
  * it fades; darkened there too where the wall's text is (wall_shade_photo), before the screen sees it. A third task runs the taps' HTTP calls (feed_run), so the screen never waits on the network. */
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 #include "cJSON.h"
 #include "driver/jpeg_decode.h"
 #include "esp_cache.h"
@@ -126,9 +128,11 @@ static bool parse(const char *text, wall_feed_t *f)
     jstr(u, "name", f->user, sizeof f->user);
     jstr(u, "role", f->role, sizeof f->role);
     time_t now = jtime(root, "now");
-    if (now > 1700000000 && !clock_is_set()) {
+    /* The start page's time, while no time server has answered (no internet, and none in the house): at the first
+     * feed, and again whenever the clock has gone two seconds off it. */
+    if (now > 1700000000 && !clock_from_network() && (!clock_is_set() || llabs((long long)(time(NULL) - now)) > 2)) {
         struct timeval tv = {.tv_sec = now};
-        settimeofday(&tv, NULL);  /* until SNTP answers */
+        settimeofday(&tv, NULL);
     }
 
     const cJSON *w = cJSON_GetObjectItem(root, "weather");

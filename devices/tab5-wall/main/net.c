@@ -6,6 +6,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
+#include "esp_sntp.h"
 #include "esp_wifi.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -19,6 +20,7 @@ static char ip[20];
 static char why[64];
 static esp_netif_t *sta;
 static bool started, sntp_on;
+#define NTP_ROUTER 3   /* the time servers: 0 DHCP's, 1 and 2 the internet's, 3 the router */
 static int tries;
 static esp_timer_handle_t retry_timer;
 static SemaphoreHandle_t scan_lock;
@@ -26,6 +28,11 @@ static SemaphoreHandle_t scan_lock;
 net_state_t net_state(void) { return state; }
 const char *net_ip(void) { return ip; }
 const char *net_why(void) { return why; }
+
+/* A time server answered since the start: the clock is the network's, and the feed's time is not taken any more. */
+static volatile bool ntp_answered;
+static void on_ntp(struct timeval *tv) { ntp_answered = true; }
+bool clock_from_network(void) { return ntp_answered; }
 
 bool clock_is_set(void)
 {
@@ -91,11 +98,16 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         tries = 0;
         state = NET_UP;
         ESP_LOGI(TAG_WALL, "Wi-Fi up: %s", ip);
+        /* the router as a time server too (many answer NTP): the clock is set when the internet is not there */
+        if (e->ip_info.gw.addr) {
+            ip_addr_t gw = IPADDR4_INIT(e->ip_info.gw.addr);
+            esp_sntp_setserver(NTP_ROUTER, &gw);
+        }
         if (!sntp_on) {
-            esp_sntp_config_t c = ESP_NETIF_SNTP_DEFAULT_CONFIG_MULTIPLE(2, ESP_SNTP_SERVER_LIST("pool.ntp.org", "time.google.com"));
-            c.start = true;
-            esp_netif_sntp_init(&c);
+            esp_netif_sntp_start();
             sntp_on = true;
+        } else {
+            esp_sntp_restart();   /* a network again: ask now, not at the next hour */
         }
         feed_refresh();
     }
@@ -114,6 +126,18 @@ void net_init(void)
     BOARD_WIFI_ON();
     vTaskDelay(pdMS_TO_TICKS(300));
     sta = esp_netif_create_default_wifi_sta();
+    /* The clock: the time server the network's DHCP names (slot 0), two of the internet, and the router itself
+     * (set when the address comes). With the internet gone, the first or the last may still answer; and the start
+     * page's feed carries the time as well (feed.c). Set up before the address is asked for, so DHCP is asked for
+     * its time server. */
+    esp_sntp_config_t ntp = ESP_NETIF_SNTP_DEFAULT_CONFIG_MULTIPLE(2, ESP_SNTP_SERVER_LIST("pool.ntp.org", "time.google.com"));
+    ntp.start = false;
+    ntp.server_from_dhcp = true;
+    ntp.renew_servers_after_new_IP = true;
+    ntp.index_of_first_server = 1;
+    ntp.ip_event_to_renew = IP_EVENT_STA_GOT_IP;
+    ntp.sync_cb = on_ntp;
+    esp_netif_sntp_init(&ntp);
     esp_netif_set_hostname(sta, "iowall");
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     e = esp_wifi_init(&cfg);

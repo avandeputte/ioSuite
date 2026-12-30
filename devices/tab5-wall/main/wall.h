@@ -98,6 +98,7 @@ const char *net_why(void);
 /** Looks for networks; blocks a few seconds; returns how many it put in out. */
 int net_scan(net_ap_t *out, int max);
 bool clock_is_set(void);
+bool clock_from_network(void);   /* a time server answered; until then the start page's feed sets the clock */
 void clock_set_zone(const char *posix);
 
 /* ------------------------------------------------------------------ api.c */
