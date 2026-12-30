@@ -897,7 +897,7 @@ int main(int argc, char **argv)
     run(1500);
     shot("edge-two-photos");
     ui_lock();
-    ui_wall_photo(NULL, "", true);
+    ui_wall_photo(NULL, NULL, "", true);
     has_shown = false;
     ui_unlock();
     run(300);
@@ -917,7 +917,7 @@ int main(int argc, char **argv)
     run(600);
     shot("edge-back-from-view");
     strcpy(FEED->bg, "black");
-    ui_wall_photo(NULL, "", true);
+    ui_wall_photo(NULL, NULL, "", true);
     ui_wall_feed_changed();
     run(300);
     shot("edge-black");

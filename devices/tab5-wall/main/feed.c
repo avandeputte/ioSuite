@@ -383,6 +383,8 @@ static size_t frame_size;
 static uint8_t *in_buf;
 static size_t in_size;
 static lv_image_dsc_t dsc[2];
+static uint8_t *far_room[2];   /* each photo once more, as it is behind a view (wall_far_photo) */
+static lv_image_dsc_t far_dsc[2];
 static int cur = -1;           /* the frame on screen */
 static int shown = -1;         /* its index in FEED->photos */
 static wall_photo_t shown_photo;
@@ -441,6 +443,7 @@ static bool photo_setup(void)
             ESP_LOGE(TAG_WALL, "no memory for the photos");
             return false;
         }
+        far_room[i] = heap_caps_malloc(frame_size, MALLOC_CAP_SPIRAM);   /* without it a view darkens the photo itself */
     }
     return true;
 }
@@ -467,6 +470,7 @@ static bool put_photo(const wall_photo_t *p, bool now)
     uint32_t out = 0;
     ui_lock();
     lv_image_cache_drop(&dsc[next]);  /* the buffer is about to change */
+    lv_image_cache_drop(&far_dsc[next]);
     ui_unlock();
     if (jpeg_decoder_process(jpeg, &dc, in_buf, len, frame[next], frame_size, &out) != ESP_OK) {
         ESP_LOGW(TAG_WALL, "photo %s: the JPEG engine refused it", p->id);
@@ -481,6 +485,8 @@ static bool put_photo(const wall_photo_t *p, bool now)
     };
     bool framed = ui_rest_framed();
     wall_shade_photo(&dsc[next], framed);  /* here, on this task: the screen's does not wait for it */
+    bool far = far_room[next] && !framed;   /* no view opens over the photo frame */
+    if (far) wall_far_photo(&dsc[next], &far_dsc[next], far_room[next]);
     /* what that wrote is in the processor's cache for a while; out to the memory now, so that nothing of it is left
      * to land on the next photo the JPEG engine puts into this frame behind the cache's back */
     esp_cache_msync(frame[next], frame_size, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
@@ -489,7 +495,7 @@ static bool put_photo(const wall_photo_t *p, bool now)
     else if (p->ago > 1) snprintf(cap, sizeof cap, "%d years ago today", p->ago);
     else if (p->year > 0) snprintf(cap, sizeof cap, "%d", p->year);
     ui_lock();
-    ui_wall_photo(&dsc[next], cap, now);
+    ui_wall_photo(&dsc[next], far ? &far_dsc[next] : NULL, cap, now);
     shown_photo = *p;
     has_shown = true;
     for_frame = framed;
@@ -568,7 +574,7 @@ static void photo_loop(void *arg)
                 pick[npick++] = FEED->photos[(shown + 1 + k) % FEED->nphotos];
             }
         } else if (has_shown) {
-            ui_wall_photo(NULL, "", true);
+            ui_wall_photo(NULL, NULL, "", true);
             has_shown = false;
         }
         ui_unlock();

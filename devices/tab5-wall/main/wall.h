@@ -282,7 +282,9 @@ void ui_wall_feed_changed(void); /* FEED has other things in it: the parts of th
 /** A photo just decoded, before the wall has it: darkened where the wall's text is, as much as it is bright there.
  *  Plain work on its pixels, for the photos' task and not the screen's. */
 void wall_shade_photo(lv_image_dsc_t *img, bool framed); /* framed: for the photo frame, dark only under its clock */
-void ui_wall_photo(const lv_image_dsc_t *img, const char *caption, bool now); /* a new photo to fade in, or there at once; NULL: none */
+void wall_far_photo(const lv_image_dsc_t *img, lv_image_dsc_t *far, uint8_t *room); /* the photo as it is behind a view, into room */
+/* a new photo to fade in, or there at once; NULL: none. far: the same as it is behind a view, if there is room for one */
+void ui_wall_photo(const lv_image_dsc_t *img, const lv_image_dsc_t *far, const char *caption, bool now);
 void feed_photo_reframe(void); /* the photo frame began or ended: the photo shown again, shaded for that */
 void ui_wall_tick(void);         /* every second: the clock, timers */
 void ui_wall_viewing(bool on);   /* a view is over the wall: its own parts go, the photo darkens */

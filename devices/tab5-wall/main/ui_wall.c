@@ -32,6 +32,7 @@ static lv_obj_t *caption, *status_pill, *bar, *fav_btn;
 static lv_timer_t *bar_timer;
 static bool week_view;
 static bool viewing;   /* a view (ui_views.c) is over the wall */
+static const lv_image_dsc_t *near_im[2], *far_im[2];   /* each photo as the wall has it, and as it is behind a view */
 static bool framing;   /* left alone, the wall is a photo frame (ui_rest.c): its own parts do not show */
 static int shown_min = -1, shown_mday = -1;
 static wall_feed_t *drawn;     /* the feed as the wall's parts were last drawn from it */
@@ -119,6 +120,16 @@ static void backdrop(void)
     kit_show(shade_bottom, plain);
     lv_opa_t want = photo_covers ? LV_OPA_TRANSP : LV_OPA_COVER;
     if (lv_obj_get_style_bg_opa(scr, 0) != want) lv_obj_set_style_bg_opa(scr, want, 0);
+    /* Behind a view everything is far back. A photo that fills the screen comes darkened for that from the photos'
+     * task (wall_far_photo), and is then all there is under the view: a see-through black over the whole screen was
+     * a pixel of the photo mixed for every pixel of everything a view drew again. That black is still what darkens
+     * the sky, and a photo there was no room to darken. */
+    bool far = viewing && photo_covers && img_top >= 0 && far_im[img_top];
+    if (img_top >= 0) {
+        const lv_image_dsc_t *is = far ? far_im[img_top] : near_im[img_top];
+        if (is && lv_image_get_src(img[img_top]) != is) lv_image_set_src(img[img_top], is);
+    }
+    kit_show(dim, viewing && !far);
 }
 
 static void paint_sky(void)
@@ -926,7 +937,30 @@ void wall_shade_photo(lv_image_dsc_t *im, bool framed)
     }
 }
 
-void ui_wall_photo(const lv_image_dsc_t *im, const char *cap, bool now)
+/* The photo as it is behind a view: every pixel at what the view's black lets through of it. On the photos' task. */
+void wall_far_photo(const lv_image_dsc_t *im, lv_image_dsc_t *far, uint8_t *room)
+{
+    static uint16_t R[32], G[64], B[32];
+    if (!G[63]) {
+        for (int i = 0; i < 64; i++) {
+            G[i] = (uint16_t)((i * (255 - VIEW_DIM) / 255) << 5);
+            if (i < 32) {
+                R[i] = (uint16_t)((i * (255 - VIEW_DIM) / 255) << 11);
+                B[i] = (uint16_t)(i * (255 - VIEW_DIM) / 255);
+            }
+        }
+    }
+    *far = *im;
+    far->data = room;
+    const uint16_t *from = (const uint16_t *)im->data;
+    uint16_t *to = (uint16_t *)room;
+    for (size_t n = im->data_size / 2; n; n--) {
+        uint16_t c = *from++;
+        *to++ = R[c >> 11] | G[(c >> 5) & 63] | B[c & 31];
+    }
+}
+
+void ui_wall_photo(const lv_image_dsc_t *im, const lv_image_dsc_t *far, const char *cap, bool now)
 {
     if (!scr) return;
     /* a fade still under way ends here: its photo is the one under the new one, whole */
@@ -938,11 +972,14 @@ void ui_wall_photo(const lv_image_dsc_t *im, const char *cap, bool now)
         kit_set_text(caption, "");
         img_top = -1;
         photo_covers = false;
+        near_im[0] = near_im[1] = far_im[0] = far_im[1] = NULL;
         backdrop();
         return;
     }
     if (img_top >= 0) lv_obj_set_style_opa(img[img_top], LV_OPA_COVER, 0);
     int next = img_top == 0 ? 1 : 0;
+    near_im[next] = im;
+    far_im[next] = far;
     lv_image_set_src(img[next], im);
     lv_obj_set_style_opa(img[next], LV_OPA_TRANSP, 0);
     kit_show(img[next], true);
@@ -997,7 +1034,15 @@ void ui_wall_viewing(bool on)
 {
     if (!scr) return;
     viewing = on;
-    kit_show(dim, on);
+    /* a photo still fading in is whole from here: under a view a fade is the whole screen mixed at every frame of it */
+    bool fading = lv_anim_delete(img[0], fade_cb);
+    fading |= lv_anim_delete(img[1], fade_cb);
+    if (fading && img_top >= 0) {
+        lv_obj_set_style_opa(img[img_top], LV_OPA_COVER, 0);
+        fade_done(NULL);
+    } else {
+        backdrop();
+    }
     parts_show();
     if (!on) ui_wall_feed_changed();   /* what the feed brought meanwhile */
 }
