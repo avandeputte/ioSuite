@@ -3,7 +3,7 @@
   quality   sharpness and exposure, measured on a ~1000 px decode of each photo
   vision    text in the picture (OCR) and face quality. Portable engine: RapidOCR
             (onnxruntime) for text, and face quality measured as the sharpness of
-            each face region digiKam knows, so it runs anywhere, Docker included.
+            each face region the library holds, so it runs anywhere, Docker included.
   objects   everyday objects with boxes (see detector.py), when that model is installed
   captions  a one-sentence description of each photo from a local captioning model
             (BLIP base, see caption.py), so "boy holding a soccer ball" is searchable
@@ -12,7 +12,7 @@
 
 Everything is computed from the original files, which are only read, and is
 keyed by a stamp of the file so a changed photo is analysed again. The index
-build folds the results into the search index; nothing goes to digiKam.
+build folds the results into the search index; nothing goes into the photos' metadata.
 
 Each analysis is one job in the shared background queue (jobs.py), with its own
 Progress. The five are started and reset together, so start() and reset() cancel
@@ -23,14 +23,12 @@ from PIL import UnidentifiedImageError
 import importlib
 import importlib.util
 import logging
-import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import quote
 
-from iopix import config, jobs, thumbs
-from iopix.digikam.dkdb import chunked, in_chunks
+from iopix import config, jobs, libraries, thumbs
+from iopix.library.db import chunked, in_chunks
 from iopix.data import appdb
 from iopix.ai import caption, detector as det, looks
 
@@ -47,7 +45,6 @@ _ocr = None  # the OCR engine once loaded, False when none could be loaded
 on_progress = None  # set by the web app: called now and then so the index picks up new results
 
 
-READ_TIMEOUT = 30  # a read here may wait behind a job's long write transaction: longer than appdb.reader's default
 
 
 def init():
@@ -59,7 +56,7 @@ def _counts() -> dict:
     if not appdb.ready():
         return None
     try:
-        with appdb.reader(READ_TIMEOUT) as con:
+        with appdb.reader() as con:
             have = dict(con.execute("SELECT job, count(*) FROM pix_ai_scans GROUP BY job").fetchall())
         return {key: int(have.get(key, 0)) for key in JOBS}
     except Exception:
@@ -117,7 +114,7 @@ def stamp(p: dict) -> str:
 def _todo(job: str, photos: list, con=None) -> list:
     """The still photos this job has not looked at, or looked at in an older version of the file (pix_ai_scans)."""
     if con is None:
-        with appdb.reader(READ_TIMEOUT) as con:
+        with appdb.reader() as con:
             return _todo(job, photos, con)
     have = dict(con.execute("SELECT photo_id, stamp FROM pix_ai_scans WHERE job = ?", (job,)).fetchall())
     return [p for p in photos if not p["video"] and have.get(p["id"]) != stamp(p)]
@@ -185,7 +182,7 @@ def _analyse_one(p: dict, want_quality: bool, detector):
 def _pixel_job(photos: list, gens: dict):
     """One decode serves two analyses, so this job reports as both "quality" and "objects" and stops when either is cancelled.
     What is still to do is worked out here, in the web app; the work itself runs in the job process."""
-    with appdb.reader(READ_TIMEOUT) as con:
+    with appdb.reader() as con:
         q_todo = {p["id"] for p in _todo("quality", photos, con)}
         o_todo = {p["id"] for p in _todo("objects", photos, con)} if det.available() and config.ANALYSIS else set()  # none until the model is installed
     todo = [p for p in photos if p["id"] in q_todo or p["id"] in o_todo]
@@ -318,21 +315,17 @@ def _load_ocr():
 
 
 def face_regions(photo_ids: list) -> dict:
-    """{photo id: [(x, y, w, h)]} from the index: the faces digiKam has placed, upright pixels."""
+    """{photo id: [(x, y, w, h)]} from the index: the faces the library holds, upright pixels."""
     out = {}
-    if not photo_ids or not config.INDEX_DB.exists():
-        return out
-    con = sqlite3.connect(f"file:{quote(str(config.INDEX_DB))}?mode=ro", uri=True)
-    try:
-        for pid, x, y, w, h in in_chunks(con, "SELECT photo_id, x, y, w, h FROM faces WHERE photo_id IN ({ids})", map(int, photo_ids)):
+    ids = [int(i) for i in photo_ids or ()]
+    for con in libraries.every_index() if ids else ():
+        for pid, x, y, w, h in in_chunks(con, "SELECT photo_id, x, y, w, h FROM faces WHERE photo_id IN ({ids})", ids):
             out.setdefault(pid, []).append((x, y, w, h))
-    finally:
-        con.close()
     return out
 
 
 def _portable_batch(batch: list) -> list:
-    """OCR with RapidOCR and face quality from the sharpness of digiKam's face regions."""
+    """OCR with RapidOCR and face quality from the sharpness of the face regions."""
     ocr = ocr_engine()
     regions = face_regions([p["id"] for p in batch])
     rows = []
@@ -475,7 +468,7 @@ def _looks_todo(photos: list, parts: dict, con=None) -> list:
     arrived since (or whose measure changed) is filled in, and the rest is kept."""
     import json
     if con is None:
-        with appdb.reader(READ_TIMEOUT) as con:
+        with appdb.reader() as con:
             return _looks_todo(photos, parts, con)
     have = {r[0]: (r[1], r[2]) for r in con.execute("SELECT photo_id, stamp, detail FROM pix_ai_scans WHERE job = 'looks'")}
     out = []
@@ -500,14 +493,10 @@ def _looks_faces(ids: list) -> dict:
     """{photo id: [(x, y, w, h)]}: the faces worth judging for closed eyes (named, unnamed or suggested; not
     the ones marked ignored, which are usually strangers in the background)."""
     out = {}
-    if not ids or not config.INDEX_DB.exists():
-        return out
-    con = sqlite3.connect(f"file:{quote(str(config.INDEX_DB))}?mode=ro", uri=True)
-    try:
-        for pid, x, y, w, h in in_chunks(con, "SELECT photo_id, x, y, w, h FROM faces WHERE kind != 'ignored' AND photo_id IN ({ids})", map(int, ids)):
+    ids = [int(i) for i in ids or ()]
+    for con in libraries.every_index() if ids else ():
+        for pid, x, y, w, h in in_chunks(con, "SELECT photo_id, x, y, w, h FROM faces WHERE kind != 'ignored' AND photo_id IN ({ids})", ids):
             out.setdefault(pid, []).append((x, y, w, h))
-    finally:
-        con.close()
     return out
 
 
@@ -637,7 +626,7 @@ def results(ids=None) -> dict:
         parts = [",".join(map(str, some[n:n + 500])) for n in range(0, len(some), 500)]
         chunks = [(f" WHERE photo_id IN ({part})", f" AND photo_id IN ({part})") for part in parts]
     try:
-        with appdb.reader(READ_TIMEOUT) as con:
+        with appdb.reader() as con:
             for w, a in chunks:
                 for r in con.execute("SELECT photo_id, sharp, bright, clip_lo, clip_hi FROM pix_ai_quality" + w):
                     out.setdefault(r[0], {}).update(sharp=r[1], bright=r[2], clip_lo=r[3], clip_hi=r[4])
@@ -668,7 +657,7 @@ def boxes(photo_id: int) -> list:
     if not appdb.ready():
         return []
     try:
-        with appdb.reader(READ_TIMEOUT) as con:
+        with appdb.reader() as con:
             return [dict(r) for r in con.execute(
                 "SELECT cls, round(score, 2) AS score, x, y, w, h FROM pix_ai_objects WHERE photo_id = ? ORDER BY score DESC", (photo_id,))]
     except Exception:

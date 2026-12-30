@@ -59,7 +59,7 @@ docker compose up -d
 ```
 
 The suite answers on port 80: the start page at `/`, every app in its folder (`/calendar/`, `/notes/`). Phones,
-native apps and devices use port 8443, MCP clients port 8444, ioContact's LDAP directory port 389.
+native apps and devices use port 8443, MCP clients port 8444, ioContact's LDAP directory port 389, Tesserae (which the start page runs for e-ink panels) port 8765.
 
 - **Fewer apps:** `APPS: iostart,iocalendar,iotask`.
 - **A setting:** a `--set=APP.NAME=VALUE` line in the container's command (`--set=suite.PUBLIC_URL=https://home.example.com`),

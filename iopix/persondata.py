@@ -6,7 +6,7 @@ from iopix.data import appdb, state
 
 def of(user_id: int, remove: bool) -> list:
     uid = int(user_id)
-    if uid <= 0 or not appdb.configured():  # 0: the one list from before there were accounts
+    if uid <= 0 or not appdb.configured():  # 0: the one list of an install without accounts, nobody's own
         return []
     if not appdb.ready():
         raise RuntimeError(f"ioPix's database is not reachable ({appdb.error})")

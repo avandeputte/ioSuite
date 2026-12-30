@@ -9,14 +9,41 @@
     "/v1/"
   ],
   "devices": [
-    "POST,DELETE /api/auth/device"
+    "POST,DELETE /api/auth/device",
+    "GET /api/auth/me",
+    "GET /api/status",
+    "GET /api/settings",
+    "GET /api/types",
+    "GET /api/series",
+    "GET /api/activity",
+    "GET /api/sleep",
+    "GET /api/glucose",
+    "GET /api/usual",
+    "GET /api/profile",
+    "GET /api/workouts",
+    "GET /api/workouts/*",
+    "GET /api/routes",
+    "GET /api/records",
+    "GET /api/records/efforts",
+    "PUT /api/settings",
+    "GET,POST /api/medicines",
+    "GET /api/medicines/history",
+    "POST /api/medicines/taken",
+    "PATCH,DELETE /api/medicines/*",
+    "POST /api/medicines/*/doses",
+    "GET,POST /api/allergies",
+    "PATCH,DELETE /api/allergies/*",
+    "GET,PUT /api/emergency",
+    "PUT /api/emergency/me",
+    "GET /api/emergency/contacts",
+    "GET /api/emergency/documents"
   ],
   "order": 100,
   "appstore": {
-    "name": "ioHealthSync",
-    "url": "https://apps.apple.com/app/iohealthsync/id6832069715",
-    "devices": "iPhone",
-    "hint": "Copies your Apple Health data to this server, in the background, signed in with your suite account."
+    "name": "ioHealth",
+    "url": "https://apps.apple.com/app/id6832069715",
+    "devices": "iPhone and iPad",
+    "hint": "Copies your Apple Health data to this server, in the background, and shows your dashboard, days, metrics and workouts."
   },
   "compose": {
     "name": "health",

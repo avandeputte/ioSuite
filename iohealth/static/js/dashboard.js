@@ -1,4 +1,4 @@
-import { DAY, MINUTE_INCRS, activityColor, activityName, alertSetting, cssVar, daysAgo, empty, fmtAgo, fmtCompact, fmtDate, fmtDateTime, fmtDayAgo, fmtDist, fmtDuration, fmtElev, fmtHM, fmtKcal, fmtNum, fmtPace, fmtSpeed, fmtTime, goalFor, goalMet, h, isoDate, paceSports, pages, prettyUnit, scaleFor, sectionOn, today, typeDec, typeLabel, typeList } from './core.js';
+import { DAY, MINUTE_INCRS, activityColor, activityName, alertSetting, cssVar, daysAgo, empty, fmtAgo, fmtCompact, fmtDate, fmtDateTime, fmtDayAgo, fmtDist, fmtDuration, fmtElev, fmtHM, fmtKcal, fmtNum, fmtPace, fmtSpeed, fmtTime, goalFor, goalMet, h, isoDate, paceSports, pages, sectionOn, shown, today, typeDec, typeLabel, typeList } from './core.js';
 import { api, pageTitle, settings } from './shell.js';
 import { card, rings, slopePerDay, sparkline, stackedBars, stat } from './charts.js';
 import { fmtG, gUnit, pct, rangeBar, rangeLegend } from './glucose.js';
@@ -82,34 +82,34 @@ pages.dashboard = async (main) => {
   dashboardAlerts(types, addAlert);
 
   // KPI cards: the usual ones plus any metric with a goal.
-  const shown = [...new Set([...DASH_KPIS, ...(settings.goals || []).map(g => g.type)])].filter(t => types[t]);
-  if (!shown.length) kpis.append(card(null, empty('No samples yet. Sync from the iPhone app and they show up here.')));
-  for (const t of shown) {
+  const kpiTypes = [...new Set([...DASH_KPIS, ...(settings.goals || []).map(g => g.type)])].filter(t => types[t]);
+  if (!kpiTypes.length) kpis.append(card(null, empty('No samples yet. Sync from the iPhone app and they show up here.')));
+  for (const t of kpiTypes) {
     const info = types[t];
     const el = h('section', { class: 'card kpi', onclick: () => location.hash = t === 'blood_glucose' ? '#/glucose' : '#/metrics?types=' + t + '&range=90d' },
       h('div', { class: 'label' }, typeLabel(t)), h('div', { class: 'value' }, '…'));
     kpis.append(el);
     api('series', { type: t, from: daysAgo(59), to: today(), bucket: 'day' }).then(async sr => {
-      const k = scaleFor(sr.unit), pts = sr.points;
+      const sh = shown(info.unit === '%' ? '%' : sr.unit), pts = sr.points;
       if (!pts.length) {
         // Nothing in the last 60 days: show the latest reading, however old, with its date.
         const lastDay = !info.cumulative && info.last ? isoDate(new Date(info.last * 1000)) : null;
         const old = lastDay ? (await api('series', { type: t, from: lastDay, to: lastDay, bucket: 'day' })).points.at(-1) : null;
         if (!old) { el.querySelector('.value').textContent = '—'; return; }
-        el.querySelector('.value').replaceChildren(fmtNum(old.v * k, typeDec(t)), h('small', {}, prettyUnit(info.unit === '%' ? '%' : sr.unit)));
+        el.querySelector('.value').replaceChildren(fmtNum(sh.v(old.v), typeDec(t)), h('small', {}, sh.unit));
         el.append(h('div', { class: 'sub' }, 'last on ', fmtDayAgo(old.t), ' · none in 60 days'));
         return;
       }
-      const byDay = new Map(pts.map(p => [isoDate(new Date(p.t * 1000)), p.v * k]));
+      const byDay = new Map(pts.map(p => [isoDate(new Date(p.t * 1000)), sh.v(p.v)]));
       const vals = []; for (let i = 59; i >= 0; i--) vals.push(byDay.get(daysAgo(i)) ?? null);
       const last = pts[pts.length - 1];
       const avg = arr => { const xs = arr.filter(v => v != null); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
       const recent = avg(vals.slice(-7)), before = avg(vals.slice(-35, -7));
-      const unit = prettyUnit(info.unit === '%' ? '%' : sr.unit);
-      const headline = info.cumulative ? (byDay.get(today()) ?? 0) : last.v * k;
+      const unit = sh.unit;
+      const headline = info.cumulative ? (byDay.get(today()) ?? 0) : sh.v(last.v);
       const delta = recent != null && before ? (recent - before) / Math.abs(before) * 100 : null;
-      const goal = goalFor(t);
-      if (goal) goalNotes(t, goal, info, vals, last.v * k, unit, el, addAlert);
+      const goal = goalFor(t, sh);
+      if (goal) goalNotes(t, goal, info, vals, sh.v(last.v), unit, el, addAlert);
       const lowerIsBetter = ['resting_heart_rate', 'walking_heart_rate_average', 'respiratory_rate'].includes(t);
       const cls = delta == null || Math.abs(delta) < 2 ? 'flat' : (delta > 0) !== lowerIsBetter ? 'up' : 'down';
       const dec = t === 'blood_glucose' && /^mmol/i.test(sr.unit) ? 1 : typeDec(t);
@@ -132,7 +132,7 @@ pages.dashboard = async (main) => {
 };
 
 // goalNotes adds a goal line to a dashboard card and raises streaks, misses and trends as alerts. vals are the last
-// 60 days (today last) in the units shown.
+// 60 days (today last), like the goal (goalFor), in the units shown.
 export function goalNotes(t, goal, info, vals, latest, unit, el, addAlert) {
   const label = typeLabel(t), target = +goal.value, dec = typeDec(t);
   const word = goal.dir === 'max' ? 'at most' : 'at least';

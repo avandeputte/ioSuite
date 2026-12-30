@@ -1,4 +1,4 @@
-import { MINUTE_INCRS, cssVar, csvButton, csvNum, daysAgo, downloadCSV, empty, fmtDateShort, fmtHM, fmtLocal, fmtNum, fmtTime, h, hideTip, loading, pages, resetPage, s, setParams, showTip, today } from './core.js';
+import { MINUTE_INCRS, cssVar, fmtClock as clockText, csvButton, csvNum, daysAgo, downloadCSV, empty, fmtDateShort, fmtHM, fmtLocal, fmtNum, fmtTime, h, hideTip, loading, pages, resetPage, s, setParams, showTip, today } from './core.js';
 import { api, pageTitle } from './shell.js';
 import { card, chart, seg, stackedBars, stat } from './charts.js';
 
@@ -20,7 +20,7 @@ pages.sleep = async (main, _, params) => {
     const avg = f => { const xs = nights.map(f).filter(v => v != null && isFinite(v)); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
     // Clock times as minutes from noon, so 23:30 and 00:30 average to midnight.
     const clock = t => { const d = new Date(t * 1000); let m = d.getHours() * 60 + d.getMinutes() - 720; if (m < 0) m += 1440; return m; };
-    const fmtClock = m => { if (m == null) return '—'; const x = Math.round(m + 720) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
+    const fmtClock = m => m == null ? '—' : clockText(m + 720);
     const beds = nights.filter(n => n.start).map(n => clock(n.start));
     const sd = beds.length > 1 ? Math.sqrt(beds.reduce((a, b) => a + (b - avg(n => n.start ? clock(n.start) : null)) ** 2, 0) / beds.length) : null;
     const stagesChart = h('div', { class: 'chart' }), clockChart = h('div', { class: 'chart' });

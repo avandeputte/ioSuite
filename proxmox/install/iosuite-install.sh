@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Copyright (c) 2026 Alex Van de Putte
-# License: GPL-3.0-or-later
+# License: AGPL-3.0-or-later
 # Source: https://github.com/avandeputte/iosuite
 # ioSuite: runs inside the LXC, driven by proxmox/ct/iosuite.sh (community-scripts framework).
 # This only installs what the suite's installer needs to start; the ct script then runs install.sh inside the

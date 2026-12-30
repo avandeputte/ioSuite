@@ -51,6 +51,15 @@ export function lonePoints(u, sidx, show) {
   return out.length ? out : null;
 }
 
+// An axis's labels; where two would read the same (181.2 lb and 181.4 lb are both "181" in fmtCompact), the decimals
+// the ticks' step needs.
+function tickLabels(vals, fmt) {
+  const labels = vals.map(fmt);
+  if (new Set(labels).size === labels.length || vals.length < 2) return labels;
+  const step = Math.abs(vals[1] - vals[0]);
+  return vals.map(v => fmtNum(v, Math.min(3, Math.max(0, Math.ceil(-Math.log10(step) - 1e-9)))));
+}
+
 export function chart(el, { xs, series, height = 240, sync, xTime = true, xRange, xFmt, xIncrs, xSpace, bands, legend = true, yRange, hooks, axisFmt, incrs, zoom = true }) {
   const muted = cssVar('--fg2'), line = cssVar('--line');
   const scales = { x: { time: xTime } };
@@ -67,7 +76,7 @@ export function chart(el, { xs, series, height = 240, sync, xTime = true, xRange
       axes.push({
         scale: sc, side: n % 2 ? 3 : 1, stroke: seen.length > 1 || series.length > 1 ? (sr.axisColor || sr.color) : muted,
         grid: { show: n === 1, stroke: line, width: 1 }, ticks: { stroke: line }, size: 60, incrs: sr.incrs || (n === 1 ? incrs : undefined),
-        values: (u, vals) => vals.map(v => (sr.axisFmt || axisFmt || fmtCompact)(v)),
+        values: (u, vals) => tickLabels(vals, sr.axisFmt || axisFmt || fmtCompact),
       });
     }
     useries.push({

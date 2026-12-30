@@ -68,24 +68,49 @@ def auth_router(self) -> APIRouter:
         return resp
 
     # ---- a native app signs its person in (doors.DEVICE_PATH): no session and no cookie, an app password of its own
+    async def by_device_password(request: Request, body: dict):
+        """(account, how) for another app's device password in a device sign-in's body; counted like a wrong password
+        when it is not one. No code is asked: two-step sign-in was passed when that password was made."""
+        name, src = str(body.get("name", ""))[:64], proxy.source(request)
+        visitor = proxy.visitor_of(request)
+        wait = users.attempt_wait(visitor, name)
+        if wait:
+            authlog.warning("shared device sign-in as %r from %s refused: %d s to wait after repeated failures", name, src, wait)
+            raise HTTPException(429, f"Too many attempts; try again in {wait} seconds", headers={"Retry-After": str(wait)})
+        u = await run_in_threadpool(apppasswords.authenticate_device, name or None, str(body.get("appPassword"))[:1024], app)
+        if not u:
+            wait = users.attempt_failed(visitor, name)
+            authlog.warning("failed shared device sign-in as %r from %s (not a device password of that account%s)", name, src, f"; {wait} s wait" if wait else "")
+            raise HTTPException(401, "Wrong user name or password")
+        users.attempt_succeeded(visitor, name)
+        if u["role"] == "none":
+            authlog.warning("shared device sign-in as %s refused: no access to %s", u["name"], app)
+            raise HTTPException(403, f"Your account has no access to {auth.label}")
+        return u, "another app's device password"
+
     @r.post(doors.DEVICE_PATH, dependencies=[access.public])
     async def api_device_sign_in(request: Request):
         """{name, password, code?, label?, scope?}: the name and password typed in a native app (and the code of
         two-step sign-in, asked for as the sign-in screen is: 401 with twoStep) get the app an app password of its own,
         {name, password, scope, user, settings}, which it keeps and sends with every request (HTTP Basic with the name,
         or Bearer) in place of what was typed. label names the device in Settings › Account; scope as there. Answered
-        at the door for devices too, where nothing else signs anybody in."""
+        at the door for devices too, where nothing else signs anybody in.
+        {name, appPassword, label?, scope?} in place of the password: the device password another app of the same
+        phone got this way (apppasswords.authenticate_device), so the apps of one phone share one sign-in."""
         body = await json_body(request)
-        u, how, answer = await by_password(request, body, "device sign-in")
-        if answer is not None:
-            return answer
+        if body.get("appPassword"):
+            u, how = await by_device_password(request, body)
+        else:
+            u, how, answer = await by_password(request, body, "device sign-in")
+            if answer is not None:
+                return answer
         if u.get("passwordless"):
             raise HTTPException(403, "A one-click account cannot sign a device in: it has no password to check")
         scope = str(body.get("scope") or "")
         if scope and scope not in auth.scope_paths:
             raise HTTPException(400, f"Unknown scope: {scope}")
         label = " ".join(str(body.get("label") or "").split())[:100] or "Device"
-        pw = await run_in_threadpool(apppasswords.create, u["id"], app, label, scope)
+        pw = await run_in_threadpool(apppasswords.create, u["id"], app, label, scope, True)
         authlog.info("device signed in: %s (%s, %s) from %s, as %r", u["name"], u["role"], how, proxy.source(request), label)
         return {"name": u["name"], "password": pw, "scope": scope, "user": auth.decorate(u), "settings": users.get_settings(u["id"], app)}
 

@@ -5,6 +5,7 @@ import { ago, api, canAdd, CUR, fld, HOLDING_LABEL, inp, KIND_LOOK, money, pct, 
 import { accountDialog } from './account.js';
 import { bar, lineChart } from './charts.js';
 import { onRoute } from './main.js';
+import { chartDays, rangeSegs } from './overview.js';
 import { refreshSummary } from './shell.js';
 
 // ------------------------------------------------------------------ the portfolio
@@ -15,9 +16,8 @@ export async function drawHoldings(page, accountId, account) {
       h('div', null, h('div', { class: 'lbl' }, 'Portfolio'), h('div', { class: 'big num' }, money(p.value, p.currency))),
       p.dayChange != null ? h('div', { class: `chg num ${tone(p.dayChange)}` }, `${money(p.dayChange, p.currency, { sign: true })} (${pct(p.dayChangePct)})`, h('small', { class: 'muted' }, ' today')) : null,
       p.gain != null ? h('div', { class: `chg num ${tone(p.gain)}` }, `${money(p.gain, p.currency, { sign: true })}`, h('small', { class: 'muted' }, ' over cost')) : null));
-    const days = store.get('range') || '365';
-    const hist = await api(`api/networth?days=${days}&kind=investment`);
-    put(page, lineChart(hist.history));
+    const hist = await api(`api/networth?days=${chartDays()}&kind=investment`);
+    put(page, h('div', { class: 'chartbar' }, rangeSegs()), lineChart(hist.history));
     const max = Math.max(1, ...p.allocation.map((a) => a.value));
     if (p.allocation.length > 1) put(page, h('div', { class: 'box' }, h('h2', null, icon('pie'), 'Allocation'), h('div', { class: 'bars' }, p.allocation.map((a) => bar(HOLDING_LABEL[a.kind] || a.kind, a.value, max, { cur: p.currency, hueVar: '--c-indigo', sub: p.value ? `${(a.value / p.value * 100).toFixed(1)}%` : null })))));
   }

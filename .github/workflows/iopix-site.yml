@@ -1,56 +1,37 @@
 name: iopix-site
-# iopix.net, the ioPix website on Cloudflare. "look" finds what serves it on the account (Worker or Pages project),
-# copies the live site into iopix-site/live/ and pushes that to the branch it runs on, so it can be edited in the
-# repository. It sends nothing to Cloudflare. Uses the two repository secrets the website's deploy uses
-# (docs/CLOUDFLARE.md).
+# iopix.net, which only redirects to ioPix's pages on iosuite.iothing.net (iopix-site/README.md): on main, or when run
+# by hand, iopix-site/site/ is sent to the Cloudflare Pages project "iopix". It uses the two repository secrets the
+# other Cloudflare deploys use (docs/CLOUDFLARE.md); the token needs Account › Cloudflare Pages › Edit.
 on:
+  push:
+    branches: [main]
+    paths: ["iopix-site/**", ".github/workflows/iopix-site.yml"]
   workflow_dispatch:
-    inputs:
-      action:
-        description: "look: copy the live site into the branch, send nothing"
-        type: choice
-        options: [look]
-        default: look
 permissions:
-  contents: write
+  contents: read
 concurrency: iopix-site
 jobs:
-  look:
+  deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     env:
-      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
-      - name: What serves iopix.net
+      - name: Send to Cloudflare Pages
         run: |
-          api() { curl -s -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4$1"; }
-          echo "== DNS"; dig +short iopix.net; dig +short www.iopix.net; dig +short NS iopix.net
-          echo "== Worker custom domains"
-          api "/accounts/$CF_ACCOUNT/workers/domains" | jq -c '{success, errors, d: [.result[]? | {hostname, service, environment}]}'
-          echo "== Worker scripts"
-          api "/accounts/$CF_ACCOUNT/workers/scripts" | jq -c '{success, errors, s: [.result[]? | {id, modified_on, has_assets, has_modules}]}'
-          echo "== Pages projects"
-          api "/accounts/$CF_ACCOUNT/pages/projects" | jq -c '{success, errors, p: [.result[]? | {name, domains, subdomain, source: .source.type, latest: .latest_deployment.created_on}]}'
-          echo "== Zones"
-          api "/zones?name=iopix.net" | jq -c '{success, errors, z: [.result[]? | {id, name, status}]}'
-          echo "== Headers"
-          curl -sI https://iopix.net/ | sed -n 1,30p
-      - name: Copy the live site
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::Nothing was sent: the repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set (docs/CLOUDFLARE.md)."
+            exit 0
+          fi
+          branch=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/iopix" | jq -r '.result.production_branch // "main"')
+          echo "The project's production branch: $branch"
+          npx --yes wrangler@4 pages deploy iopix-site/site --project-name iopix --branch "$branch" --commit-dirty=true
+      - name: Check the redirects
         run: |
-          mkdir -p /tmp/m && cd /tmp/m
-          wget -q -e robots=off --mirror --page-requisites --no-parent --adjust-extension=off \
-            --domains iopix.net,www.iopix.net https://iopix.net/ https://iopix.net/docs/ https://iopix.net/sitemap.xml https://iopix.net/robots.txt || true
-          find . -type f | sort
-          du -sh .
-          cd "$GITHUB_WORKSPACE"
-          rm -rf iopix-site/live && mkdir -p iopix-site/live
-          cp -r /tmp/m/*/. iopix-site/live/ 2>/dev/null || true
-      - name: Push the copy
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add iopix-site/live
-          git commit -q -m "iopix.net: copy of the live site" || { echo "nothing new"; exit 0; }
-          git push origin HEAD:${GITHUB_REF_NAME}
+          sleep 20
+          for u in / /privacy/ /docs/ /docs/install/docker/; do
+            echo "https://iopix.net$u -> $(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "https://iopix.net$u")"
+          done

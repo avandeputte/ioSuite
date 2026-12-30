@@ -1,19 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
 <defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#15484b"/><stop offset=".55" stop-color="#1c5a5e"/><stop offset="1" stop-color="#2f8a8e"/></linearGradient>
-<linearGradient id="page" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e4f3f3"/><stop offset="1" stop-color="#bfe0e1"/></linearGradient>
-<radialGradient id="sun" cx=".5" cy=".45" r=".55"><stop offset="0" stop-color="#fff3cf"/><stop offset="1" stop-color="#f3c96b"/></radialGradient>
-<clipPath id="c"><rect width="100" height="100" rx="22"/></clipPath>
+<linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1">
+<stop offset="0" stop-color="#0F3A40"/>
+<stop offset="1" stop-color="#2B7C77"/>
+</linearGradient>
+<radialGradient id="sun" cx="0.42" cy="0.38" r="0.7">
+<stop offset="0" stop-color="#FFE9AE"/>
+<stop offset="1" stop-color="#EDB94F"/>
+</radialGradient>
+<linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFFCF4"/>
+<stop offset="1" stop-color="#EFE7D4"/>
+</linearGradient>
+<linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FBDD8E"/>
+<stop offset="1" stop-color="#E9B44A"/>
+</linearGradient>
+<filter id="sh" x="-30%" y="-30%" width="160%" height="160%">
+<feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#000" flood-opacity="0.32"/>
+</filter>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+<feGaussianBlur stdDeviation="40"/>
+</filter>
+<clipPath id="tile">
+<rect width="1024" height="1024" rx="225"/>
+</clipPath>
 </defs>
-<g clip-path="url(#c)">
-<rect width="100" height="100" fill="url(#bg)"/>
-<path d="M24 20 h40 l16 16 v44 a6 6 0 0 1 -6 6 h-50 a6 6 0 0 1 -6 -6 v-54 a6 6 0 0 1 6 -6 z" fill="url(#page)"/>
-<path d="M64 20 v10 a6 6 0 0 0 6 6 h10 z" fill="#1c5a5e" opacity=".45"/>
-<g fill="#1c5a5e" opacity=".5">
-<rect x="29" y="46" width="42" height="4.5" rx="2.2"/>
-<rect x="29" y="57" width="42" height="4.5" rx="2.2"/>
-<rect x="29" y="68" width="26" height="4.5" rx="2.2"/>
+<g clip-path="url(#tile)">
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<circle cx="716" cy="306" r="180" fill="#fff" opacity="0.10"/>
+<circle cx="716" cy="306" r="120" fill="url(#sun)"/>
+<g filter="url(#sh)">
+<path d="M262 300 h420 a36 36 0 0 1 36 36 v330 l-120 120 h-336 a36 36 0 0 1 -36 -36 v-414 a36 36 0 0 1 36 -36z" fill="url(#paper)"/>
+<path d="M718 666 l-120 120 v-84 a36 36 0 0 1 36 -36z" fill="#DCCFAE"/>
 </g>
-<circle cx="69" cy="65" r="12" fill="#f3c96b" opacity=".25"/>
-<circle cx="69" cy="64" r="8" fill="url(#sun)"/>
-</g></svg>
+<rect x="294" y="450" width="290" height="42" rx="12" fill="#F6CF72" opacity="0.8"/>
+<rect x="306" y="386" width="330" height="26" rx="13.0" fill="#7F9C99"/>
+<rect x="306" y="458" width="260" height="26" rx="13.0" fill="#7F9C99"/>
+<rect x="306" y="530" width="330" height="26" rx="13.0" fill="#7F9C99"/>
+<rect x="306" y="602" width="200" height="26" rx="13.0" fill="#7F9C99"/>
+</g>
+</svg>

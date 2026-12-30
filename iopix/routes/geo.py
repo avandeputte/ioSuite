@@ -54,7 +54,7 @@ def api_location_suggest(id: int, hours: float = 6):
     return {"suggestions": out, "landmarks": maps.provider() == "google"}
 
 
-@router.get("/api/placesuggest", dependencies=[access.editor])
+@router.get("/api/placesuggest", dependencies=[access.keeper])
 def api_placesuggest(request: Request, offset: int = 0, limit: int = 100, ids: str = ""):
     """Where the photos without a position were probably taken (placeguess.py), surest first:
     {total, items: [{id, lat, lon, km, place, region, country, basis, text, from: [ids]}]}. Nothing is written; using
@@ -64,7 +64,7 @@ def api_placesuggest(request: Request, offset: int = 0, limit: int = 100, ids: s
     return jresp(request, {"total": len(items), "offset": offset, "items": items[max(0, offset):max(0, offset) + max(1, min(limit, 1000))]})
 
 
-@router.post("/api/location/landmark", dependencies=[access.editor_write])
+@router.post("/api/location/landmark", dependencies=[access.keeper_write])
 async def api_location_landmark(request: Request):
     """Body: {id}. Google Cloud Vision looks for a famous landmark in the photo (a preview is sent, not the original)."""
     body = await json_body(request)
@@ -96,7 +96,7 @@ async def api_location_landmark(request: Request):
     return {"landmarks": found}
 
 
-@router.get("/api/elevation", dependencies=[access.editor])
+@router.get("/api/elevation", dependencies=[access.keeper])
 async def api_elevation(request: Request, lat: float, lon: float):
     """Ground height at a point for the location dialog's altitude field (Google Elevation, else Open-Meteo)."""
     if users.is_signed_in(request.state.user):

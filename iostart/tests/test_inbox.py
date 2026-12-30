@@ -1,16 +1,18 @@
 """The suite's inbox by email (iostart/inbox): taking messages apart, what kind each is, whose it is, who sees it,
 filing it as its sender (by itself only when the mail server vouched for them), and the mailbox's settings. The mail
 server and the other apps are stood in for."""
+import datetime as dt
 import json
 import time
 from email.message import EmailMessage
+from pathlib import Path
 
 import pytest
 
-from iosuite_shared import credentials, testing, users
+from iosuite_shared import credentials, family, ical as shared_ical, testing, users
 
 from iostart import db, inbox
-from iostart.inbox import mail
+from iostart.inbox import events, mail
 
 ALEX = "alex@family.example"
 GOOD = "mx.example.net; dkim=pass header.d=family.example header.s=x; spf=pass smtp.mailfrom=family.example; dmarc=pass (p=none) header.from=family.example"
@@ -275,8 +277,10 @@ def test_papers_go_to_iodocs_privately_and_invitations_to_the_calendar(client, a
     f = inbox.keep(mail.parse(message(subject="Updated invitation: Dentist", files=[("invite.ics", "text/calendar", ICS)])))
     inbox.by_itself(f)
     assert any(c[2] == "/api/calendars/1/import" for c in calls)
-    assert client.get("/api/inbox/calendars").json()["items"] == [{"id": 1, "name": "Family", "mine": False, "color": None},
-                                                                  {"id": 2, "name": "Alex", "mine": True, "color": None}]
+    assert client.get("/api/inbox/calendars").json()["items"] == [{"id": 1, "name": "Family", "mine": False, "color": None, "chosen": True},
+                                                                  {"id": 2, "name": "Alex", "mine": True, "color": None, "chosen": False}]
+    inbox.set_own(uid, {"calendar": None})   # none picked: their own first one
+    assert [c["chosen"] for c in client.get("/api/inbox/calendars").json()["items"]] == [False, True]
 
 
 def test_let_go_bring_back_and_remove(client):
@@ -336,3 +340,155 @@ def test_the_mailbox_settings_and_reading_it(client, apps, monkeypatch):
     # the password can be taken away; then the job leaves the mailbox alone
     client.put("/api/inbox/mailbox", json={"password": None})
     assert not inbox.ready() and client.post("/api/inbox/mailbox/check").status_code == 400
+
+
+# ------------------------------------------------------------------ events read off a message with no invitation
+
+FLIGHTS = (Path(__file__).parent / "mail" / "flights.txt").read_text()   # an airline's confirmation, forwarded twice
+DEC17 = dt.datetime(2026, 12, 17, 12).timestamp()
+
+
+def test_a_flight_confirmation_is_one_event_per_flight_in_each_airports_own_time():
+    found = events.read(FLIGHTS, "eTicket Itinerary and Receipt", DEC17)
+    utc = dt.timezone.utc
+    assert [(e["title"], e["start"].astimezone(utc).strftime("%m-%d %H:%M"), e["end"].astimezone(utc).strftime("%m-%d %H:%M")) for e in found] == [
+        ("UA583 PIT → SFO", "02-08 13:00", "02-08 18:56"),    # 8:00 in Pittsburgh, 10:56 in San Francisco
+        ("UA871 SFO → TPE", "02-08 21:35", "02-09 11:50"),    # lands the next day in Taipei
+        ("UA852 TPE → SFO", "03-22 14:20", "03-23 02:00"),    # lands "before" it leaves by the clock: 22:20 Taipei, 19:00 San Francisco
+        ("UA1341 SFO → PIT", "03-23 04:27", "03-23 09:15")]   # after the clocks changed in March
+    assert found[0]["notes"].splitlines()[2:] == ["Traveller: Maryemma Smith", "Seat 30C", "Confirmation K4T9QX"]
+    assert "Seat 37D" in found[2]["notes"] and found[0]["location"] == "Pittsburgh International Airport (PIT)"
+    # the same flight read again is the same event (its UID), so ioCalendar changes it and adds no second one
+    assert [e["uid"] for e in events.read(FLIGHTS.replace("08:00 AM", "08:25 AM"), "", DEC17)] == [e["uid"] for e in found]
+    # the calendar file: each end in its own zone, tagged with the family member the ticket names
+    tags = events.family_of(found[0]["travellers"], [{"displayName": "Emma Smith"}, {"displayName": "Alex Smith"}, {"displayName": "Mary Jones"}])
+    assert tags == {"Maryemma Smith": "Emma Smith"}
+    cal = shared_ical.parse(events.ics(found, tags))
+    evs = [c for c in cal.walk("VEVENT")]
+    assert len(evs) == 4 and str(evs[2]["SUMMARY"]) == "UA852 TPE → SFO"
+    assert evs[2]["DTSTART"].dt.astimezone(utc) == found[2]["start"] and evs[2]["DTEND"].dt.astimezone(utc) == found[2]["end"]
+    assert shared_ical.tz_name(evs[2]["DTSTART"].dt) == "Asia/Taipei" and shared_ical.tz_name(evs[2]["DTEND"].dt) == "America/Los_Angeles"
+    assert [str(c) for c in evs[0]["CATEGORIES"].cats] == ["Emma Smith"] and "Seat 30C" in str(evs[0]["DESCRIPTION"])
+    # two of the family with a first name in the ticket's: nobody is tagged
+    assert events.family_of(["Maryemma Smith"], [{"displayName": "Emma Smith"}, {"displayName": "Mary Smith"}]) == {}
+
+
+def test_other_ways_flights_are_written_and_what_is_no_flight():
+    def read(text, subject="Subject"):
+        return [(e["title"], f"{e['start']:%m-%d %H:%M}", f"{e['end']:%m-%d %H:%M}") for e in events.read(text, subject, DEC17)]
+    # the number after the details; a landing with no day of its own; no year; 24 hours and "07h15"
+    assert read("Depart 8 Feb 2027 08:00 PIT Pittsburgh\nArrive 10:56 SFO San Francisco\nBA 285\n\nDepart 9 Feb 14:00 SFO\nArrive 15:30 LAX\nBA 1234") == [
+        ("BA285 PIT → SFO", "02-08 08:00", "02-08 10:56"), ("BA1234 SFO → LAX", "02-09 14:00", "02-09 15:30")]
+    assert read("DL 1234\nJFK 6:05pm - LHR 6:20am (+1)\nFri, Jan 15") == [("DL1234 JFK → LHR", "01-15 18:05", "01-16 06:20")]
+    assert read("Vol AF 1280 Paris (CDG) 15 janvier 2027 07h15 - Londres (LHR) 07h40") == [("AF1280 CDG → LHR", "01-15 07:15", "01-15 07:40")]
+    # a stay: whole days, the check-out day included
+    stay = events.read("Hotel Example\nCheck-in: Tue, Feb 9, 2027 (from 3:00 PM)\nCheck-out: Fri, Feb 12, 2027 (until 11:00 AM)\nBooking reference: 12345ABC", "Your booking", DEC17)
+    assert [(e["allDay"], e["start"], e["end"]) for e in stay] == [(True, dt.date(2027, 2, 9), dt.date(2027, 2, 13))] and "12345ABC" in stay[0]["notes"]
+    assert "DTSTART;VALUE=DATE:20270209" in events.ics(stay) and events.summary(stay)[0]["end"] == "2027-02-12"
+    # one day with a time: an hour then, or until the second time; in the calendar's own zone (no zone said)
+    assert read("Your appointment with Dr. Lee is confirmed for Tuesday, January 12, 2027 at 2:30 PM.\nPlease arrive early.", "Dentist") == [
+        ("Dentist", "01-12 14:30", "01-12 15:30")]
+    assert read("Your table\nSaturday 16 January 2027, 19:30 - 21:30\n2 guests") == [("Subject", "01-16 19:30", "01-16 21:30")]
+    one = events.read("See you on Jan 12, 2027 at 2:30 PM", "Dentist", DEC17)
+    assert "DTSTART:20270112T143000" in events.ics(one)
+    # several days and times that are no flights, an order with a ZIP code, the date in a forwarded message's heading: nothing
+    assert read("Lunch on Dec 20 at 12:00 or Dec 21 at 1:00 PM?") == []
+    assert read("Thanks for your order #12345. Total 84.12 USD. Ships to 12 Main St, PA 15222.") == []
+    assert read("---------- Forwarded message ---------\nDate: Wed, Dec 23, 2026 at 9:30 AM\nSubject: Hello\n\nHow are you?") == []
+
+
+def test_a_forwarded_flight_confirmation_lands_in_the_calendar(client, apps):
+    table, calls = apps
+    alex_email()
+    users.create("emma", "pw-emma-12345", display_name="Emma Smith")
+    family.forget()
+    table[("iocalendar", "GET", "/api/calendars")] = {"items": [{"id": 1, "name": "Family", "writable": True, "mine": False},
+                                                                 {"id": 2, "name": "Alex", "writable": True, "mine": True}]}
+    for cid in (1, 2):
+        table[("iocalendar", "POST", f"/api/calendars/{cid}/import")] = lambda params, body, data: {"created": data.count(b"BEGIN:VEVENT"), "updated": 0, "errors": []}
+    # sent to +calendar: to the calendar by itself, although it reads like a receipt too
+    m = mail.parse(message(subject="Fwd: Fwd: eTicket Itinerary and Receipt for Confirmation K4T9QX", text=FLIGHTS, to="inbox+calendar@family.example"))
+    assert inbox.classify(m, "inbox@family.example")[0] == "invite"
+    iid = inbox.keep(m, "inbox@family.example")
+    inbox.by_itself(iid)
+    imp = next(c for c in calls if c[2] == "/api/calendars/2/import")
+    assert imp[5].count(b"BEGIN:VEVENT") == 4 and b"DTSTART;TZID=Asia/Taipei:20270322T222000" in imp[5] and b"CATEGORIES" not in imp[5]  # their own calendar: no tag
+    r = db.one("SELECT status, filed FROM prt_inbox WHERE id = %s", (iid,))
+    assert r["status"] == "filed" and json.loads(r["filed"])["label"] == "UA583 PIT → SFO and 3 more in Alex"
+    # untagged, the same mail is a receipt (its total), and the page still offers the calendar: it lists what it read
+    rid = inbox.keep(mail.parse(message(subject="Fwd: eTicket Itinerary and Receipt", text=FLIGHTS)))
+    got = client.get(f"/api/inbox/{rid}").json()
+    assert got["kind"] == "receipt" and [e["title"] for e in got["events"]][0] == "UA583 PIT → SFO" and got["events"][2] == {
+        "title": "UA852 TPE → SFO", "allDay": False, "start": "2027-03-22T22:20", "end": "2027-03-22T19:00"}
+    assert got["ai"] is False   # read by rule: the model is not asked
+    # filed by hand on the Family calendar: tagged with the family member the ticket names
+    assert client.post(f"/api/inbox/{rid}/file", json={"to": "calendar", "calendar": 1}).json()["filed"]["label"] == "UA583 PIT → SFO and 3 more in Family"
+    fam = next(c for c in calls if c[2] == "/api/calendars/1/import")
+    assert fam[5].count(b"CATEGORIES:Emma Smith") == 4
+    # flights with no total are plain enough untagged; a note with nothing to read says so
+    plain = FLIGHTS.split("> Purchase Summary")[0].replace("Receipt", "Trip").replace("receipt", "trip")
+    assert inbox.classify(mail.parse(message(subject="Your trip", text=plain)))[0] == "invite"
+    nid = inbox.keep(mail.parse(message(subject="Hello", text="How are you?", to="inbox+calendar@family.example")), "inbox@family.example")
+    inbox.by_itself(nid)
+    assert "no event ioSuite could read" in db.one("SELECT note FROM prt_inbox WHERE id = %s", (nid,))["note"]
+
+
+SCHOOL = """Dear parents,
+
+The winter concert is on Thursday, January 14, 2027 at 6:30 PM in the school gym; doors open at 6:00 PM.
+Parent-teacher conferences follow on Tuesday, January 19, 2027, from 3:00 PM to 7:00 PM in the classrooms.
+There is no school on Monday, January 18, 2027.
+
+Sent on December 17, 2026 by the school office.
+"""
+
+
+def test_what_the_rules_cannot_read_is_read_by_the_servers_own_model(client, apps, monkeypatch):
+    table, calls = apps
+    alex_email()
+    assert events.read(SCHOOL, "School news", DEC17) == []   # several days and times, no flights: not guessed at by rule
+    answer = {"events": [
+        {"title": "Winter concert", "date": "2027-01-14", "time": "18:30", "endDate": "", "endTime": "", "place": "school gym"},
+        {"title": "Parent-teacher conferences", "date": "2027-01-19", "time": "15:00", "endDate": "", "endTime": "19:00", "place": "Room 12"},
+        {"title": "No school", "date": "2027-01-18", "time": "", "endDate": "", "endTime": "", "place": ""},
+        {"title": "Spring fair", "date": "2027-04-03", "time": "10:00", "endDate": "", "endTime": "", "place": ""},      # a day the message does not name
+        {"title": "Winter concert rehearsal", "date": "2027-01-14", "time": "17:15", "endDate": "", "endTime": "", "place": ""},  # nor this time
+        {"title": "Newsletter", "date": "2026-12-17", "time": "", "endDate": "", "endTime": "", "place": ""}, "junk"]}
+    found = events.from_model(answer, SCHOOL, "School news", DEC17)
+    assert [(e["title"], e["allDay"], f"{e['start']:%m-%d %H:%M}", f"{e['end']:%m-%d %H:%M}", e["location"]) for e in found] == [
+        ("Winter concert", False, "01-14 18:30", "01-14 19:30", "school gym"),
+        ("No school", True, "01-18 00:00", "01-19 00:00", None),
+        ("Parent-teacher conferences", False, "01-19 15:00", "01-19 19:00", None)]   # "Room 12" is not the message's; the day it was sent is no event
+    assert events.from_model({"events": [{"title": "Fête de l'école", "date": "2027-01-14", "time": "18:30"}]}, SCHOOL, "School news", DEC17)[0]["title"] == "School news"
+    assert events.from_model(None, SCHOOL) == [] and events.for_model("> Hi", "School news", DEC17) == (
+        'An email with the subject "School news", sent on Thursday, December 17, 2026:', "Hi")
+    # in the Inbox: without the model nothing is offered; with it, a tap reads the message once and files what it read
+    asked = []
+    monkeypatch.setattr(inbox.MODEL, "ask", lambda system, head, text, schema, anchor="": asked.append(head) or answer)
+    iid = inbox.keep(mail.parse(message(subject="Fwd: School news", text=SCHOOL, date="Thu, 17 Dec 2026 10:00:00 +0000")))
+    monkeypatch.setattr(inbox.MODEL, "state", lambda: "off")
+    assert client.get(f"/api/inbox/{iid}").json()["ai"] is False and client.get(f"/api/inbox/{iid}/events").json() == {"items": [], "ai": False}
+    monkeypatch.setattr(inbox.MODEL, "state", lambda: "ready")
+    got = client.get(f"/api/inbox/{iid}").json()
+    assert got["ai"] is True and got["events"] == [] and not asked   # looking at the message asks nothing
+    read = client.get(f"/api/inbox/{iid}/events").json()
+    assert read["ai"] and read["items"][0] == {"title": "Winter concert", "allDay": False, "start": "2027-01-14T18:30", "end": "2027-01-14T19:30"}
+    assert read["items"][1] == {"title": "No school", "allDay": True, "start": "2027-01-18", "end": "2027-01-18"}
+    table[("iocalendar", "GET", "/api/calendars")] = {"items": [{"id": 2, "name": "Alex", "writable": True, "mine": True}]}
+    table[("iocalendar", "POST", "/api/calendars/2/import")] = lambda params, body, data: {"created": data.count(b"BEGIN:VEVENT"), "updated": 0, "errors": []}
+    done = client.post(f"/api/inbox/{iid}/file", json={"to": "calendar", "calendar": 2}).json()
+    assert done["filed"]["label"] == "Winter concert and 2 more in Alex" and len(asked) == 1   # asked once: the reading was kept
+    imp = next(c for c in calls if c[2] == "/api/calendars/2/import")
+    assert b"DTSTART:20270114T183000" in imp[5] and b"DTSTART;VALUE=DATE:20270118" in imp[5] and b"LOCATION:school gym" in imp[5]
+    # sent to +calendar: read and filed by itself; a model that takes too long leaves it waiting, with why
+    jid = inbox.keep(mail.parse(message(subject="School news again", text=SCHOOL, date="Thu, 17 Dec 2026 10:00:00 +0000", to="inbox+calendar@family.example")), "inbox@family.example")
+    inbox.by_itself(jid)
+    assert db.one("SELECT status FROM prt_inbox WHERE id = %s", (jid,))["status"] == "filed" and len(asked) == 2
+
+    def slow(*a, **kw):
+        raise inbox.Invalid("Reading that with AI took too long on this server")
+    monkeypatch.setattr(inbox.MODEL, "ask", slow)
+    kid = inbox.keep(mail.parse(message(subject="More school news", text=SCHOOL, date="Thu, 17 Dec 2026 10:00:00 +0000", to="inbox+calendar@family.example")), "inbox@family.example")
+    inbox.by_itself(kid)
+    r = db.one("SELECT status, note FROM prt_inbox WHERE id = %s", (kid,))
+    assert r["status"] == "waiting" and "took too long" in r["note"]

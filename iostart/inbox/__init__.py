@@ -3,6 +3,12 @@
     a receipt     on the matching ioMoney transaction (the same amount, a few days around the mail), as its receipt
     a PDF, a scan in ioDocs, as a new document only the sender sees (they share it from there)
     an invitation in ioCalendar (its .ics), in the sender's own calendar
+    a booking     in ioCalendar too, read off the mail's text when it carries no invitation: one event per flight of
+                  a flight confirmation (each time in its airport's own time zone), a stay's days, an appointment's
+                  hour (iostart/inbox/events.py); on a calendar that is not the sender's own (the Family calendar),
+                  tagged with the family member who travels, when the ticket names one. What these rules cannot
+                  make out is read by the suite's AI model, where this server has it (AI, AI_MODEL, AI_TIMEOUT:
+                  iosuite_shared.localmodel, a small model on this server), for mail sent to +calendar or on a tap
     the rest      waits on the Inbox page (#/inbox) to be filed by hand, or let go
 
 Whose mail it is: the sender's address, matched against the accounts' email addresses, the other addresses each
@@ -35,11 +41,11 @@ import re
 import time
 import urllib.error
 
-from iosuite_shared import admin as suite_admin, catalog, credentials, db as shared_db, links, push, sessions, stamp, users
+from iosuite_shared import admin as suite_admin, catalog, credentials, db as shared_db, family, links, localmodel, push, sessions, stamp, users
 from iosuite_shared.errors import Invalid
 
 from iostart import config, db
-from iostart.inbox import mail
+from iostart.inbox import events, mail
 
 log = logging.getLogger("iostart.inbox")
 
@@ -61,6 +67,10 @@ STATE = "inbox_state"  # what the last look at the mailbox found (prt_state)
 CONTACTS = "iocontact"
 CARD_S = 10 * 60        # a person's own card in ioContact is read again after this long
 PASSWORD = "mail_password"  # with the start page's keys and tokens (iostart/keys.py)
+
+MODEL = localmodel.Model(on=lambda: config.AI, named=lambda: config.AI_MODEL, timeout=lambda: config.AI_TIMEOUT)
+READ_KEPT = 50          # messages whose reading by the model is kept in memory (a minute's work each)
+_readings: dict = {}    # message id: what the model read off it
 
 SCHEMA = [
     # one message. key: what makes it the same message (its Message-ID, else its bytes); person_id: whose it is (NULL:
@@ -362,6 +372,8 @@ def classify(m: dict, mailbox_addr: str = "") -> tuple[str, str | None, dict]:
         return "invite", tag, guess
     if amount is not None and _RECEIPTISH.search(words[:4000]):
         return "receipt", tag, guess
+    if not m.get("invite") and any(e["kind"] == "flight" for e in events.read(m.get("text") or "", guess["title"], m.get("sent"))):
+        return "invite", tag, guess  # flights are plain enough to go to the calendar untagged; other bookings on +calendar, or a tap
     if papers:
         return "document", tag, guess
     return "other", tag, guess
@@ -452,6 +464,8 @@ def public(r: dict, full: bool = False) -> dict:
         out["files"] = [{"id": f["id"], "name": f["name"], "mime": f["mime"], "size": f["size"],
                          "url": f"api/inbox/{r['id']}/files/{f['id']}"} for f in _files(r["id"])]
         out["invite"] = bool(r.get("invite"))
+        out["events"] = [] if out["invite"] else events.summary(_read(r))
+        out["ai"] = not out["invite"] and not out["events"] and MODEL.available()  # the model can be asked (GET …/events)
         if out["person"] is not None:
             p = users.get(out["person"])
             out["personName"] = (p or {}).get("displayName") or ""
@@ -664,20 +678,55 @@ def to_docs(req, r: dict, title: str = None) -> dict:
     return {"app": "iodocs", "kind": "document", "id": d["id"], "label": d.get("title") or "a document", "href": _href("document", d["id"])}
 
 
-def calendars(req) -> list:
-    """The calendars the person may add to: [{id, name, mine, color}]."""
+def calendars(req, uid: int = None) -> list:
+    """The calendars the person may add to: [{id, name, mine, color, chosen}]; chosen: the one their mail goes to by
+    itself (the one they picked under Your addresses, else their own first one), when uid says who they are."""
     got = _ask(req, "iocalendar", "/api/calendars")
-    return [{"id": c["id"], "name": c["name"], "mine": bool(c.get("mine")), "color": c.get("color")}
-            for c in (got or {}).get("items", []) if c.get("writable") and (c.get("kind") or "events") == "events"]
+    out = [{"id": c["id"], "name": c["name"], "mine": bool(c.get("mine")), "color": c.get("color"), "chosen": False}
+           for c in (got or {}).get("items", []) if c.get("writable") and (c.get("kind") or "events") == "events"]
+    if uid and out:
+        want = own(uid)["calendar"]
+        (next((c for c in out if c["id"] == want), None) or next((c for c in out if c["mine"]), out[0]))["chosen"] = True
+    return out
+
+
+def _read(r: dict, ai: bool = False) -> list:
+    """The events the message's own text tells of, for one that carries no invitation: by rule (events.read); ai:
+    where the rules read none and this server has the suite's AI model, by the model (a minute or so; what it read
+    is kept, so the page's look and the filing after it ask once). NotFiled when the model could not be asked."""
+    body, subject, sent = r.get("body") or "", clean_subject(r.get("subject") or ""), r.get("sent_at") or r.get("received_at")
+    found = events.read(body, subject, sent)
+    if found or not ai or not MODEL.available() or not body.strip():
+        return found
+    if r["id"] not in _readings:
+        try:
+            answer = MODEL.ask(events.SYSTEM, *events.for_model(body, subject, sent), events.SCHEMA)
+        except Invalid as e:
+            raise NotFiled(str(e)) from None
+        while len(_readings) >= READ_KEPT:
+            _readings.pop(next(iter(_readings)))
+        _readings[r["id"]] = events.from_model(answer, body, subject, sent)
+    return _readings[r["id"]]
+
+
+def read_events(u: dict, iid: int) -> dict:
+    """{items, ai}: the events read off a message with no invitation, the model asked where the rules read none."""
+    r = item(u, iid)
+    try:
+        return {"items": [] if r.get("invite") else events.summary(_read(r, ai=True)), "ai": MODEL.available()}
+    except NotFiled as e:
+        raise Invalid(str(e)) from None
 
 
 def to_calendar(req, r: dict, cid=None, uid: int = None) -> dict:
-    ics = r.get("invite")
+    ics, found = r.get("invite"), []
     if not ics:
         f = db.one("SELECT data FROM prt_inbox_files WHERE item_id = %s AND mime = 'text/calendar' ORDER BY id LIMIT 1", (r["id"],))
         ics = bytes(f["data"]).decode("utf-8", "replace") if f else None
     if not ics:
-        raise NotFiled("No invitation in this message")
+        found = _read(r, ai=True)
+        if not found:
+            raise NotFiled("No invitation in this message, and no event ioSuite could read from it")
     cals = calendars(req)
     if not cals:
         raise NotFiled("No calendar this account may add to")
@@ -687,12 +736,15 @@ def to_calendar(req, r: dict, cid=None, uid: int = None) -> dict:
         if cid is not None:
             raise NotFiled("That calendar is not one this account may add to")
         cal = next((c for c in cals if c["mine"]), cals[0])
+    if found:  # on a calendar that is not the person's own, who travels shows as the family member's tag
+        names = [] if cal["mine"] else list(dict.fromkeys(n for e in found for n in e["travellers"]))
+        ics = events.ics(found, events.family_of(names, family.members()) if names else None)
     got = _ask(req, "iocalendar", f"/api/calendars/{cal['id']}/import", {"replace": "true"}, data=ics.encode(), content_type="text/calendar")
     if not (got or {}).get("created") and not (got or {}).get("updated"):
         raise NotFiled("; ".join((got or {}).get("errors") or []) or "ioCalendar found no event in the invitation")
     m = re.search(r"(?im)^SUMMARY[^:]*:(.*)$", ics)
-    return {"app": "iocalendar", "kind": "calendar", "id": cal["id"], "label": f"{(m.group(1).strip() if m else 'the event')[:80]} in {cal['name']}",
-            "href": None}
+    what = events.label(found) if found else (m.group(1).strip() if m else "the event")[:80]
+    return {"app": "iocalendar", "kind": "calendar", "id": cal["id"], "label": f"{what} in {cal['name']}", "href": None}
 
 
 def file_it(req, r: dict, to: str, auto: bool = False, **kw) -> dict:
@@ -838,6 +890,7 @@ def job():
     from iosuite_shared import chores
     if not config.INBOX_LOOP:
         return None
+    MODEL.start()  # the AI model on its way, where it is wanted and not there yet
     return chores.start(tick, every_s=TICK, first_s=TICK, name="inbox", app=config.APP, quiet=True,
                         title="Read the suite's mailbox and file what came in")
 

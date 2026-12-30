@@ -1,7 +1,7 @@
 """Carry an install's app settings over to the suite's one home for them.
 
 Until 4.2 each app kept the settings a person changed on its own Settings page in a table of its own
-(cal_settings, prt_settings, pix_settings...), beside the ones its app.json declared, which were already in the
+(cal_settings, prt_settings, nts_settings...), beside the ones its app.json declared, which were already in the
 Shared ioSuite database. There is now one home: every setting is declared in the app's app.json and kept in the
 Shared ioSuite database (ios_settings), read as it is now, and each app's own table holds only what the app writes
 down for itself (<prefix>_state).
@@ -37,25 +37,13 @@ MOVED = {
                 "accuweather_location": "WEATHER_LOCATION", "accuweather_location_name": "WEATHER_LOCATION_NAME",
                 "ha_url": "HA_URL", "ha_name": "HA_NAME", "ha_entities": "HA_ENTITIES",
                 "ha_builtin_alerts": "HA_BUILTIN_ALERTS"},
-    "iopix": {"app_name": "APP_NAME", "write_files": "WRITE_FILES", "sidecar_compat": "SIDECAR_COMPAT",
-              "digikam_sync": "DIGIKAM_SYNC", "file_scanner": "FILE_SCANNER", "scan_interval": "SCAN_INTERVAL",
-              "bg_threads": "BG_THREADS", "search_model": "SEARCH_MODEL", "face_detector": "FACE_DETECTOR",
-              "object_model": "OBJECT_MODEL", "caption_model": "CAPTION_MODEL", "face_vectors": "FACE_VECTORS",
-              "speech_model": "SPEECH_MODEL", "near_dups_level": "NEAR_DUPS_LEVEL",
-              "import_layout": "IMPORT_LAYOUT", "map_provider": "MAP_PROVIDER", "album_roots": "ALBUM_ROOTS",
-              "templates": "EDIT_TEMPLATES",
-              "db_type": "DIGIKAM_DB_TYPE", "db_sqlite_dir": "DIGIKAM_DB_DIR", "db_host": "DIGIKAM_DB_HOST",
-              "db_port": "DIGIKAM_DB_PORT", "db_database": "DIGIKAM_DB_NAME", "db_user": "DIGIKAM_DB_USER",
-              "db_backup": "DIGIKAM_DB_BACKUP"},
 }
 # one old row that held several settings as JSON: each of its fields is a setting of its own now
 SPLIT = {"iostart": {"inbox_mailbox": {"host": "MAIL_HOST", "port": "MAIL_PORT", "user": "MAIL_USER",
                                        "folder": "MAIL_FOLDER", "on": "MAIL_ON"}}}
-# the digiKam password was a setting too; it belongs with the suite's keys and tokens now (written, never read back)
-SECRET = {"iopix": {"db_password": "digikam_db_password"}}
 # every app that had a table of its own, by the prefix of its tables: <prefix>_settings then, <prefix>_state now
 PREFIX = {"iocalendar": "cal", "iocontact": "con", "iodns": "dns", "iodocs": "doc", "iomoney": "mny", "ionote": "nts",
-          "iopix": "pix", "iorecipe": "rcp", "iostart": "prt", "iothings": "thg", "iotask": "tsk"}
+          "iorecipe": "rcp", "iostart": "prt", "iothings": "thg", "iotask": "tsk"}
 # what an app wrote down for itself keeps its name, but for these
 STATE_NAME = {"iostart": {"accuweather_location_geo": "weather_location_geo"}}
 # what only ever goes up (a counter, a high-water mark), by the start of its name: where the app has written one again
@@ -78,26 +66,15 @@ def _missing(e: Exception) -> bool:
 
 
 def tables(app: str):
-    """(rows(table) -> {name: value}, write(name, value) into the app's state, the state names it knows or None)."""
+    """(rows(table) -> {name: value}, write(name, value) into the app's state)."""
     from iosuite_shared.app import of
-    if app == "iopix":   # its own database layer, and a fixed list of what it writes down
-        of(app).config   # read its settings, so appdb knows where to look
-        from iopix.data import appdb, state
-
-        def rows(table: str) -> dict:
-            con = appdb.connect(timeout=10)
-            try:
-                return {r[0]: r[1] for r in con.execute(f"SELECT name, value FROM {table}").fetchall()}
-            finally:
-                con.close()
-        return rows, state.set_state, set(state.STATE)
     db = of(app).module("db")
-    if app == "ionote":  # its own connections too
+    if app == "ionote":  # its own connections
         def rows(table: str) -> dict:
             with db.connect() as con:
                 return {r[0]: r[1] for r in con.execute(f"SELECT name, value FROM {table}").fetchall()}
-        return rows, db.set_state, None
-    return (lambda table: {r["name"]: r["value"] for r in db.q(f"SELECT name, value FROM {table}")}), db.set_state, None
+        return rows, db.set_state
+    return (lambda table: {r["name"]: r["value"] for r in db.q(f"SELECT name, value FROM {table}")}), db.set_state
 
 
 def _short(v: str) -> str:
@@ -114,9 +91,9 @@ def _number(v) -> int | None:
 
 def carry(app: str, write: bool, overwrite: bool, say=print) -> tuple:
     """One app. Returns (carried, the same already, left alone)."""
-    from iosuite_shared import credentials, db as shared
+    from iosuite_shared import db as shared
     p = PREFIX[app]
-    rows, put_state, known = tables(app)
+    rows, put_state = tables(app)
     try:
         old = rows(f"{p}_settings")
     except Exception as e:  # noqa: BLE001
@@ -130,7 +107,7 @@ def carry(app: str, write: bool, overwrite: bool, say=print) -> tuple:
         if _missing(e):
             raise Failed(f"{app}: there is no {p}_state table yet: start the app once on this version, then run this again") from e
         raise Failed(f"{app}: {p}_state could not be read ({type(e).__name__}: {e})") from e
-    moved, split, secret = MOVED.get(app) or {}, SPLIT.get(app) or {}, SECRET.get(app) or {}
+    moved, split = MOVED.get(app) or {}, SPLIT.get(app) or {}
     here = shared.settings_of(app)
     carried = same = left = 0
 
@@ -158,26 +135,14 @@ def carry(app: str, write: bool, overwrite: bool, say=print) -> tuple:
             carried += 1
             if write:
                 shared.set_setting(n, v, app)
-    for o, name in secret.items():
-        if (old.get(o) or "").strip():
-            if credentials.get(app, name) == old[o]:
-                same += 1
-                continue
-            say(f"{app}: {o} -> the suite's keys and tokens ({name})")
-            carried += 1
-            if write:
-                credentials.put(app, name, old[o], by="settings_to_shared")
 
     # everything else is what the app wrote down for itself: to <prefix>_state
     renamed, skip = STATE_NAME.get(app) or {}, NOT_CARRIED.get(app) or set()
     for o in sorted(old):
         v = old[o]
-        if o in moved or o in split or o in secret or o in skip or v is None or str(v) == "":
+        if o in moved or o in split or o in skip or v is None or str(v) == "":
             continue
         n = renamed.get(o, o)
-        if known is not None and n not in known:
-            say(f"{app}: {o} is not kept any more; not carried")
-            continue
         cur = state.get(n)
         if cur is not None and str(cur) == str(v):
             same += 1

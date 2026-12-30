@@ -94,20 +94,27 @@ def test_a_copy_looks_for_what_is_asked_of_it_with_one_thread_and_one_row(tmp_pa
     u = updater(tmp_path, monkeypatch)
     monkeypatch.setattr(u, "serve", lambda action: served.append(action))
     threads = {u.watch(every=0.05) for _ in range(3)}   # every app of the copy asks for the watch as it starts
-    assert len(threads) == 1 and next(iter(threads)).name == "update-watch"
-    end = time.time() + 5
-    while time.time() < end and not suiteupdates.row():
-        time.sleep(0.05)
-    assert {a["app"] for a in suiteupdates.overview() if a["watching"]} == {"iocalendar", "ionote", "iotask"}
-    assert suiteupdates.request("check", by="alex") == ["iocalendar", "ionote", "iotask"]
-    while time.time() < end and not served:
-        time.sleep(0.05)
-    assert served == ["check"], "one request for the copy, not one per app"
-    assert [r["copy"] for r in db.q("SELECT copy FROM ios_copies")] == [HOME]
-    before = db.one("SELECT updated_at FROM ios_copies WHERE copy = %s", (HOME,))["updated_at"]
-    db.ex("UPDATE ios_copies SET updated_at = 5")
-    suiteupdates.beat()
-    assert db.one("SELECT updated_at FROM ios_copies WHERE copy = %s", (HOME,))["updated_at"] >= before
+    try:
+        assert len(threads) == 1 and next(iter(threads)).name == "update-watch"
+        end = time.time() + 5
+        while time.time() < end and not suiteupdates.row():
+            time.sleep(0.05)
+        assert {a["app"] for a in suiteupdates.overview() if a["watching"]} == {"iocalendar", "ionote", "iotask"}
+        assert suiteupdates.request("check", by="alex") == ["iocalendar", "ionote", "iotask"]
+        while time.time() < end and not served:
+            time.sleep(0.05)
+        assert served == ["check"], "one request for the copy, not one per app"
+        assert [r["copy"] for r in db.q("SELECT copy FROM ios_copies")] == [HOME]
+        before = db.one("SELECT updated_at FROM ios_copies WHERE copy = %s", (HOME,))["updated_at"]
+        db.ex("UPDATE ios_copies SET updated_at = 5")
+        suiteupdates.beat()
+        assert db.one("SELECT updated_at FROM ios_copies WHERE copy = %s", (HOME,))["updated_at"] >= before
+    finally:
+        u.end_watch()   # the last app of the copy stopped: nobody is left asking the database
+    assert not next(iter(threads)).is_alive()
+    suiteupdates.request("check", by="alex")
+    time.sleep(0.3)
+    assert suiteupdates.row()["action"] == "check", "a watch that ended takes nothing more"
 
 
 def test_a_copy_that_stopped_does_not_hold_the_suite_back():

@@ -2,7 +2,7 @@
 import { confirmDialog, dialog, fld, icon, toast } from '../../api/auth/frame.js';
 import { h } from '../../api/auth/ui.js';
 import { api, newId, quiet, S, viewerTz } from './core.js';
-import { bookmarkGroups, drawBirthdays, drawBookmarks, drawStrip, drawWeek } from './cards.js';
+import { bookmarkGroups, drawBirthdays, drawBookmarks, drawHistory, drawStrip, drawWeek } from './cards.js';
 import { arrangeDrag } from './customize.js';
 import { cardOrder, drawBookmarkStatus, sizeOf } from './home.js';
 import { drawHomeCard } from './homeassistant.js';
@@ -15,7 +15,7 @@ import { whenDialog, whenOk, whenText } from './when.js';
    page at all (its app is here), and `draw(b)`: the element, whose `redraw(again)` asks its app and fills it in. A card
    tells whether it has anything to say through core.js quiet(). */
 const UNIT = 275, GAP = 16, MINW = 300;  // a row of a block with a set height; the gap; the least width of a column
-const CAPS = new Set(['birthdays', 'week', 'news', 'bookmarks', 'home']);  // lists: with a set height, what does not fit scrolls
+const CAPS = new Set(['birthdays', 'week', 'news', 'history', 'bookmarks', 'home']);  // lists: with a set height, what does not fit scrolls
 const appOf = (key) => (S.apps || []).find((a) => a.key === key);
 const has = (key) => !!appOf(key);
 let family = null;  // the family list (/api/auth/family), asked once: a week card for one of them names them
@@ -74,6 +74,11 @@ const KINDS = {
     there: () => has('iocontact'),
     draw() { const el = h('div', { class: 'card capped birthdays' }); el.redraw = (again) => drawBirthdays(el, again); return el; },
   },
+  history: {
+    name: () => 'On this day in history',
+    there: () => true,
+    draw() { const el = h('div', { class: 'card capped history' }); el.redraw = (again) => drawHistory(el, again); return el; },
+  },
   week: {
     name: () => 'This week',
     there: () => has('iocalendar'),
@@ -127,6 +132,7 @@ export function gridFrom(L, strip) {
     else if (k === 'week' && has('iocalendar')) blocks.push({ id: id(), kind: 'week', w: 2, h: 1 });
     else if (k === 'strip' && has('iopix') && (L.strip || strip) !== 'off') blocks.push({ id: id(), kind: 'strip', w: 4 });
     else if (k === 'news') blocks.push({ id: id(), kind: 'news', w: 4 });
+    else if (k === 'history' && (L.cards || []).includes('history')) blocks.push({ id: id(), kind: 'history', w: 2, h: 1 });
     else if (k === 'bookmarks') blocks.push({ id: id(), kind: 'bookmarks', w: 4 });
   }
   return { cols: null, sections: [{ id: id(), title: null, blocks }] };
@@ -354,6 +360,7 @@ function choices(ctx) {
   add('strip', 'A row of photos that changes by itself', { w: 4 });
   add('news', 'The newest articles of the feeds you keep on the page', { w: 2 });
   add('news', 'The newest articles of one folder of your feeds', { w: 2 }, 'Headlines of one folder', true);
+  add('history', 'What happened on this day in history, from Wikipedia', { w: 2, h: 1 });
   add('bookmarks', 'Every group of bookmarks on the page', { w: 4 });
   add('bookmarks', 'One group, as a card of its own', {}, 'One group of bookmarks', true);
   return out;

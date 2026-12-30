@@ -19,7 +19,7 @@ is missing.
 - **a MariaDB administrator**, optional, who creates the databases and the login for you;
 - **the first admin**: a name and a password (or none: the first account is then made in the browser);
 - **the suite's address** behind your reverse proxy, if you have one (`https://home.example.com`);
-- what an app cannot guess: ioPix asks for the folder with the photos, and for digiKam's database folder if you use digiKam.
+- what an app cannot guess: ioPix asks for the folder with the photos.
 
 Then it installs the Python packages the chosen apps need and the system packages some of them use (exiftool and
 ffmpeg for ioPix, tesseract for ioDocs and ioRecipe), writes `config.env` (readable by its owner only), creates the
@@ -57,7 +57,7 @@ That is a complete suite on a blank Debian or Ubuntu server, MariaDB included. T
 | `--address URL` | the suite's address |
 | `--set APP.NAME=VALUE` | any setting: `--set iopix.PHOTOS_ROOT=/srv/photos`, `--set suite.TZ=Europe/Brussels` |
 | `--host ADDR`, `--port N`, `--sync-port N`, `--mcp-port N` | where it listens |
-| `--extras LIST` | optional sets of Python packages: `iopix-ai`, `iorecipe-ai` |
+| `--extras LIST` | optional sets of Python packages: `iopix-ai`, `local-ai` |
 | `--user USER`, `--service`, `--no-service` | the service's account; a systemd service or not |
 
 Passwords never go on the command line: `IOSUITE_DB_PASSWORD` (the suite's login), `DB_ADMIN_PASSWORD` (the MariaDB

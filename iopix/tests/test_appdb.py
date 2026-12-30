@@ -1,7 +1,7 @@
-"""The viewer database (MariaDB-only since v1.113): the schema lands in an empty database, the dump is the backup
-form, and the viewer waits for a database that does not answer."""
+"""The viewer database: the schema lands in an empty database, a database of an earlier schema is refused untouched,
+the dump is the backup form, and the viewer waits for a database that does not answer."""
 
-from iosuite_shared import users as shared_users
+from iosuite_shared import schema, users as shared_users
 import pytest
 
 import mariadb
@@ -82,6 +82,23 @@ def test_a_column_added_to_the_schema_reaches_an_existing_table(client):
         c.close()
 
 
+def test_a_database_of_an_earlier_schema_is_refused_untouched(other_db):
+    """A backup from before the library's tables took today's shape, restored: ioPix says which version reads it and
+    makes no table in it."""
+    con = appdb.connect(cfg=other_db)
+    try:
+        cur = con.raw.cursor()
+        schema.ensure_version_table(cur, appdb.PREFIX)
+        schema.record_version(cur, appdb.PREFIX, appdb.SCHEMA_VERSION - 1)
+        con.commit()
+        with pytest.raises(RuntimeError, match="older ioPix .*4\\.26\\.2"):
+            appdb.ensure_schema(con)
+        assert appdb.table_names(con) == {schema.version_table(appdb.PREFIX)}, "nothing was made"
+        assert schema.current_version(con.raw.cursor(), appdb.PREFIX) == appdb.SCHEMA_VERSION - 1
+    finally:
+        con.close()
+
+
 def test_dump_is_the_backup_form(client, fresh, tmp_path):
     if not appdb.dump_tool():
         pytest.skip("no mysqldump/mariadb-dump on this machine")
@@ -104,13 +121,7 @@ def test_without_a_configuration_the_viewer_waits(monkeypatch):
 
 
 def test_an_unreachable_server_is_recorded_not_fatal(monkeypatch):
-    monkeypatch.setattr(appdb, "settings", lambda: {"type": "mysql", "host": "127.0.0.1", "port": 1, "database": "x", "user": "u", "password": ""})
+    monkeypatch.setattr(appdb, "settings", lambda: {"host": "127.0.0.1", "port": 1, "database": "x", "user": "u", "password": ""})
     monkeypatch.setattr(appdb, "error", None)
     appdb.init()
     assert appdb.error and appdb.configured() and not appdb.ready() and "unavailable" in appdb.describe()
-
-
-def test_every_declared_column_is_in_the_create_statement():
-    for name, (cols, ddl) in appdb.TABLES.items():
-        assert list(appdb.declared_columns(ddl)) == cols, name
-    assert "undo" not in appdb.TABLES["pix_photo_history"][0] and " undo " not in appdb.TABLES["pix_photo_history"][1]

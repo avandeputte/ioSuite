@@ -64,6 +64,13 @@ export const fmtDate = t => t == null ? '—' : dateFmt.format(new Date(t * 1000
 export const fmtDateShort = t => dateShortFmt.format(new Date(t * 1000));
 export const fmtDateTime = t => dateTimeFmt.format(new Date(t * 1000));
 export const fmtTime = t => timeFmt.format(new Date(t * 1000));
+const hourFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
+// A time of day given in minutes after midnight, on the browser's 12- or 24-hour clock; with wholeHours, a whole hour
+// as an axis shows it ("6 AM", "06").
+export function fmtClock(m, wholeHours = false) {
+  const d = new Date(2000, 0, 1, 0, Math.round(m));
+  return wholeHours && !d.getMinutes() ? hourFmt.format(d) : timeFmt.format(d);
+}
 // 'today', 'yesterday', or the date (with the year when it isn't this year).
 export function fmtDayAgo(t) {
   const d = new Date(t * 1000), day = isoDate(d);
@@ -147,8 +154,26 @@ export const typeDec = (t, unit) => /^mmol/i.test(unit || '') ? 1 : TYPES[t]?.[1
 export const PRETTY_UNITS = { 'count/min': 'bpm', count: '', degC: '°C', degF: '°F', dBASPL: 'dB', 'mL/kg·min': 'mL/kg/min', 'mL/min·kg': 'mL/kg/min', 'ml/(kg*min)': 'mL/kg/min',
   'mL/(kg·min)': 'mL/kg/min', 'kcal/hr·kg': 'kcal/h/kg', 'kcal/(kg*hr)': 'kcal/h/kg', mmHg: 'mmHg', 'mg/dL': 'mg/dL', 'm/s': 'm/s' };
 export const prettyUnit = u => u == null ? '' : /^mmol</i.test(u) ? 'mmol/L' : (u in PRETTY_UNITS ? PRETTY_UNITS[u] : u);
-// HealthKit percentages are fractions; show them out of 100.
-export const scaleFor = unit => unit === '%' ? 100 : 1;
+// The units a recorded unit is shown in, [metric, imperial], each [unit, factor, offset]: lengths, weights, temperatures
+// and speeds follow Settings › Units like the workouts do; HealthKit's percentages are fractions, shown out of 100.
+// The iPhone and iPad app has the same table (HealthType.shown).
+const SHOWN_UNITS = {
+  '%': [['%', 100], ['%', 100]],
+  km: [['km'], ['mi', 1 / 1.609344]], mi: [['km', 1.609344], ['mi']],
+  m: [['m'], ['ft', 3.28084]], ft: [['m', 0.3048], ['ft']],
+  cm: [['cm'], ['in', 1 / 2.54]], in: [['cm', 2.54], ['in']],
+  kg: [['kg'], ['lb', 2.20462262]], lb: [['kg', 0.45359237], ['lb']],
+  degC: [['°C'], ['°F', 1.8, 32]], degF: [['°C', 5 / 9, -160 / 9], ['°F']],
+  'm/s': [['km/h', 3.6], ['mph', 2.236936]], 'km/hr': [['km/h'], ['mph', 1 / 1.609344]], 'mi/hr': [['km/h', 1.609344], ['mph']],
+};
+// shown(unit): how values recorded in unit are shown. v: a value; d: a difference (a trend, a gap), scaled but not
+// shifted; back: a value typed in the shown unit, in the recorded one. goal and goalBack: a goal of Settings, which keeps
+// the recorded unit with percentages out of 100 (see settings.goals below).
+export function shown(unit) {
+  const [name, k = 1, add = 0] = SHOWN_UNITS[unit]?.[imperial() ? 1 : 0] || [prettyUnit(unit)];
+  const v = x => x == null ? x : x * k + add, back = x => (x - add) / k;
+  return { unit: name, v, d: x => x == null ? x : x * k, back, goal: x => name === '%' ? x : v(x), goalBack: x => name === '%' ? x : back(x) };
+}
 
 export const COMMON_TYPES = ['blood_glucose', 'step_count', 'active_energy_burned', 'apple_exercise_time', 'distance_walking_running', 'flights_climbed',
   'heart_rate', 'resting_heart_rate', 'heart_rate_variability_sdnn', 'walking_heart_rate_average', 'vo2_max', 'body_mass',
@@ -233,8 +258,13 @@ $('#print-btn')?.addEventListener('click', printPage);
 
 // ---------- goals ----------
 
-// settings.goals: [{type, dir: 'min' (at least) | 'max' (at most), value}] in the units the app shows.
-export const goalFor = t => (settings.goals || []).find(g => g.type === t && g.value !== '' && isFinite(+g.value));
+// settings.goals: [{type, dir: 'min' (at least) | 'max' (at most), value}], the value in the unit the metric is recorded
+// in (percentages out of 100) whatever Settings › Units says; the Goals settings show and take it in the unit shown.
+// goalFor gives the goal with its value in the unit sh (shown(unit)) shows.
+export function goalFor(t, sh) {
+  const g = (settings.goals || []).find(g => g.type === t && g.value !== '' && isFinite(+g.value));
+  return g && { ...g, value: sh.goal(+g.value) };
+}
 export const goalMet = (g, v) => v != null && (g.dir === 'max' ? v <= +g.value : v >= +g.value);
 export const ALERT_DEFAULTS = { tir: 70, lows: 1, rhr: 5, hrv: 15, sleep: 45, sync: 24 }; // rhr, hrv and sleep: as iohealth/usual.py DEFAULTS
 export const alertSetting = k => { const v = settings.alerts?.[k]; return v === '' || v == null || !isFinite(+v) ? ALERT_DEFAULTS[k] : +v; };

@@ -7,7 +7,6 @@ from iosuite_shared import users as shared_users
 import importlib.util
 import os
 import shutil
-import sqlite3
 import subprocess
 from pathlib import Path
 
@@ -40,10 +39,10 @@ def pixsetting(name: str, value):
     authdb.set_setting(name, value, "iopix")
 
 
-def clear_accounts(db_path=None):
+def clear_accounts(other_process=None):
     """Back to the open mode the app has before the first admin exists: every account in the Shared ioSuite database
-    goes (the tests use a database of their own, iopix_test_auth). `db_path` is kept for the browser tests' server,
-    which shares that database and its own cache: let the cache expire."""
+    goes (the tests use a database of their own, iopix_test_auth). `other_process` is given for the browser tests'
+    server, which shares that database and keeps its own cache: let the cache expire."""
     from iosuite_shared import db as authdb
     from iopix import users
     users.init()
@@ -57,7 +56,7 @@ def clear_accounts(db_path=None):
     from iopix import auth
     auth._registered = False  # the next request registers iopix in the list of apps again
     shared_users.invalidate()  # the accounts cache must not outlive the rows
-    if db_path is not None:  # another process (the browser tests' server) keeps its own cache: let it expire
+    if other_process is not None:  # another process (the browser tests' server) keeps its own cache: let it expire
         import time
         time.sleep(shared_users.CACHE_S + 0.2)
 
@@ -102,13 +101,6 @@ def login(client, name: str, pw: str):
     return r.json()
 
 
-def backups():
-    """The copies of digiKam's database under the data folder (db-backups), oldest first."""
-    from iopix import config
-    d = config.DATA_DIR / "db-backups"
-    return sorted(d.glob("digikam4-*.db")) if d.exists() else []
-
-
 def wait_for(pred, timeout=5.0):
     """Poll pred() until it is truthy or `timeout` seconds pass (a background thread's doing); whether it became so."""
     import time
@@ -122,31 +114,46 @@ def wait_for(pred, timeout=5.0):
 
 # --- library probes used by more than one module --------------------------------------------------
 
-def forget_identity(ids):
-    """Test photos removed behind the viewer's back lose their viewer ids too (the mirror test counts them)."""
+def library(lib=None):
+    """A connection to the library tables (iopix/library). It is a connection of its own that commits each statement, so a test sees what the app wrote a moment ago and the app sees what the test
+    wrote; commit() still tells the search index that the library changed. With the browser tests' `lib` it is the
+    library of their server (another database, lib["db"])."""
     from iopix.data import appdb
-    con = appdb.connect()
-    try:
-        for i in ids:
-            con.execute("DELETE FROM pix_photo_identity WHERE dk_id = ?", (int(i),))
-        con.commit()
-    finally:
-        con.close()
+    from iopix.library import tables
+    con = tables.connect()
+    cls = type(con)
+    con.close()
+    raw = appdb.connect(cfg=(lib or {}).get("db") or appdb.settings()).raw
+    raw.autocommit(True)
+    return cls(raw)
 
 
 def _src(lib):
-    """A JPEG the library knows, as it knows it (the size digiKam's database has: not rewritten by an earlier test):
-    (path, photo id), read from digiKam's database so the UI test (another process) can use it too."""
-    con = sqlite3.connect(lib["db"])
+    """A JPEG the library knows, as it knows it (the size the library has: not rewritten by an earlier test):
+    (path, photo id)."""
+    con = library(lib)
     try:
-        for pid, rel, name, size in con.execute("SELECT i.id, a.relativePath, i.name, i.fileSize FROM Images i JOIN Albums a ON a.id = i.album "
-                                                "WHERE i.status = 1 AND i.fileSize > 20000 AND (i.name LIKE '%.jpg' OR i.name LIKE '%.JPG') ORDER BY i.id"):
-            path = Path(lib["root"]) / rel.strip("/") / name
-            if path.exists() and "zz-" not in str(path) and path.stat().st_size == size:
-                return path, pid
+        rows = con.execute("SELECT i.id, a.path, i.name, i.file_size FROM pix_photos i JOIN pix_folders a ON a.id = i.folder_id "
+                           "WHERE i.status = 1 AND i.file_size > 20000 AND lower(i.name) LIKE '%.jpg' ORDER BY i.id").fetchall()
     finally:
         con.close()
-    raise AssertionError("no JPEG in the fixture library")
+    for pid, rel, name, size in rows:
+        path = Path(lib["root"]) / rel.strip("/") / name
+        if path.exists() and "zz-" not in str(path) and path.stat().st_size == size:
+            return path, pid
+    if lib.get("index") and Path(lib["index"]).exists():
+        # the browser tests' library: an earlier test (the consistency report's "sync all") can have rewritten every
+        # photo, so one the server has indexed as it is now does too (what the import's duplicate test compares with)
+        import sqlite3
+        idx = sqlite3.connect(f"file:{lib['index']}?mode=ro", uri=True)
+        try:
+            for pid, path, size in idx.execute("SELECT id, path, size FROM photos WHERE video = 0 AND size > 20000 AND lower(name) LIKE '%.jpg' ORDER BY id"):
+                path = Path(path) if Path(path).is_absolute() else Path(lib["root"]) / path.strip("/")
+                if path.exists() and "zz-" not in str(path) and path.stat().st_size == size:
+                    return path, pid
+        finally:
+            idx.close()
+    raise AssertionError("no JPEG in the test library")
 
 
 def _dated(lib, tmp_path, stamp="1999:12:31 10:00:00"):
@@ -160,16 +167,14 @@ def _dated(lib, tmp_path, stamp="1999:12:31 10:00:00"):
 
 
 def _cleanup(client, lib, rels):
-    """Remove the albums `rels` (and their files) the import tests created, then rebuild the index."""
+    """Remove the folders `rels` (and their files) the import tests created, then rebuild the index."""
     from iopix.data import index
     root = Path(lib["root"])
-    con = sqlite3.connect(lib["db"])
+    con = library(lib)
     for rel in rels:
-        for (aid,) in con.execute("SELECT id FROM Albums WHERE relativePath = ? OR relativePath LIKE ?", (rel, rel + "/%")).fetchall():
-            forget_identity([r[0] for r in con.execute("SELECT id FROM Images WHERE album = ?", (aid,)).fetchall()])
-            con.execute("DELETE FROM ImageInformation WHERE imageid IN (SELECT id FROM Images WHERE album = ?)", (aid,))
-            con.execute("DELETE FROM Images WHERE album = ?", (aid,))
-            con.execute("DELETE FROM Albums WHERE id = ?", (aid,))
+        for (aid,) in con.execute("SELECT id FROM pix_folders WHERE path = ? OR path LIKE ?", (rel, rel + "/%")).fetchall():
+            con.execute("DELETE FROM pix_photos WHERE folder_id = ?", (aid,))
+            con.execute("DELETE FROM pix_folders WHERE id = ?", (aid,))
         shutil.rmtree(root / rel.strip("/"), ignore_errors=True)
     con.commit(); con.close()
     try:
@@ -179,35 +184,61 @@ def _cleanup(client, lib, rels):
 
 
 def _face_jpeg(lib):
-    """(photo id, path, (tagid, rect), (w, h, orientation)) of a JPEG with a confirmed face region."""
-    from iopix.data import index
-    con = sqlite3.connect(lib["db"])
+    """(photo id, path, (person's tag id, (x, y, w, h)), (w, h, orientation)) of a JPEG with a named face."""
+    con = library(lib)
     try:
         for pid in lib["with_faces"]:
-            row = con.execute("SELECT i.name, a.relativePath, ii.width, ii.height, ii.orientation FROM Images i JOIN Albums a ON a.id = i.album "
-                              "LEFT JOIN ImageInformation ii ON ii.imageid = i.id WHERE i.id = ? AND i.status = 1", (pid,)).fetchone()
+            row = con.execute("SELECT i.name, a.path, i.width, i.height, i.orientation FROM pix_photos i JOIN pix_folders a ON a.id = i.folder_id "
+                              "WHERE i.id = ? AND i.status = 1", (pid,)).fetchone()
             if not row or not row[0].lower().endswith((".jpg", ".jpeg")) or not row[2]:
                 continue
-            reg = con.execute("SELECT tagid, value FROM ImageTagProperties WHERE imageid = ? AND property = 'tagRegion'", (pid,)).fetchone()
+            reg = con.execute("SELECT person_id, x, y, w, h FROM pix_faces WHERE photo_id = ? AND state = 'confirmed' ORDER BY id", (pid,)).fetchone()
             if not reg:
                 continue
             path = Path(lib["root"]) / row[1].strip("/") / row[0]
             if path.exists():
-                m = index.RECT_RE.search(reg[1])
-                return pid, path, (reg[0], tuple(map(int, m.groups()))), (row[2], row[3], row[4] or 1)
+                return pid, path, (reg[0], tuple(reg[1:])), (row[2], row[3], row[4] or 1)
     finally:
         con.close()
-    pytest.skip("no JPEG with a face region in the fixture")
+    pytest.skip("no JPEG with a face region in the test library")
 
 
-def _info(db, pid):
-    """(width/height/orientation, fileSize/modificationDate, {tagid: rect}) of a photo in digiKam's database."""
-    from iopix.data import index
-    con = sqlite3.connect(db)
+def _info(lib, pid):
+    """(width/height/orientation, file_size/file_time, {person's tag id: (x, y, w, h)}) of a photo in the library."""
+    con = library(lib)
     try:
-        ii = con.execute("SELECT width, height, orientation FROM ImageInformation WHERE imageid = ?", (pid,)).fetchone()
-        im = con.execute("SELECT fileSize, modificationDate FROM Images WHERE id = ?", (pid,)).fetchone()
-        regs = con.execute("SELECT tagid, value FROM ImageTagProperties WHERE imageid = ? AND property = 'tagRegion'", (pid,)).fetchall()
-        return ii, im, {t: tuple(map(int, index.RECT_RE.search(v).groups())) for t, v in regs}
+        ii = con.execute("SELECT width, height, orientation FROM pix_photos WHERE id = ?", (pid,)).fetchone()
+        im = con.execute("SELECT file_size, file_time FROM pix_photos WHERE id = ?", (pid,)).fetchone()
+        regs = con.execute("SELECT person_id, x, y, w, h FROM pix_faces WHERE photo_id = ? AND state = 'confirmed'", (pid,)).fetchall()
+        return tuple(ii) if ii else ii, tuple(im) if im else im, {r[0]: tuple(r[1:]) for r in regs}
     finally:
         con.close()
+
+
+def undo_edits(target, ids):
+    """Take back the metadata edits a test made to these photos, the way a person does: Undo in the change log, newest
+    first, for every edit since the last one that was undone. `target` is the TestClient, or the address of the browser
+    tests' server."""
+    import json
+    import urllib.error
+    import urllib.request
+
+    def call(path, body=None):
+        if not isinstance(target, str):
+            r = target.get(path) if body is None else target.post(path, json=body)
+            return r.json() if r.status_code == 200 else None
+        req = urllib.request.Request(target + path, data=None if body is None else json.dumps(body).encode(),
+                                     headers={"content-type": "application/json"}, method="GET" if body is None else "POST")
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.load(r)
+        except urllib.error.HTTPError:
+            return None
+    undone = 0
+    for pid in ids:
+        for e in (call(f"/api/history?photo={int(pid)}&limit=50") or {}).get("entries", []):
+            if e["action"] == "restore":
+                break
+            if e["action"] == "edit" and "undo" in (e.get("restore") or []):
+                undone += bool(call(f"/api/history/{e['id']}/restore", {"kind": "undo"}))
+    return undone

@@ -61,7 +61,7 @@ def make_server(app: str, instructions: str, counts=None, more=None, app_tools: 
     own lines there."""
     from iosuite_shared import __version__, catalog
     server = AppServer(app, title=catalog.name_of(app), version=__version__, instructions=instructions)
-    if app_tools:  # False for an app whose health is of another kind altogether (ioPix: a digiKam library)
+    if app_tools:  # False for an app whose health is of another kind altogether (ioPix: a photo library)
         add_app_tools(server, app, counts=counts, more=more)
     return server
 

@@ -23,6 +23,7 @@ ioPix's own for it. It is not one of the copy's heavy jobs: a pass can last hour
 must not wait that long for it. Before the app has started and after it has stopped (a script, the tests), a thread
 does the same pass.
 """
+import contextvars
 import logging
 import threading
 import time
@@ -170,12 +171,15 @@ def batch_threads() -> int:
 
 
 def submit(key: str, fn):
-    """Queue a job; `fn` runs when its turn comes, one job at a time. Keys run in ORDER."""
+    """Queue a job; `fn` runs when its turn comes, one job at a time. Keys run in ORDER. It runs as its submitter
+    did: for the same library, in the same person's name (a job somebody asked for from a library of their own
+    works in that library; the queue's own thread would start it in the family's)."""
     global _last_submit
     if key not in ORDER:
         raise ValueError(key)
+    ctx = contextvars.copy_context()
     with _lock:
-        _queue[key] = fn
+        _queue[key] = lambda: ctx.run(fn)
         _last_submit = time.time()
         active = _active
     _wake.set()

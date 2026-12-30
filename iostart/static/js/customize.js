@@ -3,7 +3,7 @@ import { confirmDialog, dialog, fail, fld, icon, toast } from '../../api/auth/fr
 import { h } from '../../api/auth/ui.js';
 import { $, api, appName, dragSort, newId, S } from './core.js';
 import { everyText, STRIP_DEFAULT, STRIP_EVERY, STRIP_MOVES } from './cards.js';
-import { applyLook, CARD_NAMES, cardOrder, CARDS, deviceGuess, deviceId, loadApps, newDeviceId, NO_LAYOUT, saveLayout, showHome, sizeOf, STYLES, TOP_PARTS } from './home.js';
+import { applyLook, ASKED_FOR, CARD_NAMES, cardOrder, CARDS, deviceGuess, deviceId, loadApps, newDeviceId, NO_LAYOUT, saveLayout, showHome, sizeOf, STYLES, TOP_PARTS } from './home.js';
 import { gridFrom } from './grid.js';
 import { onRoute, route } from './main.js';
 import { askName, BLANK, PAGES_MOST, pageHref, pageId, pagesOf, pageView, putPage } from './pages.js';
@@ -15,7 +15,8 @@ import { whenDialog, whenText } from './when.js';
 // ------------------------------------------------------------------ customize the page (per account, or per device)
 /* The person's setup (iostart/layout.py), in a dialog of a few tabs: the page (which devices it is for, its pages, the
    layout, the top row), the apps (which, in what order, at what size), the cards (which, in what order, what the Today
-   card holds, how the bookmarks look), the look (colour, type), the photos (the strip and the wall display), copying
+   card holds, how the bookmarks look), the look (colour, type), the photos (the strip, with ioPix), the wall (a wall
+   display's background and photos, the calendars on wall displays), copying
    (a ready-made page, someone's setup, the setup as text) and, for an admin, the family (everyone's starting point, a
    setup given to one person). With several pages, the apps, the cards and the layout are those of the page shown; the
    rest is the same on every page. Arranging on the page itself: arrangeStart. */
@@ -118,7 +119,7 @@ export async function customize(tab = 'page', o = {}) {
     h('label', { class: 'check' }, forAll, 'Every device I sign in on'), h('label', { class: 'check' }, forThis, 'This device only'), devRow, scopeNote,
     others.length ? [h('h3', null, here ? 'Other devices with a setup of their own' : 'Devices with a setup of their own'), otherRows] : null,
     h('h3', null, 'Pages'), pagesEl,
-    h('p', { class: 'muted small' }, 'Each page is laid out by itself and has a tab under the top row (a swipe on a phone). What is set below, and under Apps and Cards, is for the page you came from; the look and the photos are the same on all of them.'),
+    h('p', { class: 'muted small' }, 'Each page is laid out by itself and has a tab under the top row (a swipe on a phone). What is set below, and under Apps and Cards, is for the page you came from; the look, the photos and the wall are the same on all of them.'),
     h('h3', null, full.pages.length ? `The page ${pageName}` : 'The page'),
     h('div', { class: 'grid' }, fld('Layout', style), h('div')), gridRow,
     h('h3', null, 'The top row'),
@@ -156,7 +157,7 @@ export async function customize(tab = 'page', o = {}) {
   const lookPanel = [h('h3', null, 'Colour'), swatches, h('div', { class: 'grid' }, fld('Text size', text), h('div')),
     h('p', { class: 'muted small' }, 'The colour and the size count on the start page and its settings. Light or dark is the gear menu’s Appearance, and goes with your account to every app.')];
 
-  // ---- the photos: the strip on the page, and the wall display
+  // ---- the photos (the strip on the page) and the wall (the wall display, the calendars on walls)
   const adminStrip = { rediscover: 'Rediscover', onthisday: 'On this day', off: 'Off' }[S.photoStrip] || 'Rediscover';
   const strip = pick([['', `Default (${adminStrip})`], ['rediscover', 'Rediscover: photos at random'], ['onthisday', 'On this day'], ['off', 'Off']], L.strip);
   const moves = pick(Object.entries(STRIP_MOVES), L.stripMove || STRIP_DEFAULT.move);
@@ -166,17 +167,72 @@ export async function customize(tab = 'page', o = {}) {
   // which photos: as the strip, or the person's favorites or one album in ioPix (the list comes from ioPix as they look)
   const wallPhotos = pick([['', 'As the photo strip'], ['rediscover', 'Rediscover: photos at random'], ['onthisday', 'On this day'], ['favorites', 'My favorites']], L.wallPhotos);
   if (pix) widget('iopix', { kind: 'albums' }).then((d) => {
-    const list = (d && d.albums) || [];
-    const kept = L.wallPhotos && L.wallPhotos.startsWith('album:') && !list.some((a) => `album:${a.id}` === L.wallPhotos);
-    if (list.length || kept) wallPhotos.append(h('optgroup', { label: 'An album' }, list.map((a) => h('option', { value: `album:${a.id}`, selected: `album:${a.id}` === L.wallPhotos ? true : null }, `${a.name} (${a.n})`)),
+    const list = (d && d.albums) || [], smart = (d && d.smart) || [];
+    const opt = (v, t) => h('option', { value: v, selected: v === L.wallPhotos ? true : null }, t);
+    const kept = /^(album|smart):/.test(L.wallPhotos || '') && ![...list.map((a) => `album:${a.id}`), ...smart.map((s) => `smart:${s.id}`)].includes(L.wallPhotos);
+    if (list.length || kept) wallPhotos.append(h('optgroup', { label: 'An album' }, list.map((a) => opt(`album:${a.id}`, `${a.name} (${a.n})`)),
       kept ? h('option', { value: L.wallPhotos, selected: true }, 'An album no longer there') : null));
+    if (smart.length) wallPhotos.append(h('optgroup', { label: 'A smart album' }, smart.map((s) => opt(`smart:${s.id}`, s.name))));
   });
+  // which calendars a wall display shows: it hangs where every guest reads it, so the family's
+  // calendars are on it unless left out (wallCalendarsOff), and one's own only when put there (wallCalendarsOn). The
+  // list comes from ioCalendar as they look; a choice about a calendar ioCalendar does not list stays as it was
+  const wallCals = [], wallCalsEl = h('div');
+  const calName = (c) => (c.mine ? `${c.name} (your own)` : c.name);
+  // one wall display of its own can have calendars of its own instead (api/wall/devices): the same list once more,
+  // starting from the ticks above. That choice is the device's, not part of the setup, so Save sends it beside the
+  // setup (saveWallDevs).
+  const wallDevs = [];
+  const sorted = (c) => c && { off: [...c.off].sort((a, b) => a - b), on: [...c.on].sort((a, b) => a - b) };
+  const devChoice = (v) => (v.own ? sorted({ off: [...v.cals.filter((c) => !c.mine && !c.on).map((c) => c.id), ...v.rest.off],
+    on: [...v.cals.filter((c) => c.mine && c.on).map((c) => c.id), ...v.rest.on] }) : null);
+  const wallDevRow = (v) => {
+    const ticks = h('div', { style: { paddingLeft: '1.25rem' } });
+    const how = pick([['', 'As above'], ['own', 'Calendars of its own']], v.own ? 'own' : '');
+    const draw = () => { ticks.hidden = !v.own; ticks.replaceChildren(...(v.own ? v.cals.map((c) => tick(c, calName(c))) : [])); };
+    how.onchange = () => {
+      v.own = how.value === 'own';
+      // a device that had none starts from the ticks above, as they are now
+      if (v.own && !v.calendars) v.cals.forEach((c, i) => { c.on = wallCals[i].on; });
+      draw();
+    };
+    draw();
+    return h('div', null, h('div', { class: 'grid' }, fld(v.name, how), h('div')), ticks);
+  };
+  if (has('iocalendar')) Promise.all([widget('iocalendar', { kind: 'calendars' }), api('api/wall/devices').catch(() => null)]).then(([d, w]) => {
+    wallCals.push(...((d && d.calendars) || []).map((c) => ({ id: c.id, mine: !!c.mine, name: c.name,
+      on: c.mine ? (L.wallCalendarsOn || []).includes(c.id) : !(L.wallCalendarsOff || []).includes(c.id) })));
+    if (!wallCals.length) return;
+    wallDevs.push(...((w && w.devices) || []).map((v) => {
+      const own = v.calendars && { off: v.calendars.off || [], on: v.calendars.on || [] };
+      return { id: v.id, name: v.name || 'A wall display', calendars: sorted(own), own: !!own,
+        cals: wallCals.map((c) => ({ ...c, on: own ? (c.mine ? own.on.includes(c.id) : !own.off.includes(c.id)) : c.on })),
+        // a choice about a calendar ioCalendar does not list stays as it was
+        rest: { off: own ? own.off.filter((id) => !wallCals.some((c) => c.id === id)) : [], on: own ? own.on.filter((id) => !wallCals.some((c) => c.id === id)) : [] } };
+    }));
+    wallCalsEl.replaceChildren(h('h3', null, 'The calendars on wall displays'),
+      ...wallCals.map((c) => tick(c, calName(c))),
+      h('p', { class: 'muted small' }, 'A wall display is read by everyone who walks by. It shows the events of the calendars with a tick: a wall page on a tablet and a display of its own alike. The family’s calendars have theirs to begin with, your own do not.'),
+      ...(wallDevs.length ? [h('p', { class: 'small' }, 'One wall display can show calendars of its own instead:'), ...wallDevs.map(wallDevRow)] : []));
+  });
+  const saveWallDevs = async () => {
+    for (const v of wallDevs) {
+      const now = devChoice(v);
+      if (JSON.stringify(now) !== JSON.stringify(v.calendars)) await api(`api/wall/devices/${encodeURIComponent(v.id)}`, { method: 'PUT', json: { calendars: now } });
+    }
+  };
+  const unlisted = (ids) => (ids || []).filter((id) => !wallCals.some((c) => c.id === id));
+  const wallCalsOff = () => [...wallCals.filter((c) => !c.mine && !c.on).map((c) => c.id), ...unlisted(L.wallCalendarsOff)];
+  const wallCalsOn = () => [...wallCals.filter((c) => c.mine && c.on).map((c) => c.id), ...unlisted(L.wallCalendarsOn)];
   const wallEvery = pick(WALL_EVERY.map((x) => [x, `Every ${everyText(x)}`]), L.wallEvery || WALL_DEFAULT_EVERY);
-  const photosPanel = [
-    pix ? [h('h3', null, 'The photo strip'), h('div', { class: 'grid' }, fld('Photo strip', strip), fld('It changes to', moves)), h('div', { class: 'grid' }, fld('How often', everies), h('div'))] : null,
+  // the photos of the page (its strip, where ioPix is there), and the wall: what a wall display shows behind the
+  // clock, and which calendars are on wall displays
+  const photosPanel = [h('h3', null, 'The photo strip'), h('div', { class: 'grid' }, fld('Photo strip', strip), fld('It changes to', moves)), h('div', { class: 'grid' }, fld('How often', everies), h('div'))];
+  const wallPanel = [
     h('h3', null, 'The wall display'),
     h('div', { class: 'grid' }, fld('Background', wallBg), pix ? fld('Its photo changes', wallEvery) : h('div')),
     pix ? h('div', { class: 'grid' }, fld('Photos', wallPhotos), h('div')) : null,
+    wallCalsEl,
   ];
 
   /** The setup as the dialog has it now: the person's own part, the pages, and in its place what the page shown holds
@@ -185,7 +241,7 @@ export async function customize(tab = 'page', o = {}) {
     const out = { ...copy(full), strip: strip.value || null, search: engines.value || null,
       stripMove: moves.value === STRIP_DEFAULT.move ? null : moves.value, stripEvery: +everies.value === STRIP_DEFAULT.every ? null : +everies.value,
       wallBg: wallBg.value === (pix ? 'photos' : 'sky') ? null : wallBg.value, wallEvery: +wallEvery.value === WALL_DEFAULT_EVERY ? null : +wallEvery.value,
-      wallPhotos: wallPhotos.value || null, weatherOff: wxParts.filter((t) => !t.on).map((t) => t.key), units: units.value || null, accent: accent || null, text: text.value || null };
+      wallPhotos: wallPhotos.value || null, wallCalendarsOff: wallCalsOff(), wallCalendarsOn: wallCalsOn(), weatherOff: wxParts.filter((t) => !t.on).map((t) => t.key), units: units.value || null, accent: accent || null, text: text.value || null };
     return putPage(out, pid, { ...L, hidden: [...tiles, ...cards, ...top].filter((t) => !t.on).map((t) => t.key), order: tiles.map((t) => t.key), cards: cards.map((c) => c.key),
       style: style.value === 'cards' ? null : style.value, grid: L.grid ? { ...L.grid, cols: across.value ? +across.value : null } : null,
       sizes: Object.fromEntries(tiles.filter((t) => t.size).map((t) => [t.key, t.size])),
@@ -239,7 +295,8 @@ export async function customize(tab = 'page', o = {}) {
       L.grid && L.style === 'grid' ? h('p', { class: 'muted small' }, 'In your own grid, an app unticked here is off the page; where each one stands is set with Arrange the page.') : '', sortable(tiles)]],
     cards: ['Cards', cardsPanel],
     look: ['Look', lookPanel],
-    photos: ['Photos', photosPanel],
+    ...(pix ? { photos: ['Photos', photosPanel] } : {}),
+    wall: ['Wall', wallPanel],
     copy: ['Copy', copyPanel],
     ...(S.user.role === 'admin' ? { family: ['Family', [familyPanel(collect)]] } : {}),
   };
@@ -272,9 +329,11 @@ export async function customize(tab = 'page', o = {}) {
       let id = deviceId();
       if (!id) { try { id = newDeviceId(); } catch { toast('This browser keeps nothing between visits (a private window?), so it cannot have a setup of its own'); return; } }
       await saveLayout(collect(), { id, name: devName.value.trim() || deviceGuess() });
+      await saveWallDevs();
       toast('Saved for this device');
     } else {
       await saveLayout(collect(), null);
+      await saveWallDevs();
       if (here) await api(`api/me/layout/devices/${encodeURIComponent(of.device.id)}`, { method: 'DELETE' });
       toast('Saved');
     }
@@ -436,11 +495,12 @@ export function arrangeBar() {
   } }, 'Start over') : null;
   // what is off the page: a tap puts it back (in the person's own grid a card is a block: the Add list has them)
   const has = (k) => items.some((a) => a.key === k && !a.adminTool);
-  const there = { home: true, birthdays: has('iocontact'), week: has('iocalendar'), strip: has('iopix'), news: true, bookmarks: true };
-  const back = (key) => () => { L.hidden = L.hidden.filter((k) => k !== key); arrangeRedraw(); };
+  const there = { home: true, birthdays: has('iocontact'), week: has('iocalendar'), strip: has('iopix'), news: true, history: true, bookmarks: true };
+  const asked = (k) => !ASKED_FOR.includes(k) || L.cards.includes(k);  // a card a page has only once it was put there
+  const back = (key) => () => { L.hidden = L.hidden.filter((k) => k !== key); if (!asked(key)) L.cards = [...cardOrder(L).filter((k) => asked(k)), key]; arrangeRedraw(); };
   const chip = (key, kids, name) => h('button', { class: 'arrchip', title: `Put ${name} back on the page`, onclick: back(key) }, kids, icon('add', 's'));
   const off = [...items.filter((a) => !a.adminTool && L.hidden.includes(a.key)).map((a) => chip(a.key, [h('img', { src: a.icon, alt: '' }), a.name], a.name)),
-    ...(own ? [] : CARDS.filter((k) => L.hidden.includes(k) && there[k]).map((k) => chip(k, CARD_NAMES[k], CARD_NAMES[k]))),
+    ...(own ? [] : CARDS.filter((k) => (L.hidden.includes(k) || !asked(k)) && there[k]).map((k) => chip(k, CARD_NAMES[k], CARD_NAMES[k]))),
     ...Object.keys(TOP_PARTS).filter((k) => L.hidden.includes(k)).map((k) => chip(k, TOP_PARTS[k], TOP_PARTS[k]))];
   const hint = own ? 'Drag a block by its handle, pull its corner to make it wider or taller. Its cog sets what it shows, and when.'
     : 'Drag a tile or a card by its handle to move it. The clock sets when it shows, the eye takes it off the page.';
@@ -471,7 +531,7 @@ export function arrangeWire(page) {
 /** Puts `key` before or after `target` among the tiles (or the cards) of the copy being arranged. */
 function arrangeMove(kind, key, target, after) {
   const L = S.arrange.L;
-  const keys = (kind === 'tile' ? S.apps.map((a) => a.key) : cardOrder(L)).filter((k) => k !== key);
+  const keys = (kind === 'tile' ? S.apps.map((a) => a.key) : cardOrder(L).filter((k) => !ASKED_FOR.includes(k) || L.cards.includes(k))).filter((k) => k !== key);
   const i = keys.indexOf(target);
   if (i < 0) return false;
   keys.splice(i + (after ? 1 : 0), 0, key);

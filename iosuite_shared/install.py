@@ -26,7 +26,7 @@ What a new machine is asked, each with an option to answer it ahead (--yes: no q
     --set APP.NAME=VALUE    a setting to store (iopix.PHOTOS_ROOT=/srv/photos, suite.TZ=Europe/Brussels); repeatable. An
                             app added just now asks for the few it cannot guess (ioPix: the photos folder) unless given
     --host, --port, --sync-port, --mcp-port     where it listens (every address; 80, 8443, 8444; off: not opened)
-    --extras LIST           optional sets of Python packages beside the apps' own (iopix-ai, iorecipe-ai)
+    --extras LIST           optional sets of Python packages beside the apps' own (iopix-ai, local-ai)
     --user USER             the account the service runs as (default: the owner of the program folder), created when missing
     --service | --no-service    run as a systemd service (the default as root), or start it by hand
 
@@ -139,38 +139,60 @@ def apps_line(apps: list) -> str:
     return "" if set(apps) >= set(catalog.APPS) else ",".join(apps)
 
 
+def optional_sets() -> list:
+    """The sets of packages an app offers beside its own (its app.json: "extras"), by name."""
+    from iosuite_shared import catalog
+    return sorted({x for m in catalog.APPS.values() for x in m.get("extras") or ()})
+
+
 def extras_for(apps: list, more=()) -> str:
     """The pip extras for these apps and the optional sets chosen beside them: iostart,iocalendar,iopix-ai."""
     from iosuite_shared import catalog
     if set(apps) >= set(catalog.APPS) and not more:
         return "all"
-    allowed = {x for m in catalog.APPS.values() for x in m.get("extras") or ()}
+    allowed = optional_sets()
     bad = [x for x in more if x not in allowed]
     if bad:
-        die(f"no such set of packages: {', '.join(bad)} (there are: {', '.join(sorted(allowed)) or 'none'})")
+        die(f"no such set of packages: {', '.join(bad)} (there are: {', '.join(allowed) or 'none'})")
     return ",".join(dict.fromkeys(["all"] if set(apps) >= set(catalog.APPS) else list(apps)) | dict.fromkeys(more))
 
 
 def system_packages(apps: list) -> list:
-    """The system packages (apt names) these apps ask for (their app.json: "system")."""
+    """The system packages (apt names) these apps ask for (their app.json: "system"). One that says two names
+    (libasound2t64|libasound2) is a library whose old name the newer systems no longer have as one package: the
+    first of them this machine's apt has is the one (choice)."""
     from iosuite_shared import catalog
     out = []
     for a in apps:
         for p in (catalog.APPS.get(a) or {}).get("system") or ():
-            if re.fullmatch(r"[a-z0-9][a-z0-9.+-]*", p) and p not in out:
+            if re.fullmatch(r"[a-z0-9][a-z0-9.+-]*(\|[a-z0-9][a-z0-9.+-]*)*", p) and p not in out:
                 out.append(p)
     return out
 
 
+def choice(entry: str, run=subprocess.run) -> str:
+    """The package an entry stands for on this machine: the first of its names apt has a package for; the first
+    where none can be told (no apt, one name)."""
+    names = entry.split("|")
+    if len(names) > 1 and shutil.which("apt-cache"):
+        for name in names:
+            got = run(["apt-cache", "policy", name], capture_output=True, text=True)
+            said = re.search(r"Candidate: (\S+)", getattr(got, "stdout", "") or "")
+            if said and said.group(1) != "(none)":
+                return name
+    return names[0]
+
+
 def missing_system(apps: list, run=subprocess.run) -> list:
-    """Those of them that are not installed (dpkg); none where there is no dpkg. A library that newer Debian and
-    Ubuntu renamed with t64 at its end (libglib2.0-0t64) is the one asked for."""
+    """Those of them that are not installed (dpkg), each under the name this machine has it by; none where there is
+    no dpkg. A library that newer Debian and Ubuntu renamed with t64 at its end (libglib2.0-0t64) is the one asked
+    for."""
     if not shutil.which("dpkg"):
         return []
 
     def there(p):
-        return any(run(["dpkg", "-s", name], capture_output=True).returncode == 0 for name in (p, p + "t64"))
-    return [p for p in system_packages(apps) if not there(p)]
+        return any(run(["dpkg", "-s", name], capture_output=True).returncode == 0 for q in p.split("|") for name in (q, q + "t64"))
+    return [choice(p, run) for p in system_packages(apps) if not there(p)]
 
 
 # ---- every copy of this folder
@@ -437,7 +459,7 @@ def add_parser(sub):
     p.add_argument("--list", action="store_true", help="only show what this machine runs")
     p.add_argument("--copy", default="", help="a second copy of the program on this machine, by name (pix), with apps and ports of its own")
     p.add_argument("--remove-copy", default=None, help="take a second copy away (its apps' databases and data stay)")
-    p.add_argument("--extras", default=None, help="optional sets of Python packages beside the apps' own (iopix-ai, iorecipe-ai)")
+    p.add_argument("--extras", default=None, help="optional sets of Python packages beside the apps' own (iopix-ai, local-ai)")
     p.add_argument("--db", default=None, help="the MariaDB / MySQL server: HOST[:PORT] (default 127.0.0.1:3306)")
     p.add_argument("--db-name", default=None, help="the Shared ioSuite database (default iosuite)")
     p.add_argument("--db-user", default=None, help="the suite's one login (default iosuite; its password from IOSUITE_DB_PASSWORD, else asked)")
@@ -597,7 +619,10 @@ def main(a, log=print, run=sh, ask=input, secret=getpass.getpass, unit_dir: Path
     say("Packages")
     chosen = [x for x in re.split(r"[,\s]+", a.extras or "") if x]
     kept = [x for x in (base / "EXTRAS").read_text().strip().split(",") if "-" in x] if (base / "EXTRAS").exists() and a.extras is None else []
-    extras = extras_for(all_apps(base), list(dict.fromkeys(chosen + kept)))
+    gone = [x for x in kept if x not in optional_sets()]   # chosen once, and no set of this version of the suite any more
+    if gone:
+        log(f"  no longer a set of packages: {', '.join(gone)} (there are: {', '.join(optional_sets()) or 'none'}; --extras NAME adds one)")
+    extras = extras_for(all_apps(base), list(dict.fromkeys(chosen + [x for x in kept if x not in gone])))
     was = (base / "EXTRAS").read_text().strip() if (base / "EXTRAS").exists() else None
     if extras != was:
         pip_install(base, extras, run, log, kept=file)
@@ -654,8 +679,7 @@ def main(a, log=print, run=sh, ask=input, secret=getpass.getpass, unit_dir: Path
             answer = asker.text(q["question"], "")
             if answer:
                 try:
-                    for name, value in {q["name"]: answer, **(q.get("also") or {})}.items():
-                        admin.set_setting(k, name, value)
+                    admin.set_setting(k, q["name"], answer)
                     log(f"  {k}.{q['name']} = {answer}")
                 except (LookupError, ValueError) as e:
                     log(f"  note: {e}; set it under Settings › Apps › All settings")

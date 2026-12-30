@@ -68,4 +68,5 @@ iosuite install --add iodocs
 | --- | --- |
 | Address | `/docs/` at the suite's address (`https://home.example.com/docs/`), and a name of its own if you give it one |
 | MCP | `/docs/mcp` at the address for MCP ([AI assistants](../run/assistants.md)) |
-| Source | [iosuite/iodocs](https://github.com/avandeputte/iosuite/tree/main/iodocs) |
+| Devices | the iPhone and iPad app, at the [address for devices](../reference/configuration.md#the-three-ports): of `/docs/api/…` it serves the calls the iPhone and iPad app makes (sign-in, the documents and their scans, reading a scan, renewing) and nothing else |
+| Source | [iosuite/iodocs](https://github.com/avandeputte/iosuite/tree/main/iodocs) (server), [iosuite-apps/iodocs](https://github.com/avandeputte/iosuite-apps/tree/main/iodocs) (iPhone, iPad) |

@@ -1,7 +1,6 @@
 """The demo photos (iopix's module of the iosuite_demo package, the repository's demo/): the real photos unpacked from
 their zip into a folder of their own (nothing outside it), and the drawn pictures, with their date and place in Exif
-and a digiKam sidecar with faces, keywords, a caption and a rating, when that download is not there. The file scanner
-taking them in is test_no_digikam's."""
+and a sidecar with faces, keywords, a caption and a rating, when that download is not there."""
 import zipfile
 
 import pytest
@@ -20,7 +19,7 @@ def test_the_drawn_photos_are_written(tmp_path, photos):
     assert n == len(jpgs) == sum(e[2] for e in photos._events())
     first = jpgs[0]
     side = first.with_name(first.name + ".xmp").read_text(encoding="utf-8")
-    assert "digiKam:TagsList" in side and "mwg-rs:Regions" in side or "People/" not in side
+    assert "lr:hierarchicalSubject" in side and ("mwg-rs:Regions" in side or "People|" not in side)
     ex = Image.open(first).getexif()
     assert ex.get_ifd(0x8769).get(0x9003) and ex.get_ifd(0x8825)
     assert photos.write_photos(tmp_path) == n  # the same files again, not twice as many
@@ -51,3 +50,11 @@ def test_the_real_photos_are_unpacked_into_their_folder(tmp_path, photos, monkey
     assert photos.download_photos(tmp_path / "other") == 1
     monkeypatch.setenv("DEMO_PHOTOS_URL", "")
     assert photos.download_photos(tmp_path / "none") == 0  # no URL: the drawn photos
+
+
+def test_the_people_of_the_library_are_found_by_name(client, lib, photos):
+    """What links the demo's accounts to their faces: the people right under People, by name."""
+    tags = {t["id"]: t for t in client.get("/api/meta").json()["tags"]}
+    want = {t["name"]: i for i, t in tags.items() if t.get("person") and t["full"] == "People/" + t["name"]}
+    found = photos.people_tags()
+    assert want and want.items() <= found.items()

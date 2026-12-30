@@ -32,17 +32,39 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+def _copy_library(root):
+    """The library's tables as they are in the API tests' database, into the browser tests' own database, with the
+    copy of the photos at `root` as its library folder."""
+    import pymysql
+    import mariadb
+    from iopix.library import tables
+    con = pymysql.connect(host=UI_DB["host"], port=int(UI_DB["port"]), user=UI_DB["user"], password=UI_DB["password"], autocommit=True, connect_timeout=5)
+    try:
+        cur = con.cursor()
+        for table in [*tables.TABLES, "pix_library_info"]:
+            cur.execute(f"CREATE TABLE `{mariadb.UI_DB}`.`{table}` LIKE `{mariadb.API_DB}`.`{table}`")
+            cur.execute(f"INSERT INTO `{mariadb.UI_DB}`.`{table}` SELECT * FROM `{mariadb.API_DB}`.`{table}`")
+        cur.execute(f"UPDATE `{mariadb.UI_DB}`.pix_roots SET path = %s", (str(root),))
+    finally:
+        con.close()
+
+
 @pytest.fixture(scope="session")
 def lib(lib):
-    """The browser tests' server gets its own copy of the scratch library (digiKam database and photos), so
-    the two processes stop reindexing each other's edits. Same photo ids, so every fact in the session
-    `lib` still holds; the paths are the copy's, and every test under tests/ui sees this one."""
+    """The browser tests' server gets its own copy of the scratch library (the library's tables in a database of
+    its own, and the photos), so the two processes stop reindexing each other's edits. Same photo ids, so every
+    fact in the session `lib` still holds; the paths are the copy's, `db` is that database (helpers.library(lib)
+    reads it), and every test under tests/ui sees this one."""
     import shutil
-    src = Path(lib["db"]).parent.parent
-    dst = src.parent / "lib-ui"
+    import mariadb  # tests/mariadb.py: the browser tests' server gets a database of its own on the test MariaDB
+    from iopix import config
+    src = Path(lib["root"])
+    dst = src.parent.parent / "lib-ui" / src.name
     if not dst.exists():
         shutil.copytree(src, dst)
-    return dict(lib, db=dst / "db" / "digikam4.db", root=dst / "photos")
+    UI_DB.update(mariadb.fresh_database(mariadb.UI_DB))
+    _copy_library(dst)
+    return dict(lib, db=dict(UI_DB), root=dst, index=config.DATA_DIR.parent / "data-ui" / "index.db")  # the server's index (below)
 
 
 @pytest.fixture(scope="session")
@@ -51,12 +73,10 @@ def server(lib):
     its own copy of the library (the `lib` above). Its stderr goes to a file (a pipe nobody reads would stall
     the server once full), so a server that dies can say why."""
     port = _free_port()
-    import mariadb  # tests/mariadb.py: the browser tests' server gets a database of its own on the test MariaDB
-    UI_DB.update(mariadb.fresh_database(mariadb.UI_DB))
     from iopix import config
     data = config.DATA_DIR.parent / "data-ui"
     # the server reads the session's Shared ioSuite database, with these in place of what is stored there for ioPix (ui/serve.py)
-    own = {"DATA_DIR": str(data), "DIGIKAM_DB_DIR": str(Path(lib["db"]).parent), "PHOTOS_ROOT": str(lib["root"]), "DB_NAME": UI_DB["database"]}
+    own = {"DATA_DIR": str(data), "PHOTOS_ROOT": str(lib["root"]), "DB_NAME": UI_DB["database"], "PERSONAL_ROOT": str(data / "personal")}
     env = dict(os.environ, IOPIX_UI_SETTINGS=json.dumps(own), LOG_FILE=str(data / "iosuite.log"))
     log = tempfile.NamedTemporaryFile(prefix="iopix-ui-server-", suffix=".log", delete=False)
     proc = subprocess.Popen([sys.executable, str(Path(__file__).with_name("serve.py")), str(port)],
@@ -124,7 +144,7 @@ UI_DB: dict = {}  # the browser tests' server's own viewer database (appdb-style
 
 def ui_db():
     """A connection (autocommit) to the browser tests' server's own viewer database, for a test that reads or seeds
-    a row behind the server's back (dismissed suggestions, the digiKam-closed stamp)."""
+    a row behind the server's back (dismissed suggestions)."""
     import pymysql
     return pymysql.connect(host=UI_DB["host"], port=int(UI_DB["port"]), database=UI_DB["database"], user=UI_DB["user"], password=UI_DB["password"], autocommit=True, connect_timeout=5)
 
@@ -160,7 +180,7 @@ def _eventually(fn, timeout=10.0, step=0.2):
 # --- waiting on the page --------------------------------------------------------------------------------
 
 def _wait_flags(page, timeout=10000):
-    """The status poll (pollStatus in main.js) has answered: S.EDITING, S.CAN_MANAGE, S.IS_ADMIN and the other flags that
+    """The status poll (pollStatus in main.js) has answered: S.EDITING, S.IS_ADMIN and the other flags that
     show or hide the editing controls are the server's, not the defaults the page started with. boot() awaits the first
     poll before drawing a page, so after a load this is already so; after a sign-in, a settings change or a reload it is
     what a test has to wait for. APP_VERSION is '' until the first answer and never after."""

@@ -72,7 +72,7 @@ class Updater:
         self.progress = {"running": False, "error": None, "log": "", "started": None, "finished": None}
         self._lock = threading.Lock()
         self._daily, self._held = None, 0   # the daily round, and how many apps of the copy hold it
-        self._watcher, self._every = None, None
+        self._watcher, self._every, self._ended = None, None, None
 
     # ---- what is installed
     def in_docker(self) -> bool:
@@ -197,9 +197,12 @@ class Updater:
     def _let_go(self) -> None:
         with self._lock:
             self._held = max(0, self._held - 1)
-            if not self._held and self._daily is not None:
+            last = not self._held
+            if last and self._daily is not None:
                 self._daily.cancel()
                 self._daily = None
+        if last:
+            self.end_watch()
 
     def _daily_round(self) -> str:
         """The daily round: the version check (while the setting allows it), then the notifications' housekeeping."""
@@ -228,11 +231,21 @@ class Updater:
         with self._lock:
             self._every = every
             if self._watcher is None or not self._watcher.is_alive():
-                self._watcher = threading.Thread(target=self._look, name="update-watch", daemon=True)
+                self._ended = threading.Event()
+                self._watcher = threading.Thread(target=self._look, args=(self._ended,), name="update-watch", daemon=True)
                 self._watcher.start()
         return self._watcher
 
-    def _look(self) -> None:
+    def end_watch(self) -> None:
+        """Stop looking: the last app of the copy stopped. watch() starts it again."""
+        with self._lock:
+            watcher, ended, self._watcher = self._watcher, self._ended, None
+        if watcher is not None:
+            ended.set()
+            if watcher is not threading.current_thread():
+                watcher.join(timeout=5)
+
+    def _look(self, ended: threading.Event) -> None:
         greeted, beat = False, time.time()
         while True:
             if not greeted:
@@ -241,7 +254,8 @@ class Updater:
                     greeted = True
                 except Exception:  # noqa: BLE001 - the database away: said at the next look
                     pass
-            time.sleep(self._every or suiteupdates.WATCH_S)
+            if ended.wait(self._every or suiteupdates.WATCH_S):
+                return
             try:
                 self.serve(suiteupdates.claim())
             except Exception:  # noqa: BLE001

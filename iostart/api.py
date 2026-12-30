@@ -4,15 +4,15 @@ Clients authenticate with the web session cookie (the suite's, shared by every i
 `Authorization: Bearer <app password>`, as in the other io apps.
 
 Here: the apps and the layout, the weather, the search, what the tiles show, the timers, the rates and the wall
-display. The bookmarks, the feeds, Home Assistant and TRMNL keep their routes with their code (iostart/bookmarks/api.py,
-news/api.py, homeassistant/api.py, trmnl/api.py)."""
+display with the views beside it. The bookmarks, the feeds and Home Assistant keep their routes with their code
+(iostart/bookmarks/api.py, news/api.py, homeassistant/api.py)."""
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from fastapi.concurrency import run_in_threadpool
 
 from iosuite_shared.http import json_body
 
-from iostart import access, apps, config, layout, status as appstatus, rates, timers, wall, weather, widgets
+from iostart import access, apps, config, layout, onthisday, status as appstatus, rates, timers, views, wall, weather, widgets
 from iostart import search as suitesearch
 
 router = APIRouter()
@@ -378,7 +378,30 @@ def wall_feed(request: Request, tz: str = ""):
     seconds, the place before its first comma), birthdays, today's tasks, the Home Assistant entities on the wall, the
     photos to show and what the viewer may change. tz: the device's zone (IANA), else the server's. A part is null when
     its app is not there or did not answer (errors says why)."""
+    wall.seen(request.state.user)
     return _wall(wall.feed, request, tz)
+
+
+@router.get("/api/wall/days", dependencies=[access.signed_in])
+def wall_days(request: Request, tz: str = "", start: str = "", days: int = 42):
+    """The calendar from one day on, for a month on a wall display: {days: [{date, items}], more}, each event as in
+    the feed (who it is for, its place, its notes). start: YYYY-MM-DD; days: up to 45."""
+    return _wall(wall.days, request, tz, start, days)
+
+
+@router.get("/api/wall/devices", dependencies=[access.signed_in])
+def wall_devices(request: Request):
+    """The person's wall displays of their own, each with the calendars it shows when it has a choice of its own:
+    {devices: [{id, name, calendars: null (as the person's, Customize) or {off: [family calendars left out], on:
+    [calendars of their own shown]}}]}."""
+    return {"devices": wall.devices(request.state.user)}
+
+
+@router.put("/api/wall/devices/{device}", dependencies=[access.signed_in])
+async def wall_device(device: int, request: Request):
+    """Body: {calendars: null or {off, on}}: the calendars that one wall display shows. The list again."""
+    b = await json_body(request)
+    return await run_in_threadpool(_wall, wall.set_device, request.state.user, device, b)
 
 
 @router.get("/api/wall/photo/{photo_id}.jpg", dependencies=[access.signed_in])
@@ -434,3 +457,28 @@ def wall_pair_approve(code: str, request: Request):
     return _wall(wall.pair_approve, code, request.state.user)
 
 
+# ------------------------------------------------------------------ the views beside the wall (iostart/views.py)
+# The address is the one the wall displays in people's homes ask (their firmware, the ioWall tablets).
+
+@router.get("/api/onthisday", dependencies=[access.signed_in])
+def on_this_day(tz: str = "", type: str = "events", n: int = 8):
+    """On this day in history, from Wikipedia (iostart/onthisday.py): {date, kind, items: [{year, name, text, url}],
+    error}. type: events | births | deaths | holidays; n: how many (30 at most). For the page's card and, read by the
+    suite's reader, for the widget on e-ink panels."""
+    return onthisday.today(tz, type, n)
+
+
+@router.get("/api/trmnl", dependencies=[access.signed_in])
+def view_list(request: Request):
+    """The views this person may see, for a wall display to swipe through: {screens: [{key, name, about, every}]}."""
+    return {"screens": views.screens(request.state.user)}
+
+
+@router.get("/api/trmnl/{view}", dependencies=[access.signed_in])
+def view_data(view: str, request: Request, tz: str = "", clock: str = "12"):
+    """One view's data, flat and already worded, as the person signed in. tz: their time zone; clock: 12 or 24.
+    Views: today, calendar, tasks, docs, health, money, weather."""
+    try:
+        return views.build(request, view, tz, clock == "24")
+    except views.NoScreen:
+        raise HTTPException(404, "No such view (today, calendar, tasks, docs, health, money, weather)")

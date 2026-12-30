@@ -18,7 +18,7 @@ import math
 import threading
 import time
 
-from iopix import config, iocontact, jobs, thumbs
+from iopix import config, iocontact, jobs, libraries, thumbs
 from iopix.ai import models
 from iopix.data import index, appdb
 
@@ -125,6 +125,18 @@ def _wanted(con) -> list:
     return uniq
 
 
+def _wanted_everywhere() -> list:
+    """_wanted() of every library: the ages are kept in one list for the whole server."""
+    out = []
+    for lib in libraries.known():
+        con = index.open_index(libraries.index_path(lib))
+        try:
+            out += _wanted(con)
+        finally:
+            con.close()
+    return out
+
+
 def _have() -> set:
     with appdb.reader() as con:
         return {tuple(r) for r in con.execute("SELECT photo_id, x, y, w, h FROM pix_ai_face_ages")}
@@ -133,22 +145,14 @@ def _have() -> set:
 def coverage() -> tuple:
     """(faces with an age, faces wanted) for the Settings › AI row."""
     try:
-        con = index.open_index()
-        try:
-            want = {(r[0], r[4], r[5], r[6], r[7]) for r in _wanted(con)}
-        finally:
-            con.close()
+        want = {(r[0], r[4], r[5], r[6], r[7]) for r in _wanted_everywhere()}
         return len(want & _have()), len(want)
     except Exception:
         return 0, 0
 
 
 def _job(gen: int):
-    con = index.open_index()
-    try:
-        want = _wanted(con)
-    finally:
-        con.close()
+    want = _wanted_everywhere()
     have = _have()
     todo = [tuple(r) for r in want if (r[0], r[4], r[5], r[6], r[7]) not in have]
     progress.update(running=bool(todo), done=0, total=len(todo))  # the generation was taken at submit time

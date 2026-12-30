@@ -28,7 +28,8 @@ Pick one.
 | **Any Linux** | Python 3.11 or later. One command fetches the program, makes its environment and a systemd service | [Any Linux or Mac](linux-mac.md) |
 
 The suite is one program: a server runs one process for all the apps you chose. That process holds about 100 MB with
-two apps and about 250 MB with all thirteen, plus what ioPix needs while it works on photos. A container with 2 CPUs
+two apps and about 250 MB with all thirteen, plus what ioPix needs while it works on photos and what Tesserae takes when the start page
+runs it (a program of its own with a browser to draw with: about 1 GB of disk, and a few hundred MB of memory while it draws). A container with 2 CPUs
 and 2 GB of memory is plenty without ioPix. With ioPix and its AI features (content search, faces, objects, text in
 photos) give it 4 CPUs and 4 GB, and a few GB of disk for the models, or run ioPix as a copy of its own
 ([Several copies](several-apps.md)).
@@ -42,7 +43,7 @@ photos) give it 4 CPUs and 4 GB, and a few GB of disk for the models, or run ioP
 | 8444 | AI assistants (MCP) |
 
 Each can be another port, or not opened at all; see [Configuration](../reference/configuration.md#the-three-ports).
-ioContact also serves an LDAP directory, on port 3890.
+ioContact also serves an LDAP directory, on port 3890, and Tesserae (which the start page runs for e-ink panels) answers on port 8765.
 
 ## For use outside your home network
 

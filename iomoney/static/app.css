@@ -105,6 +105,10 @@
 .chart .grid line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .chart .zero { stroke: var(--fg2); stroke-dasharray: 3 3; }
 .chart text { fill: var(--fg2); font-size: 11px; }
+.chart .ylab, .chart .xlab { position: absolute; font-size: 11px; color: var(--fg2); white-space: nowrap; pointer-events: none; line-height: 1; }
+.chart .ylab { left: 2px; transform: translateY(-120%); }
+.chart { padding-bottom: 4px; }
+.chartbar { display: flex; justify-content: flex-end; margin: 4px 0 6px; }
 .chart .dot { fill: var(--brand); stroke: var(--bg); stroke-width: 2; }
 .chart .tip { position: absolute; top: 0; transform: translateX(-50%); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-s);
   padding: 4px 8px; font-size: var(--fs-s); pointer-events: none; white-space: nowrap; box-shadow: var(--shadow); }

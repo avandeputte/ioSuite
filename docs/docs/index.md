@@ -11,7 +11,7 @@ or all thirteen, each in a folder of the suite's address.
 | App | What it is | Where | Source |
 | --- | --- | --- | --- |
 | [ioStart](apps/iostart.md) | The start page: a tile per app, search, weather, bookmarks | `/` | [iostart](https://github.com/avandeputte/iosuite/tree/main/iostart) |
-| [ioPix](apps/iopix.md) | Photos: a web app for a photo library, with or without digiKam | `/pix/` | [iopix](https://github.com/avandeputte/iosuite/tree/main/iopix) |
+| [ioPix](apps/iopix.md) | Photos: a web app for a photo library | `/pix/` | [iopix](https://github.com/avandeputte/iosuite/tree/main/iopix) |
 | [ioNote](apps/ionote.md) | Notes, clipboard snippets and screenshots, with Mac and iPhone apps | `/notes/` | [ionote](https://github.com/avandeputte/iosuite/tree/main/ionote) |
 | [ioCalendar](apps/iocalendar.md) | The family calendar, over CalDAV on every phone | `/calendar/` | [iocalendar](https://github.com/avandeputte/iosuite/tree/main/iocalendar) |
 | [ioTask](apps/iotask.md) | The family's task lists, in Apple Reminders and every tasks app over CalDAV | `/tasks/` | [iotask](https://github.com/avandeputte/iosuite/tree/main/iotask) |
@@ -22,7 +22,7 @@ or all thirteen, each in a folder of the suite's address.
 | [ioContact](apps/iocontact.md) | Contacts for the family, over CardDAV and LDAP | `/contacts/` | [iocontact](https://github.com/avandeputte/iosuite/tree/main/iocontact) |
 | [ioHealth](apps/iohealth.md) | Apple Health data in your own database, with a fitness web app | `/health/` | [iohealth](https://github.com/avandeputte/iosuite/tree/main/iohealth) |
 
-Two **admin tools** come with the suite, for the person who runs the servers. Only suite admins see them:
+Three **admin tools** come with the suite, for the person who runs the servers. Only suite admins see them:
 
 | Tool | What it is | Where | Source |
 | --- | --- | --- | --- |
@@ -38,7 +38,7 @@ Two **admin tools** come with the suite, for the person who runs the servers. On
 
 - **One program, one service**: a small web server (Python, FastAPI) that holds every app you run, each with its own
   single-page web app: light and dark, a real phone layout, installable on a home screen. All thirteen run in about
-  250 MB of memory. Heavy work (ioPix's scans) can run in a
+  250 MB of memory (Tesserae, which the start page starts beside it for [e-ink panels](apps/tesserae.md), is a program of its own and takes its own). Heavy work (ioPix's scans) can run in a
   [copy of its own](start/several-apps.md), on the same machine or another, and it is still one suite.
 - **One address**: the start page at the address itself, every app in its folder (`/calendar/`, `/notes/`), and a
   name of its own for any app that should have one. Three ports keep the kinds of traffic apart: the pages, phones
@@ -56,7 +56,7 @@ Two **admin tools** come with the suite, for the person who runs the servers. On
 - **An MCP server** in ioPix, ioNote, ioCalendar, ioTask, ioRecipe, ioThings, ioMoney, ioDocs and ioContact, so an AI
   assistant such as Claude can work with them as you, with an app password; ioStart's passes on every app's tools
   through one connection. See [AI assistants](run/assistants.md).
-- **Free and open source**, GPL-3.0-or-later.
+- **Free and open source**, AGPL-3.0-or-later.
 
 ## Where to start
 

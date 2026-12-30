@@ -1,0 +1,124 @@
+{
+  "tesserae_compat": "1.x",
+  "tesserae_min": "0.502.0",
+  "name": "ioSuite Agenda",
+  "version": "1.0.0",
+  "kind": "widget",
+  "description": "Today and the days after it from ioCalendar in the panel's solid inks: each event with its time and whom it is for, whole-day events as solid blocks, the day's weather beside its name. Installed and kept up to date by ioSuite.",
+  "icon": "ph-calendar-dots",
+  "category": "plans",
+  "supports": {
+    "sizes": [
+      "sm",
+      "md",
+      "lg"
+    ]
+  },
+  "render": {
+    "dither": "none",
+    "full_bleed": true
+  },
+  "requires": [
+    "network:*"
+  ],
+  "cell_options": [
+    {
+      "name": "days",
+      "type": "select",
+      "label": "Days",
+      "default": "3",
+      "choices": [
+        {
+          "value": "1",
+          "label": "Today"
+        },
+        {
+          "value": "2",
+          "label": "Today and tomorrow"
+        },
+        {
+          "value": "3",
+          "label": "Three days"
+        },
+        {
+          "value": "5",
+          "label": "Five days"
+        },
+        {
+          "value": "7",
+          "label": "A week"
+        },
+        {
+          "value": "14",
+          "label": "Two weeks"
+        }
+      ]
+    },
+    {
+      "name": "weather",
+      "type": "boolean",
+      "label": "The day's weather",
+      "default": true
+    },
+    {
+      "name": "badges",
+      "type": "boolean",
+      "label": "Person badges",
+      "default": true
+    },
+    {
+      "name": "title",
+      "type": "boolean",
+      "label": "Title bar",
+      "default": true
+    },
+    {
+      "name": "size",
+      "type": "select",
+      "label": "Text",
+      "default": "normal",
+      "choices": [
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "large",
+          "label": "Large"
+        }
+      ]
+    },
+    {
+      "name": "ground",
+      "type": "select",
+      "label": "Ground",
+      "default": "white",
+      "choices": [
+        {
+          "value": "white",
+          "label": "White"
+        },
+        {
+          "value": "black",
+          "label": "Black"
+        }
+      ]
+    },
+    {
+      "name": "colour",
+      "type": "select",
+      "label": "Colour",
+      "default": "inks",
+      "choices": [
+        {
+          "value": "inks",
+          "label": "Colour: the panel's six inks"
+        },
+        {
+          "value": "mono",
+          "label": "Black and white"
+        }
+      ]
+    }
+  ]
+}

@@ -45,7 +45,8 @@ void settings_load(void)
     if (nvs_open("wall", NVS_READONLY, &h) != ESP_OK) {
         return;
     }
-    if (nvs_get_u32(h, "views_off", &VIEWS_OFF) != ESP_OK) VIEWS_OFF = 0;
+    /* a bit per view, in ui_views.c's order; the key is of the four views there are since money and health went */
+    if (nvs_get_u32(h, "views_hid", &VIEWS_OFF) != ESP_OK) VIEWS_OFF = 0;
     if (nvs_get_u8(h, "voice", &VOICE_ON) != ESP_OK) VOICE_ON = 0;
     if (VOICE_ON == 2) {   /* the last run stopped while the microphone was starting: not again by itself */
         VOICE_ON = 0;
@@ -86,7 +87,7 @@ static void write_now(void)
     }
     if (views_due) {
         views_due = false;
-        nvs_set_u32(h, "views_off", VIEWS_OFF);
+        nvs_set_u32(h, "views_hid", VIEWS_OFF);
     }
     if (voice_due) {
         voice_due = false;

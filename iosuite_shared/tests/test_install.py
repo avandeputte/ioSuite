@@ -84,7 +84,8 @@ def test_the_packages_of_the_apps():
         for x in m.get("extras") or ():
             assert x in known, f"{k}/app.json names the extra {x}, which pyproject.toml does not have"
     assert install.system_packages(["iodocs", "iorecipe"]) == ["tesseract-ocr", "tesseract-ocr-eng", "poppler-utils"]
-    assert "ffmpeg" in install.system_packages(["iopix"]) and install.system_packages(["iostart", "iotask"]) == []
+    assert "ffmpeg" in install.system_packages(["iopix"]) and install.system_packages(["iocalendar", "iotask"]) == []
+    assert "libnss3" in install.system_packages(["iostart"])   # what the browser of Tesserae needs (the e-ink panels)
 
 
 def test_a_library_under_its_newer_name_is_there(monkeypatch):
@@ -99,6 +100,28 @@ def test_a_library_under_its_newer_name_is_there(monkeypatch):
     assert install.missing_system(["iopix"], run=lambda cmd, **kw: Ran(0 if cmd[-1] in have else 1)) == ["libheif1"]
 
 
+def test_a_library_with_two_names_is_asked_for_by_the_one_this_machine_has(monkeypatch):
+    """libasound2 is no longer one package on Debian 13 and Ubuntu 24.04 (two packages stand for it, so apt asks
+    which): the manifest names both, the newer first, and apt says which one it has."""
+    class Ran:
+        def __init__(self, code, out=""):
+            self.returncode, self.stdout = code, out
+    policy = {"libasound2t64": "libasound2t64:\n  Installed: (none)\n  Candidate: 1.2.11-1\n", "libasound2": "libasound2:\n  Installed: (none)\n  Candidate: (none)\n"}
+    monkeypatch.setattr(install.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setitem(catalog.APPS, "iotest", {"system": ["libnss3", "libasound2t64|libasound2", "no good; rm"]})
+    assert install.system_packages(["iotest"]) == ["libnss3", "libasound2t64|libasound2"]
+
+    def newer(cmd, **kw):
+        return Ran(0, policy.get(cmd[-1], "")) if cmd[0] == "apt-cache" else Ran(1)
+    assert install.missing_system(["iotest"], run=newer) == ["libnss3", "libasound2t64"]
+
+    def older(cmd, **kw):  # Debian 12: one package, under the old name
+        return Ran(0, "libasound2:\n  Candidate: 1.2.8-1\n" if cmd[-1] == "libasound2" else "") if cmd[0] == "apt-cache" else Ran(1)
+    assert install.missing_system(["iotest"], run=older) == ["libnss3", "libasound2"]
+    assert install.missing_system(["iotest"], run=lambda cmd, **kw: Ran(0 if cmd[-1] in ("libnss3", "libasound2") else 1)) == []
+    assert install.choice("ffmpeg") == "ffmpeg"
+
+
 def test_the_service_of_a_copy(tmp_path):
     u = install.unit(tmp_path, "iosuite")
     assert f"ExecStart={tmp_path}/.venv/bin/iosuite serve" in u and "User=iosuite" in u and "Restart=always" in u
@@ -110,7 +133,7 @@ def test_the_service_of_a_copy(tmp_path):
 
 def test_the_list_to_tick(tmp_path):
     said = []
-    feed = iter(["2 13", "x", "1", "a", "1", ""])
+    feed = iter(["2 12", "x", "1", "a", "1", ""])
     asker = install.Asker(False, ask=lambda q: next(feed))
     asker.quiet = False
     want = install.choose(["iostart", "ionote"], asker, said.append)
@@ -155,12 +178,12 @@ def test_the_questions_of_a_new_machine(machine, monkeypatch):
                "sh4red",                    # the login's password
                "alex", "long-enough-1",     # the first admin
                "",                          # no address
-               "/srv/photos", ""]           # ioPix is new here: the photos folder, no digiKam
+               "/srv/photos"]               # ioPix is new here: the photos folder
     rc, said = go(machine, "--no-service", answers=answers)
     cfg = install.read_env(machine / "config.env")
     assert rc == 0 and cfg["APPS"] == "" and cfg["IOSUITE_DB_HOST"] == "127.0.0.1" and cfg["IOSUITE_DB_PASSWORD"] == "sh4red"
     assert (machine / "EXTRAS").read_text() == "all\n" and users.list_users()[0]["name"] == "alex" and "PUBLIC_URL" not in db.settings_of("")
-    assert db.settings_of("iopix") == {"PHOTOS_ROOT": "/srv/photos"}  # an empty answer stores nothing: no digiKam is the default
+    assert db.settings_of("iopix") == {"PHOTOS_ROOT": "/srv/photos"}
 
 
 def test_settings_on_the_command_line_and_what_a_new_app_asks(machine, monkeypatch):
@@ -171,15 +194,15 @@ def test_settings_on_the_command_line_and_what_a_new_app_asks(machine, monkeypat
         go(machine, "--yes", "--no-service", "--set", "iostart.NOPE=1")
     with pytest.raises(SystemExit, match="APP.NAME=VALUE"):
         go(machine, "--yes", "--no-service", "--set", "nonsense")
-    # ioPix added later, at the keyboard: its two questions, and digiKam's folder brings the kind of database with it
+    # ioPix added later, at the keyboard: its one question
     monkeypatch.setattr(install.sys.stdin, "isatty", lambda: True, raising=False)
-    rc, said = go(machine, "--add", "iopix", "--no-service", answers=["/srv/photos", "/srv/digikam"])
-    assert db.settings_of("iopix") == {"PHOTOS_ROOT": "/srv/photos", "DIGIKAM_DB_DIR": "/srv/digikam", "DIGIKAM_DB_TYPE": "sqlite"}
+    rc, said = go(machine, "--add", "iopix", "--no-service", answers=["/srv/photos"])
+    assert db.settings_of("iopix") == {"PHOTOS_ROOT": "/srv/photos"}
     # run again: it is not new any more, nothing is asked; given on the command line, nothing is asked either
     rc, said = go(machine, "--no-service", "--add", "iopix")
     db.ex("DELETE FROM ios_settings WHERE app='iopix'")
     go(machine, "--yes", "--remove", "iopix", "--no-service")
-    rc, said = go(machine, "--add", "iopix", "--no-service", "--set", "iopix.PHOTOS_ROOT=/mnt/p", answers=[""])
+    rc, said = go(machine, "--add", "iopix", "--no-service", "--set", "iopix.PHOTOS_ROOT=/mnt/p")
     assert db.settings_of("iopix") == {"PHOTOS_ROOT": "/mnt/p"}
 
 
@@ -252,6 +275,14 @@ def test_apps_are_added_and_removed_later(machine, monkeypatch):
     assert install.read_env(machine / "config.env")["APPS"] == "" and (machine / "EXTRAS").read_text() == "all,iopix-ai\n"
     go(machine, "--yes", "--remove", "iodns", systemd=True)  # the optional packages chosen before are kept
     assert (machine / "EXTRAS").read_text().endswith(",iopix-ai\n") and "iodns" not in install.read_env(machine / "config.env")["APPS"]
+    # a set chosen under a name this version of the suite no longer has (it was renamed since): the installer goes on
+    # without it and says which there are, as the update does. Named on the command line, a set that is none stops it.
+    (machine / "EXTRAS").write_text((machine / "EXTRAS").read_text().strip() + ",iorecipe-ai\n")
+    rc, said = go(machine, "--yes", "--add", "iodns", systemd=True)
+    assert "iorecipe-ai" not in (machine / "EXTRAS").read_text() and (machine / "EXTRAS").read_text().endswith(",iopix-ai\n")
+    assert any("no longer a set of packages: iorecipe-ai" in line and "local-ai" in line for line in said)
+    with pytest.raises(SystemExit, match="no such set of packages: iorecipe-ai"):
+        go(machine, "--yes", "--extras", "iorecipe-ai", systemd=True)
     with pytest.raises(SystemExit, match="no app left"):
         go(machine, "--yes", "--apps", "", systemd=True)
 

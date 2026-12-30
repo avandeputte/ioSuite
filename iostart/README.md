@@ -59,7 +59,10 @@ this day, last night's sleep…).
   tokens), read every five minutes. Mail sent or forwarded to it is its sender's (their account's address, or another
   one they add under Your addresses) and nobody else's. A receipt goes on the matching ioMoney transaction (money out
   of its amount, a few days around the mail; one that has not come from the bank yet is tried again every hour for
-  ten days), a PDF or a scan into ioDocs as a private document, an invitation into ioCalendar. That happens by itself
+  ten days), a PDF or a scan into ioDocs as a private document, an invitation into ioCalendar; a booking with no
+  invitation is read from its text (one event per flight, each time in its airport's time zone; a stay's days; a
+  single day and time; what these rules cannot make out is read by the suite's AI model on this server, where it is
+  installed: `--extras local-ai`, switch `AI`). That happens by itself
   only when the mail server vouched for the sender (DMARC or DKIM passed in its Authentication-Results line), since
   anyone can write any From line; everything else waits on the page, with why, to be filed with a tap or let go.
   Filing is done as the person, so each app's own rules hold (private ioMoney accounts, the calendars they may
@@ -79,49 +82,33 @@ this day, last night's sleep…).
   after another (drifting slowly, a new one every minute by default) behind a big clock, the date, the weather and its
   next hours, and today's and the coming days' events with the birthdays, each with its place ("6:00 PM Dinner @ Nan
   Xiang Dumpling", the part before the first comma). Behind the photos, and instead of them without ioPix, a sky in
-  the colours of the hour and the weather. Customize picks the background (photos, the sky or black), which photos
-  (as the photo strip, Rediscover, On this day, your ioPix favorites or one ioPix album) and how often the photo changes; the picture button on the wall goes to the next background. It keeps the screen on where the
+  the colours of the hour and the weather. Customize › Wall picks the background (photos, the sky or black), which photos
+  (as the photo strip, Rediscover, On this day, your ioPix favorites or one ioPix album), how often the photo changes
+  and which calendars are on it (a wall is read by everyone who walks by: the family's calendars have a tick to
+  begin with, one's own do not, and a calendar without its tick is left off the page's wall and off a display of its
+  own. Under the list, one wall display of its own can have calendars
+  of its own instead, once it has shown the wall: "As above", or the same list ticked for that display alone. A
+  wall page in a browser has the setup of that browser, "This device only"); the picture button on the wall goes to the next background. It keeps the screen on where the
   browser allows it; Escape or the ✕ (shown on a touch) goes back.
-- **TRMNL e-ink screens** (Settings › TRMNL): Today (the date, the weather, and the list of the start page's Today card:
-  today's events, tasks and birthdays by the hour, then the coming six days, as many lines as the screen holds), Calendar (seven days), Tasks, Documents to renew, Health, Money and Weather
-  (the start page's own, once Settings › Home page has it: now, the next eight hours, five days, with the start
-  page's weather pictures), each a TRMNL private plugin in its four sizes (full, the two halves and the quadrant, for TRMNL's mashups), downloaded as the zip
-  TRMNL's Import new takes. TRMNL reads `GET /api/trmnl/<screen>?tz=&clock=12|24` with an ioStart app password of
-  yours (a TRMNL server of your own inside the network, or TRMNL's cloud through Cloudflare Access with a service
-  token); or, when TRMNL's cloud cannot reach the start page, the start page sends each screen to the plugin's webhook
-  every 15 minutes when it changed (the webhook addresses and the app password it reads with are kept with the suite's
-  keys and tokens). The markup is in iostart/trmnl/markup/, on TRMNL's own design framework. Health shows the day's
-  rings (Move, Exercise, Stand, in black alone) and the week's steps as bars, Money what falls due on each of the
-  week's days, Weather the hours' temperatures as a curve: pictures the markup writes itself, as SVG. On a TRMNL X
-  (the framework's `lg:` classes) the text is larger and the halves and quadrants list more, so the larger screen
-  is filled. On a screen of coloured inks (the
-  framework's `screen--color-6a`, such as the reTerminal E1004) the screens have colour: the rings in red, green and
-  blue, the bars blue, what is late, expired or low red, the events and tasks marked in their calendar's or list's
-  colour, the weather pictures in colour; a screen of grays shows them in grays (the markup's `1bit:` `2bit:` `4bit:`
-  classes).
-- **A TRMNL server of its own** (Settings › TRMNL › Straight from the start page): the start page answers a TRMNL
-  device itself, so a TRMNL needs no TRMNL account, plugin or webhook, and nothing leaves the network. In the device's
-  Wi-Fi setup, give the start page's address inside the network as its server; it then shows a six-letter code, which
-  a signed-in person types in Settings › TRMNL to make it theirs. From then on it shows that person's screens, read as
-  them with their "TRMNL" app password, one playlist entry at each wake: a screen filling the display, or one of
-  TRMNL's mashup layouts (two, three or four screens sharing it). Per device: its name, how often it looks (5 minutes
-  to once a day), its shades (black and white or 4 grays on a TRMNL, up to 16 grays on a TRMNL X, in color or black
-  and white on a reTerminal E1002 or E1004, which run TRMNL's firmware; the E1004's panel stands, and gets its picture
-  lying down as the firmware turns it), a picture of each
-  entry as it is now, its battery, signal, firmware and last log lines; quiet hours (it sleeps from one time of the
-  day to another, showing a sleep screen with until when, or keeping its last picture; a press of its button still
-  wakes it); what two
-  presses of its button do (sleep until the morning, show which screen it is, start over, go back one, stay on what
-  it shows, send what it shows to your phone as a notification, open its Wi-Fi setup); stay on one entry; a full
-  redraw every time; the device's detailed log; a reset (it forgets its Wi-Fi and key and sets up again). A battery
-  at 15% tells its owner once (Account › Notifications › TRMNL screens). Firmware updates are not offered from here.
-  The pictures are drawn in Python
-  (iostart/trmnl/draw.py, no browser), from the same markup, laid out as TRMNL's framework does and held against its own
-  renders in the tests (tests/trmnl_ref); an unchanged picture keeps its name, so the device does not fetch it again.
-  The device signs its requests (`/api/setup`, `/api/display`, `/api/current_screen`, `/api/log`,
-  `/api/trmnl/image/…`, open without a
-  sign-in) with a key of its own, kept with the suite's keys and tokens; a reset device gets a new key only while its
-  owner has Pair again open. Fonts: TRMNL's own and Inter (iostart/trmnl/fonts, SIL Open Font License).
+- **On this day in history** (iostart/onthisday.py): a card with what happened on this day of the year, from
+  Wikipedia: the year, the name of each event and the sentence that tells it; a row opens its article. It is not on
+  a page until you put it there (Customize the page: *Off the page*, or a block in your own grid). `GET
+  /api/onthisday?type=events|births|deaths|holidays&n=&tz=`; Wikimedia's feed is asked once a day and kind.
+- **The views beside the wall** (iostart/views.py): Today, Calendar, Tasks, Papers, Health, Money and Weather as
+  data, for the wall displays that show them beside the wall (the Tab5 and 7B displays, ioWall tablets). A display
+  reads `GET /api/trmnl` for the views there are and `GET /api/trmnl/<view>?tz=&clock=12|24` for one, with an app
+  password of its owner; a view is there when its app is. The address says trmnl because these were first the
+  screens of TRMNL e-ink displays, and the displays in homes ask it by that name. E-ink panels are Tesserae's now
+  (below).
+- **Tesserae for the e-ink panels** (iostart/tesserae): the start page installs and runs
+  [Tesserae](https://github.com/dmellok/tesserae), the server that draws the dashboards of e-ink panels, beside the
+  suite: it fetches the program and its browser into `<data>/iostart/tesserae` at the first start (about 1 GB; the
+  setting *Tesserae: run it on this machine* turns it off), keeps it running and updates it when an admin says so.
+  It adds eleven widgets of the suite's own to it (the month, photos, weather, tasks, agenda, bills, birthdays,
+  headlines, On this day), gives Tesserae's own weather widgets the start page's weather, and offers the family's
+  shared calendars as its feeds. Admins see it under **Settings › Tesserae**; `/api/tesserae/t/…` passes Tesserae's
+  management API on behind the suite's sign-in. An install that ran the earlier app ioTesserae carries its Tesserae
+  over once with `tools/tesserae_into_start.py`.
 - **A dot by each app's name**: green when the app answers its `/api/status`, red when it does not. Bookmarks the
   server cannot reach get a red dot too. The server asks each app once a minute and pings each bookmark every five (HEAD, redirects not followed; never its own address or a link-local one).
 - **Three layouts** (Customize the page › Layout, per person or per device; the third is *My own grid*, below). *A card for each app*: each app with something to show
@@ -138,7 +125,7 @@ this day, last night's sleep…).
   week, the photo strip, the bookmarks) in your order, and pick your own photo strip ("Default" is the admin's
   choice). Also yours: each app as a full card or a low tile with one line (or by itself), what the Today card holds
   (events, tasks, birthdays, bills, Health and On this day beside it, how many days ahead), the weather in °C or °F
-  (the wall and the TRMNL weather follow) and which weather extras it shows, the page's colour and the size of its type (the start page only), and the
+  (the wall follows) and which weather extras it shows, the page's colour and the size of its type (the start page only), and the
   bookmarks as the full list, icons only, or folders shut until tapped.
 - **Your own grid** (Arrange the page › My grid): everything on the page becomes a block of the same kind, placed in
   the order you give them on a grid of two, three or four columns. A block is one to four columns wide (four: the full
@@ -209,6 +196,23 @@ this day, last night's sleep…).
   to every open page (server-sent events) when something on the card or one of the alerts changes, so a light switched
   at the wall shows within a second; without the
   websocket (HA_FEED=0) the states come in one call kept five seconds.
+- **A wall display's own Home page**: a wall display (the [ioWall](https://github.com/avandeputte/iosuite-apps/tree/main/iowall)
+  tablet) has a Home page of its own (`/api/ha/display`, kept by the app password it signed in with): the rooms it
+  shows whole, and single things from any other room or from none, so a display that hangs between two rooms has
+  things of both. The rooms are Home Assistant's own areas, with what it has in each (`/api/ha/rooms`), so there is no
+  second list to keep: a whole room shows what people use of its area (the lights, the thermostat, the players, the
+  room's temperature, its doors and windows) and goes on following Home Assistant, less what the display leaves out.
+  An admin choosing for a display is what lets the displays switch what it shows: lights, switches, fans, players and
+  thermostats by a tap, as is a script or a button picked for it; a lock or a cover only when the admin says so
+  there (`/api/ha/taps`). Anyone else
+  chooses among what the rooms show by themselves, and switches what an admin chose. A light that dims takes a brightness, and a media player shows
+  what it plays, with its picture (fetched by this server, with the token), play, pause, skip and volume.
+  A display sets more than on and off (`/api/ha/<entity>/set`, each checked against what the entity itself offers): a
+  fan's or an air purifier's speed, mode, swing and direction; a thermostat's temperature or range, mode, fan, preset,
+  swing and humidity; a light's white, color and effect; a cover's position and tilt; a player's source, sound, mute,
+  shuffle and repeat; a humidifier, a vacuum, a water heater, a select, a number. What Home Assistant keeps aside on a
+  device (its settings and upkeep: a purifier's child lock, its display, what is left of its filter) is no tile:
+  a display shows it with its device, and sets it only once the admin says so.
 - **Ask Home Assistant**: Home Assistant's voice assistant (Assist), typed or spoken, for everyone signed in. A
   microphone by the search box, on the Home card and on the wall display opens a panel that listens until a pause,
   shows what Home Assistant heard and what it answers, and reads the answer aloud; the search box offers "Ask" for
@@ -216,7 +220,9 @@ this day, last night's sleep…).
   through Home Assistant's Assist pipeline over its websocket with the one token (`POST /api/ha/assist` for words,
   `POST /api/ha/assist/audio` for 16-bit mono sound, raw or a WAV file), so anything that can post sound here can ask:
   the wall display's firmware does, after its wake word (`format=wav` has the answer said as a WAV file, for a device
-  that decodes no MP3). Assist reaches whatever is exposed to Assist in Home Assistant, not only
+  that decodes no MP3). A device that listens for a wake word by itself sends the sound from the
+  wake word on and names it (`?wake=hey jarvis`): the words are made first, and only when the wake word is among
+  them is what came after it asked, so talk that only sounded like the wake word is neither answered nor acted on. Assist reaches whatever is exposed to Assist in Home Assistant, not only
   the entities picked for the card. Settings › Home page: on or off, which assistant answers, answers aloud or not.
   The microphone needs https (or localhost).
 - **Bookmarks**: one tree of folders and links, as a browser keeps them, on a page of its own
@@ -358,7 +364,6 @@ iosuite set iostart HA_FEED 0    # no value: back to the default
 | `SITE_ICONS` | fetch the bookmarked sites' icons (`1` or `0`; on by default) |
 | `TIMERS_LOOP` | send “timer done” notifications (`1` or `0`; on by default) |
 | `NEWS_LOOP` | fetch followed feeds in the background (`1` or `0`; on by default) |
-| `TRMNL_PUSH` | push TRMNL screens (`1` or `0`; on by default) |
 | `MAIL_ON`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_FOLDER` | the suite's inbox: read the mailbox or not, its IMAP server, port (`993`), user name and folder (`INBOX`); set on the Inbox page's settings, the password under Settings › Keys |
 | `INBOX_LOOP` | read the suite's mailbox in the background (`1` or `0`; on by default) |
 
@@ -426,8 +431,7 @@ inbox/             the suite's inbox by email: __init__.py what is kept, what ki
                    sender, the job; mail.py IMAP and a message taken apart; api.py its routes (/api/inbox)
 homeassistant/     Home Assistant: __init__.py the settings, the chosen entities and their state, switching them, the search, the
                    alerts; api.py its routes (/api/ha); assist.py the voice assistant (Assist); feed.py its websocket: state changes folded into the copy, streamed to the pages
-trmnl/             TRMNL e-ink screens: __init__.py the screens and their data; api.py the routes; push.py the pushes to TRMNL's
-                   cloud; server.py the devices that ask this server; draw.py the screens drawn without a browser; markup/, fonts/
+views.py           the views beside the wall, as data (/api/trmnl/<view>)
 keys.py            its keys and tokens (Home Assistant, AccuWeather, the mailbox password), kept with the suite's (Settings › Keys)
 persondata.py      what a person keeps here, counted or removed when their account is deleted
 db.py              MariaDB access and the schema (prt_state: what it wrote down for itself; the bookmarks)
@@ -437,7 +441,7 @@ static/            the web app: index.html, app.css, the icons (each app's tile 
                    shell.js (the account menu), main.js (the routes, the start), home.js (the start page) with
                    search.js, tiles.js, cards.js, homeassistant.js, timers.js, customize.js, grid.js (the person's
                    own grid), pages.js, badges.js and when.js (when a thing shows), then wall.js,
-                   bookmarks.js, news.js, settings.js and trmnl.js
+                   bookmarks.js, news.js and settings.js
 tests/             pytest, against a MariaDB of its own
 ```
 
@@ -461,4 +465,4 @@ start page (its Content-Security-Policy allows only its own origin), as `/api/wi
 
 ## License
 
-GPL-3.0-or-later (the GNU General Public License, version 3 or later), see [LICENSE](../LICENSE).
+AGPL-3.0-or-later (the GNU Affero General Public License, version 3 or later), see [LICENSE](../LICENSE).

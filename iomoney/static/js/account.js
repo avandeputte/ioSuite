@@ -1,30 +1,38 @@
 /* One account: its history, transactions, holdings or values; the forecast and the payoff; what is known of it; who
    sees it. */
-import { confirmDialog, dialog, fail, icon, popMenu, put, toast } from '../../api/auth/frame.js';
+import { confirmDialog, dialog, fail, fill, icon, popMenu, put, toast } from '../../api/auth/frame.js';
 import { h } from '../../api/auth/ui.js';
-import { ago, amt, api, behind, behindText, copyText, CUR, fld, fmtDay, followsTx, groups, inp, KIND_LOOK, kindLabel, linkUi, may, money, S, store, THINGS, today } from './core.js';
+import { ago, amt, api, behind, behindText, copyText, CUR, dateOf, fld, fmtDay, followsTx, groups, inp, KIND_LOOK, kindLabel, linkUi, may, money, S, store, THINGS, today } from './core.js';
 import { lineChart } from './charts.js';
 import { onRoute } from './main.js';
-import { privTag, resyncAccount, seenBy } from './overview.js';
+import { chartDays, privTag, rangeSegs, resyncAccount, seenBy } from './overview.js';
 import { drawHoldings, holdingDialog } from './portfolio.js';
 import { importDialog, showReconcile } from './reconcile.js';
+import { plural } from './tidy.js';
 import { refreshSummary } from './shell.js';
 import { txDialog, txList } from './transactions.js';
 
 // ------------------------------------------------------------------ one account
+/** " (yesterday)", " (12 days ago)" after a day; nothing for today. */
+const daysAgo = (day) => {
+  const n = Math.round((dateOf(today()) - dateOf(day)) / 86400000);
+  return n <= 0 ? '' : n === 1 ? ' (yesterday)' : ` (${n.toLocaleString()} days ago)`;
+};
 export async function showAccount(page, r) {
   const a = await api(`api/accounts/${r.id}`);
   document.title = `${a.name} · ioMoney`;
   if (r.tab === 'reconcile') { await showReconcile(page, a); return; }
   const thing = THINGS.includes(a.kind);
   const tx = followsTx(a);
-  const valued = thing || (!tx && a.kind !== 'investment');  // a value now and then, not transactions
+  const valued = thing || (!tx && (a.kind !== 'investment' || a.source === 'manual'));  // a value now and then, not transactions
+  const byHand = a.writable && a.source === 'manual' && valued && a.byHand !== false;  // values typed in (not while holdings set it)
   const shown = a.estimate != null ? a.estimate : a.balance;
   const menu = h('button', { class: 'iconbtn', title: 'More', 'aria-label': 'More', onclick: (e) => popMenu(e.currentTarget, [
     a.writable ? ['edit', 'Rename', () => renameAccount(a)] : null,
     a.writable ? ['tune', 'Edit', () => accountDialog(a)] : null,
     a.writable && !thing ? ['bank', 'Bank details', () => infoDialog(a)] : null,
-    a.writable && a.source === 'manual' && valued ? ['add', 'Add a value', () => valueDialog(a)] : null,
+    byHand ? ['add', 'Add a value', () => valueDialog(a)] : null,
+    byHand ? ['upload', 'Import past values', () => importValues(a)] : null,
     a.writable && a.source === 'manual' && a.kind === 'investment' ? ['add', 'Add a holding', () => holdingDialog(null, a.id)] : null,
     a.writable && tx ? ['add', 'Add a transaction', () => txDialog(null, a)] : null,
     tx ? ['receipt', 'Its transactions', `#/transactions?account=${a.id}`] : null,
@@ -45,7 +53,9 @@ export async function showAccount(page, r) {
       h('div', { class: `big num ${a.isAsset ? '' : 'neg'}` }, money(a.isAsset ? shown : -Math.abs(shown), a.currency))),
     a.estimate != null ? h('div', { class: 'chg muted' }, h('span', { class: 'tag est' }, 'Estimated'), ` from ${money(a.balance, a.currency)} and ${a.details.yearlyRate}% a year`) : null,
     a.equity != null ? h('div', { class: 'chg' }, 'Equity ', amt(a.equity), h('small', { class: 'muted' }, ` after ${a.loan.name} (${money(a.loan.balance, a.loan.currency)})`)) : null,
-    a.currency !== CUR() ? h('div', { class: 'chg muted num' }, money(a.value, CUR())) : null));
+    a.currency !== CUR() ? h('div', { class: 'chg muted num' }, money(a.value, CUR())) : null,
+    valued && a.source === 'manual' ? h('div', { class: 'chg muted' }, a.valueDay ? `Value of ${fmtDay(a.valueDay, true)}${daysAgo(a.valueDay)}` : 'No value kept yet',
+      byHand ? h('button', { class: 'pillbtn tiny', style: { marginLeft: '8px' }, onclick: () => valueDialog(a) }, icon('edit', 'xs'), 'Update the value') : null) : null));
   if (a.source === 'monarch') {
     const b = a.bank;
     if (behind(a)) put(page, h('div', { class: 'note warnnote' }, icon('warning', 's'), h('span', { class: 'grow' }, `${behindText(b)}. Its balance and transactions may be out of date: check its connection in Monarch Money (Settings › Institutions).`)));
@@ -53,9 +63,8 @@ export async function showAccount(page, r) {
       b && b.linked && b.refreshedAt && !behind(a) ? ` · Monarch last heard from the bank ${ago(b.refreshedAt)}` : null,
       b && b.quiet ? ' · not flagged when behind' : null));
   }
-  const days = store.get('range') || '365';
-  const hist = await api(`api/accounts/${a.id}/history?days=${days}`);
-  put(page, lineChart((hist.items || []).map((p) => ({ ...p, value: a.isAsset ? p.value : -p.value }))));
+  const hist = await api(`api/accounts/${a.id}/history?days=${chartDays()}`);
+  put(page, h('div', { class: 'chartbar' }, rangeSegs()), lineChart((hist.items || []).map((p) => ({ ...p, value: a.isAsset ? p.value : -p.value }))));
   if (thing) {
     const d = a.details || {};
     const facts = [['Address', d.address], ['Year', d.year], ['Make', d.make], ['Model', d.model], ['VIN', d.vin], ['Mileage', d.mileage],
@@ -68,13 +77,21 @@ export async function showAccount(page, r) {
   if (!thing) put(page, await infoBox(a));
   if (a.kind === 'investment') await drawHoldings(page, a.id, a);
   if (valued) {
-    const vals = (await api(`api/accounts/${a.id}/values`)).items || [];
+    const vals = ((await api(`api/accounts/${a.id}/values`)).items || []).filter((v, i) => v.source !== 'estimate' || i === 0);
+    const label = (v) => v.note || { manual: 'Typed in', sync: a.source === 'monarch' ? 'From Monarch Money' : 'Its holdings', estimate: 'Estimate' }[v.source] || v.source;
+    const row = (v) => h('li', null, h('div', { class: 'r' },
+      h('span', { class: 'day' }, fmtDay(v.day)), h('span', { class: 'main' }, h('b', null, label(v)), h('small', null, new Date(`${v.day}T12:00:00`).getFullYear())),
+      h('span', { class: 'num' }, money(v.value, a.currency)),
+      byHand && v.source !== 'estimate' ? h('button', { class: 'iconbtn', title: 'Change this value', 'aria-label': 'Change this value', onclick: () => valueDialog(a, v) }, icon('edit', 's')) : null,
+      byHand && v.source !== 'estimate' ? h('button', { class: 'iconbtn', title: 'Remove this value', 'aria-label': 'Remove this value', onclick: async () => { if (await confirmDialog('Remove the value', `Remove the value of ${fmtDay(v.day, true)}?`, 'Remove', true)) { try { await api(`api/accounts/${a.id}/values/${v.day}`, { method: 'DELETE' }); await refreshSummary(); onRoute(); } catch (e) { fail(e); } } } }, icon('delete', 's')) : null));
+    const FEW = 12;
+    const list = h('ul', { class: 'rows' }, vals.slice(0, FEW).map(row));
+    const more = vals.length > FEW ? h('div', { class: 'more' }, h('button', { class: 'pillbtn', onclick: (e) => { list.replaceChildren(...vals.map(row)); e.currentTarget.remove(); } }, `All ${vals.length} values`)) : null;
     put(page, h('div', { class: 'box' }, h('h2', null, icon('trend'), 'Values', h('span', { class: 'grow' }),
-      a.writable && a.source === 'manual' ? h('button', { class: 'pillbtn tiny', onclick: () => valueDialog(a) }, icon('add', 'xs'), 'Add') : null),
-      vals.length ? h('ul', { class: 'rows' }, vals.filter((v) => v.source !== 'estimate' || v === vals[0]).slice(0, 40).map((v) => h('li', null, h('div', { class: 'r' },
-        h('span', { class: 'day' }, fmtDay(v.day)), h('span', { class: 'main' }, h('b', null, v.note || { manual: 'Typed in', sync: a.source === 'monarch' ? 'From Monarch Money' : 'Its holdings', estimate: 'Estimate' }[v.source] || v.source), h('small', null, new Date(`${v.day}T12:00:00`).getFullYear())),
-        h('span', { class: 'num' }, money(v.value, a.currency)),
-        a.writable && a.source === 'manual' && v.source !== 'sync' ? h('button', { class: 'iconbtn', title: 'Remove this value', onclick: async () => { if (await confirmDialog('Remove the value', `Remove the value of ${fmtDay(v.day, true)}?`, 'Remove', true)) { await api(`api/accounts/${a.id}/values/${v.day}`, { method: 'DELETE' }); onRoute(); } } }, icon('delete', 's')) : null)))) : h('p', { class: 'muted' }, 'No values kept yet.')));
+      byHand ? h('button', { class: 'pillbtn tiny', onclick: () => importValues(a) }, icon('upload', 'xs'), 'Import') : null,
+      byHand ? h('button', { class: 'pillbtn tiny', onclick: () => valueDialog(a) }, icon('add', 'xs'), 'Add') : null),
+    vals.length ? [list, more] : h('p', { class: 'muted' }, 'No values kept yet.'),
+    byHand && !thing ? h('p', { class: 'muted small' }, 'Its transactions are not followed: type in what it holds now and then (from a statement or its website), and the chart and the net worth follow each value until the next.') : null));
   }
   if (thing) put(page, linkedBox(a.id));
   if (tx) {
@@ -359,11 +376,68 @@ async function whoSees(a, isNew) {
     },
   };
 }
-async function valueDialog(a) {
-  const v = inp('', { inputmode: 'decimal', placeholder: money(a.estimate != null ? a.estimate : a.balance, a.currency) });
-  const d = inp(today(), { type: 'date', max: today() });
-  const n = inp('', { placeholder: 'Appraisal, Zillow, KBB, sale price of a neighbour…' });
-  const ok = await dialog(`What ${a.name} is worth`, h('div', { class: 'grid' }, fld('Value', v), fld('On', d), fld('Where it comes from', n, true)), [{ label: 'Cancel', value: false }, { label: 'Add', value: true, primary: true }]);
+/** Add a value kept by hand (v: change that one instead: its amount, its day or its note). */
+async function valueDialog(a, v) {
+  const val = inp(v ? v.value : '', { inputmode: 'decimal', placeholder: money(a.estimate != null ? a.estimate : a.balance, a.currency) });
+  const d = inp(v ? v.day : today(), { type: 'date', max: today() });
+  const n = inp(v ? v.note || '' : '', { maxlength: 255, placeholder: THINGS.includes(a.kind) ? 'Appraisal, Zillow, KBB, sale price of a neighbour…' : 'Statement, website…' });
+  setTimeout(() => { val.focus(); val.select(); }, 50);
+  const title = v ? `${a.name} on ${fmtDay(v.day, true)}` : THINGS.includes(a.kind) ? `What ${a.name} is worth` : `What ${a.name} ${a.isAsset ? 'holds' : 'owes'}`;
+  const ok = await dialog(title, h('div', { class: 'grid' }, fld(a.isAsset ? 'Value' : 'Owed', val), fld('On', d), fld('Where it comes from', n, true)),
+    [{ label: 'Cancel', value: false }, { label: v ? 'Save' : 'Add', value: true, primary: true }]);
   if (!ok) return;
-  try { await api(`api/accounts/${a.id}/values`, { method: 'POST', json: { value: v.value, day: d.value, note: n.value } }); toast('Added'); await refreshSummary(); onRoute(); } catch (e) { fail(e); }
+  const json = { value: val.value, day: d.value, note: n.value };
+  try {
+    await api(`api/accounts/${a.id}/values${v ? `/${v.day}` : ''}`, { method: v ? 'PUT' : 'POST', json });
+    toast(v ? 'Saved' : 'Added'); await refreshSummary(); onRoute();
+  } catch (e) { fail(e); }
+}
+/** Past values from a list of days and amounts: two columns copied from a spreadsheet and pasted, or a CSV file. A
+    preview first (what is new, what the account has already, lines passed over), then they are kept. */
+async function importValues(a) {
+  const text = h('textarea', { class: 't', rows: 10, placeholder: '12/10/26\t$271,991.64\n11/30/26\t$279,064.63\n…', spellcheck: 'false' });
+  const file = h('input', { type: 'file', accept: '.csv,.txt,.tsv,text/csv,text/plain' });
+  file.onchange = async () => { const f = file.files[0]; if (f) text.value = await f.text(); };
+  setTimeout(() => text.focus(), 50);
+  if (!await dialog(`Import past values into ${a.name}`, h('div', null,
+    h('p', { class: 'muted' }, 'Paste the two columns, the day and the amount, copied from a spreadsheet, or choose a CSV file. A heading line and the same line twice are fine.'),
+    text, h('div', { style: { marginTop: '8px' } }, file)),
+  [{ label: 'Cancel', value: false }, { label: 'Next', value: true, primary: true }], 'wide')) return;
+  if (!text.value.trim()) { toast('Nothing pasted'); return; }
+  const o = { dateOrder: null, replace: false };
+  const send = (preview) => api(`api/accounts/${a.id}/values/import`, { method: 'POST', json: { text: text.value, preview, replace: o.replace, ...(o.dateOrder ? { dateOrder: o.dateOrder } : {}) } });
+  let p;
+  try { p = await send(true); } catch (e) { fail(e); return; }
+  const box = h('div', { class: 'impbox' });
+  const again = async () => { try { p = await send(true); } catch (e) { fail(e); } draw(); };
+  const TAG = { same: 'Kept already', differs: 'Kept with another amount' };
+  const draw = () => {
+    fill(box,
+      p.total ? h('p', null, `${plural(p.total, 'day')}, ${fmtDay(p.from, true)} to ${fmtDay(p.to, true)}: `, h('b', null, `${p.new} new`),
+        p.same ? `, ${p.same} kept already` : '', p.differs ? `, ${p.differs} kept with another amount` : '', '.') : h('p', { class: 'note warnnote' }, icon('warning', 's'), h('span', null, 'No day with an amount was found.')),
+      p.repeated ? h('p', { class: 'muted small' }, `${plural(p.repeated, 'line')} repeating another one ${p.repeated === 1 ? 'was' : 'were'} counted once.`) : null,
+      p.clashCount ? h('p', { class: 'muted small warn' }, `${plural(p.clashCount, 'day')} given twice with another amount: the first one is used (`, p.clashes.slice(0, 3).map((c) => `${fmtDay(c.day, true)}: ${money(c.kept, a.currency)}, not ${money(c.value, a.currency)}`).join('; '), ').') : null,
+      p.problemCount ? h('p', { class: 'muted small warn' }, `${plural(p.problemCount, 'line')} passed over: `, p.problems.slice(0, 3).map((x) => `line ${x.line} (${x.why})`).join('; '), p.problemCount > 3 ? '…' : '') : null,
+      h('div', { class: 'grid' }, fld(`Dates are written${p.guessed ? ' (a guess: check the first rows)' : ''}`, h('select', { class: 't', onchange: (e) => { o.dateOrder = e.target.value; again(); } },
+        [['mdy', 'Month, day, year'], ['dmy', 'Day, month, year'], ['ymd', 'Year, month, day']].map(([v, l]) => h('option', { value: v, selected: p.dateOrder === v ? true : null }, l))), true)),
+      p.rows.length ? h('ul', { class: 'rows flat improws' }, p.rows.map((r) => h('li', { class: r.status === 'new' ? null : 'off' }, h('div', { class: 'r' }, h('span', { class: 'day' }, fmtDay(r.day)),
+        h('span', { class: 'main' }, h('small', null, new Date(`${r.day}T12:00:00`).getFullYear())),
+        TAG[r.status] ? h('span', { class: 'tag', title: r.was != null ? `Kept: ${money(r.was, a.currency)}` : null }, TAG[r.status]) : null,
+        h('span', { class: 'pt num' }, money(r.value, a.currency)))))) : null,
+      p.total > p.rows.length ? h('p', { class: 'muted small' }, `…and ${p.total - p.rows.length} more.`) : null,
+      p.differs ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: o.replace ? true : null, onchange: (e) => { o.replace = e.target.checked; draw(); } }),
+        `Use the pasted amount for the ${plural(p.differs, 'day')} kept with another amount`) : null,
+      h('p', { class: 'muted small' }, (p.new + (o.replace ? p.differs : 0)) ? `${plural(p.new + (o.replace ? p.differs : 0), 'value')} will be kept. The latest becomes the account’s balance.` : 'Nothing to bring in.'));
+  };
+  for (;;) {
+    draw();
+    if (!await dialog('Import past values', box, [{ label: 'Cancel', value: false }, { label: 'Import', value: true, primary: true }], 'wide')) return;
+    if (!(p.new + (o.replace ? p.differs : 0))) { toast('Nothing to bring in'); return; }
+    break;
+  }
+  try {
+    const r = await send(false);
+    toast(`${plural(r.added + r.replaced, 'value')} imported`);
+    await refreshSummary(); onRoute();
+  } catch (e) { fail(e); }
 }

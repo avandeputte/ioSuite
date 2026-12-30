@@ -1,0 +1,235 @@
+{
+  "tesserae_compat": "1.x",
+  "tesserae_min": "0.502.0",
+  "name": "ioSuite Month Ahead",
+  "version": "1.4.2",
+  "kind": "widget",
+  "description": "Month Ahead fed by ioSuite: the family's calendars from ioCalendar with a badge for the person each event is for, the start page's weather, and a today panel that goes on with the coming days. Installed by ioSuite; nothing to set up.",
+  "icon": "ph-calendar-dots",
+  "category": "plans",
+  "supports": {
+    "sizes": [
+      "md",
+      "lg"
+    ]
+  },
+  "render": {
+    "dither": "none",
+    "full_bleed": true
+  },
+  "design": {
+    "palette": "extended"
+  },
+  "requires": [
+    "network:*"
+  ],
+  "cell_options": [
+    {
+      "name": "theme",
+      "type": "select",
+      "label": "Look",
+      "default": "noir",
+      "choices": [
+        {
+          "value": "noir",
+          "label": "Noir: a dark today panel, soft tiles"
+        },
+        {
+          "value": "paper",
+          "label": "Paper: a printed desk planner"
+        },
+        {
+          "value": "poster",
+          "label": "Poster: heavy type, hard edges"
+        },
+        {
+          "value": "ledger",
+          "label": "Ledger: monospaced, dotted rules"
+        },
+        {
+          "value": "soft",
+          "label": "Soft: airy, light weights"
+        }
+      ]
+    },
+    {
+      "name": "colour",
+      "type": "select",
+      "label": "Colour",
+      "default": "inks",
+      "choices": [
+        {
+          "value": "inks",
+          "label": "Colour: the panel's six inks"
+        },
+        {
+          "value": "mono",
+          "label": "Black and white"
+        }
+      ],
+      "help": "Everything is drawn in the panel's own inks (black, white, red, yellow, blue, green), flat and without dithering, so type stays sharp. Each event is in the ink nearest its calendar's colour."
+    },
+    {
+      "name": "sidebar",
+      "type": "boolean",
+      "label": "Today panel",
+      "default": true,
+      "help": "The big date, today's weather and the day's plans, beside the grid (above it on a portrait panel). Off gives the grid the whole cell and puts each day's weather in the corner of its tile."
+    },
+    {
+      "name": "badges",
+      "type": "boolean",
+      "label": "Person badges",
+      "default": true,
+      "help": "A round badge with the initials of each family member an event is for, in that person's colour."
+    },
+    {
+      "name": "current",
+      "type": "boolean",
+      "label": "Current temperature",
+      "default": false,
+      "help": "Off: today's high and low, which stay right between refreshes. On: the temperature, feels-like and wind of the moment the panel was drawn as well."
+    },
+    {
+      "name": "calendars",
+      "type": "string",
+      "label": "Calendars",
+      "default": "",
+      "help": "Names of ioCalendar's calendars to show, comma-separated. Empty: every calendar shared with the family."
+    },
+    {
+      "name": "weeks",
+      "type": "select",
+      "label": "Weeks shown",
+      "default": "5",
+      "choices": [
+        {
+          "value": "4",
+          "label": "4 weeks"
+        },
+        {
+          "value": "5",
+          "label": "5 weeks"
+        },
+        {
+          "value": "6",
+          "label": "6 weeks"
+        }
+      ],
+      "help": "Starts at the week holding today and rolls forward."
+    },
+    {
+      "name": "week_start",
+      "type": "select",
+      "label": "Week starts on",
+      "default": "monday",
+      "choices": [
+        {
+          "value": "sunday",
+          "label": "Sunday"
+        },
+        {
+          "value": "monday",
+          "label": "Monday"
+        }
+      ]
+    },
+    {
+      "name": "text",
+      "type": "select",
+      "label": "Event text",
+      "default": "normal",
+      "choices": [
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "large",
+          "label": "Large"
+        }
+      ],
+      "help": "Large draws the events a fifth larger, which reads more cleanly on a panel; each day then holds fewer."
+    },
+    {
+      "name": "max_events_per_day",
+      "type": "number",
+      "label": "Events per day",
+      "default": 4,
+      "advanced": true,
+      "help": "More than this shows as '+N more'."
+    },
+    {
+      "name": "bin_day",
+      "type": "select",
+      "label": "Bin night",
+      "default": "",
+      "choices": [
+        {
+          "value": "",
+          "label": "None"
+        },
+        {
+          "value": "1",
+          "label": "Monday"
+        },
+        {
+          "value": "2",
+          "label": "Tuesday"
+        },
+        {
+          "value": "3",
+          "label": "Wednesday"
+        },
+        {
+          "value": "4",
+          "label": "Thursday"
+        },
+        {
+          "value": "5",
+          "label": "Friday"
+        },
+        {
+          "value": "6",
+          "label": "Saturday"
+        },
+        {
+          "value": "0",
+          "label": "Sunday"
+        }
+      ],
+      "help": "Puts a bin on that day's tile, and a 'Bins out tonight' card in the today panel when it comes round."
+    },
+    {
+      "name": "recycling",
+      "type": "select",
+      "label": "Recycling",
+      "default": "fortnightly",
+      "help": "Only used when a bin night is set.",
+      "choices": [
+        {
+          "value": "none",
+          "label": "Not shown"
+        },
+        {
+          "value": "weekly",
+          "label": "Every bin night"
+        },
+        {
+          "value": "fortnightly",
+          "label": "Every other bin night"
+        }
+      ]
+    },
+    {
+      "name": "recycling_from",
+      "type": "string",
+      "label": "A recycling night",
+      "default": "",
+      "show_if": {
+        "recycling": "fortnightly"
+      },
+      "help": "Any date recycling went out (12/21/2026 or 2026-12-21), so the widget knows which fortnight. Blank counts from the first bin night shown."
+    }
+  ]
+}

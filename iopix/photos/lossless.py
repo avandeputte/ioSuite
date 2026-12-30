@@ -4,9 +4,9 @@ Rotate and flip
   JPEG, with jpegtran at hand: the file's pixels are transformed in the compressed domain (nothing is
   decoded or re-encoded, so nothing is lost), first to upright when an orientation flag was set, then as
   asked; the orientation flag becomes normal. Edge blocks that cannot be transformed exactly are kept
-  rather than trimmed (jpegtran without -perfect), as digiKam's own lossless rotation does.
-  Anything else (PNG, TIFF, WebP, HEIC, RAW..., or no jpegtran): the orientation flag changes, in digiKam's
-  database, in the sidecar and, when the file is one the viewer writes into, in the file, under the pixel
+  rather than trimmed (jpegtran without -perfect).
+  Anything else (PNG, TIFF, WebP, HEIC, RAW..., or no jpegtran): the orientation flag changes, in the
+  library, in the sidecar and, when the file is one the viewer writes into, in the file, under the pixel
   guard. The picture itself is never re-encoded.
 Crop
   JPEG: jpegtran -crop after the pixels were made upright. The crop's origin snaps to the JPEG block grid
@@ -15,10 +15,10 @@ Crop
   original. HEIC/HEIF (Apple's format): decoded and re-encoded at quality 92, as Apple Photos does on export,
   since HEVC cannot be cut without re-encoding; the change log says "re-encoded". RAW and the rest are refused.
 Every edit: the true original is kept once in file-backups and a copy of the file as it was just before
-this edit is kept beside it (Undo puts it back); digiKam's rows change (ImageInformation width, height,
-orientation; Images fileSize, with modificationDate cleared so digiKam fully rescans the file next time,
-recomputing its hash and thumbnails); face regions turn, flip or shift with the picture (ImageTagProperties
-and the sidecar's mwg-rs and MP regions), the sidecar's orientation follows, the viewer's cached thumbnails
+this edit is kept beside it (Undo puts it back); the library's rows change (width, height, orientation, the
+file's size and its new fingerprint, with the stamp cleared so the file scanner reads the file's rows again on
+its next pass); faces turn, flip or shift with the picture (their boxes in the library and the sidecar's
+mwg-rs and MP regions), the sidecar's orientation follows, the viewer's cached thumbnails
 of the photo are dropped, and the change log has an entry with Undo.
 """
 import logging
@@ -30,11 +30,11 @@ import time
 from PIL import Image, ImageOps
 
 from iopix import config, thumbs
-from iopix.digikam import dbsync, dkdb
+from iopix.library import db as libdb, writes
 from iopix.photos import edits, history
 from iopix.faces import facemgr
-from iopix.data import index, appdb
-from iopix.digikam.dbsync import SyncError
+from iopix.data import appdb
+from iopix.library.db import LibraryError
 from iopix.photos.pixelguard import Guard
 from iosuite_shared.errors import Invalid
 
@@ -63,7 +63,7 @@ def jpegtran():
 
 
 def available() -> bool:
-    return edits.available() and config.DB_WRITE
+    return edits.available()
 
 
 def _heif() -> bool:
@@ -123,31 +123,30 @@ def upright_size(w: int, h: int, orientation: int):
     return (h, w) if orientation in (5, 6, 7, 8) else (w, h)
 
 
-# ---- the photo in digiKam's database
+# ---- the photo in the library
 def photo(pid: int) -> dict:
-    with dkdb.reader() as con:
+    with libdb.reader() as con:
         row = con.execute(
-            "SELECT i.id, i.name, i.category, i.fileSize, a.albumRoot, a.relativePath, ii.width, ii.height, ii.orientation "
-            "FROM Images i JOIN Albums a ON a.id = i.album LEFT JOIN ImageInformation ii ON ii.imageid = i.id WHERE i.id = ? AND i.status = 1", (int(pid),)).fetchone()
+            "SELECT i.id, i.name, i.category, i.file_size, a.root_id, a.path, i.width, i.height, i.orientation "
+            "FROM pix_photos i JOIN pix_folders a ON a.id = i.folder_id WHERE i.id = ? AND i.status = 1", (int(pid),)).fetchone()
         if not row:
-            raise SyncError("That photo is not in the library")
-        roots = dkdb.root_paths(con)
+            raise LibraryError("That photo is not in the library")
+        roots = libdb.root_paths(con)
         if row[4] not in roots:
-            raise SyncError("The album root of that photo is not mounted here")
+            raise LibraryError("The library folder that photo is under is not on this server")
         path = roots[row[4]] + row[5].rstrip("/") + "/" + row[1]
-        regions = [(r[0], r[1], r[2]) for r in con.execute(
-            "SELECT tagid, property, value FROM ImageTagProperties WHERE imageid = ? AND value LIKE '%<rect%'", (int(pid),))]
+        regions = [tuple(r) for r in con.execute("SELECT id, person_id, x, y, w, h, state FROM pix_faces WHERE photo_id = ?", (int(pid),))]
     return {"id": row[0], "name": row[1], "category": row[2], "size": row[3], "path": path, "w": row[6] or 0, "h": row[7] or 0,
             "orientation": row[8] or 1, "ext": os.path.splitext(row[1])[1].lower(), "regions": regions}
 
 
 def check(p: dict):
     if p["category"] != 1:
-        raise SyncError("Only photos can be edited this way")
+        raise LibraryError("Only photos can be edited this way")
     if not os.path.isfile(p["path"]):
         raise FileNotFoundError(f"The file is not there: {p['path']}")
     if not os.access(p["path"], os.W_OK):
-        raise SyncError("The file is read-only")
+        raise LibraryError("The file is read-only")
     if not p["w"] or not p["h"]:
         with Image.open(p["path"]) as im:
             p["w"], p["h"] = im.size
@@ -180,7 +179,7 @@ def _jt(jt: str, args: list, src: str, dst: str):
     if res.returncode == 2 and lines and all(ln.startswith(_JT_WARNINGS) for ln in lines) and os.path.isfile(dst) and os.path.getsize(dst) > 0:
         log.info("jpegtran: %s (damaged source, output kept): %s", os.path.basename(src), "; ".join(lines)[:200])
         return
-    raise SyncError(f"jpegtran failed: {msg[:300]}")
+    raise LibraryError(f"jpegtran failed: {msg[:300]}")
 
 
 def _tmp(path: str, n: int) -> str:
@@ -212,51 +211,54 @@ def _sidecar(path: str, orientation: int):
         log.warning("orientation not written into %s: %s", side, (res.stderr or "").strip()[:200])
 
 
-def _new_values(regions: list, fn) -> tuple:
-    """(kept [(tagid, property, old, new)], dropped [(tagid, property, old)]) with every rectangle in the values mapped by fn."""
+def _moved(regions: list, fn) -> tuple:
+    """(kept [(face id, old box, new box)], dropped [face rows]) with every face's box (id, person, x, y, w, h, state)
+    mapped by fn; None from fn: the face is cut away."""
     kept, dropped = [], []
-    for tagid, prop, val in regions:
-        gone = []
-
-        def sub(m):
-            r = fn(tuple(map(int, m.groups())))
-            if r is None:
-                gone.append(1)
-                return m.group(0)
-            return f'x="{r[0]}" y="{r[1]}" width="{r[2]}" height="{r[3]}"'
-        new = index.RECT_RE.sub(sub, val)
-        if gone:
-            dropped.append((tagid, prop, val))
-        elif new != val:
-            kept.append((tagid, prop, val, new))
+    for r in regions:
+        old = tuple(r[2:6])
+        new = fn(old)
+        if new is None:
+            dropped.append(r)
+        elif tuple(new) != old:
+            kept.append((r[0], old, tuple(int(v) for v in new)))
     return kept, dropped
+
+
+def _as_saved(regions: list) -> list:
+    """The faces as a change-log entry keeps them for Undo: [person, x, y, w, h, state]."""
+    return [list(r[1:]) for r in regions]
 
 
 INVERSE = {"right": "left", "left": "right", "180": "180", "fliph": "fliph", "flipv": "flipv"}
 
 
-def _write_db(pid: int, w: int, h: int, orientation: int, size: int, kept: list, dropped: list, require_digikam_closed: bool,
+def _write_db(pid: int, w: int, h: int, orientation: int, size: int, kept: list, dropped: list,
               add_regions: list = (), con=None):
     """The photo's rows after a pixel change: in its own guarded transaction, or inside a batch's (con given)."""
     if con is not None:
         _write_rows(con, pid, w, h, orientation, size, kept, dropped, add_regions)
         return
-    db_path = dkdb.sqlite_path()
-    dkdb.backup(db_path)
-    with dbsync.write_transaction(db_path, require_digikam_closed) as con:
+    with writes.write_transaction() as con:
         _write_rows(con, pid, w, h, orientation, size, kept, dropped, add_regions)
 
 
 def _write_rows(con, pid, w, h, orientation, size, kept, dropped, add_regions):
-    con.execute("UPDATE ImageInformation SET width = ?, height = ?, orientation = ? WHERE imageid = ?", (w, h, orientation, pid))
-    con.execute("UPDATE Images SET fileSize = ?, modificationDate = NULL WHERE id = ?", (size, pid))
-    for tagid, prop, old, new in kept:
-        con.execute("UPDATE ImageTagProperties SET value = ? WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?", (new, pid, tagid, prop, old))
-    for tagid, prop, old in dropped:
-        con.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?", (pid, tagid, prop, old))
-    for tagid, prop, val in add_regions:
-        if not con.execute("SELECT 1 FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = ? AND value = ?", (pid, tagid, prop, val)).fetchone():
-            con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?, ?, ?, ?)", (pid, tagid, prop, val))
+    con.execute("UPDATE pix_photos SET width = ?, height = ?, orientation = ?, file_size = ?, file_time = NULL WHERE id = ?", (w, h, orientation, size, pid))
+    for fid, _old, new in kept:
+        con.execute("UPDATE pix_faces SET x = ?, y = ?, w = ?, h = ? WHERE id = ?", (*new, fid))
+    for r in dropped:
+        con.execute("DELETE FROM pix_faces WHERE id = ?", (r[0],))
+    for person, x, y, fw, fh, state in add_regions:
+        if not con.execute("SELECT 1 FROM pix_faces WHERE photo_id = ? AND x = ? AND y = ? AND w = ? AND h = ?", (pid, x, y, fw, fh)).fetchone():
+            con.execute("INSERT INTO pix_faces (photo_id, person_id, x, y, w, h, state) VALUES (?,?,?,?,?,?,?)", (pid, person, x, y, fw, fh, state))
+    # the names someone said no to follow their faces (all read first: one face's new box can be another's old one)
+    said_no = con.execute("SELECT x, y, w, h, tag_id FROM pix_face_rejections WHERE photo_id = ?", (pid,)).fetchall()
+    if said_no:
+        to, gone = {old: new for _fid, old, new in kept}, {tuple(r[2:6]) for r in dropped}
+        con.execute("DELETE FROM pix_face_rejections WHERE photo_id = ?", (pid,))
+        con.executemany("INSERT OR IGNORE INTO pix_face_rejections (photo_id, x, y, w, h, tag_id) VALUES (?,?,?,?,?,?)",
+                        [(pid, *to.get(tuple(r[:4]), tuple(r[:4])), r[4]) for r in said_no if tuple(r[:4]) not in gone])
 
 
 def forget_checksum(pid: int):
@@ -270,6 +272,7 @@ def forget_checksum(pid: int):
 def _finish(p: dict, orientation: int, summary: str, before: dict, copy: str, w: int, h: int, action_detail: dict):
     _sidecar(p["path"], orientation)
     facemgr.write_regions_many([p["id"]])
+    writes.file_rewritten(p["id"], p["path"])
     thumbs.forget(p["id"])
     forget_checksum(p["id"])
     history.record([{"photo_id": p["id"], "action": "lossless", "summary": summary, "path": p["path"], "file_copy": copy,
@@ -278,16 +281,15 @@ def _finish(p: dict, orientation: int, summary: str, before: dict, copy: str, w:
 
 
 # ---- rotate and flip
-def transform_one(pid: int, op: str, require_digikam_closed: bool = True) -> dict:
+def transform_one(pid: int, op: str) -> dict:
     if op not in OPS:
-        raise SyncError("Unknown transform")
+        raise LibraryError("Unknown transform")
     p = photo(pid)
     check(p)
-    dbsync.preflight(dkdb.sqlite_path(), require_digikam_closed, "the photo")
     W, H = upright_size(p["w"], p["h"], p["orientation"])
-    before = {"width": p["w"], "height": p["h"], "orientation": p["orientation"], "fileSize": p["size"], "regions": p["regions"]}
+    before = {"width": p["w"], "height": p["h"], "orientation": p["orientation"], "file_size": p["size"], "regions": _as_saved(p["regions"])}
     copy = copy_before(p["path"])
-    kept, dropped = _new_values(p["regions"], lambda r: turn_rect(r, op, W, H))
+    kept, dropped = _moved(p["regions"], lambda r: turn_rect(r, op, W, H))
     jt = jpegtran()
     if p["ext"] in JPEG_EXT and jt:
         src, t1, t2 = p["path"], _tmp(p["path"], 1), _tmp(p["path"], 2)
@@ -313,32 +315,32 @@ def transform_one(pid: int, op: str, require_digikam_closed: bool = True) -> dic
             with Guard([p["path"]]) as g:
                 _file_orientation(p["path"], orientation)
                 if g.verify():
-                    raise SyncError("The orientation could not be written into the file without changing its image data; nothing was changed")
+                    raise LibraryError("The orientation could not be written into the file without changing its image data; nothing was changed")
         how = "orientation flag"
     size = os.stat(p["path"]).st_size
     try:
-        _write_db(p["id"], w, h, orientation, size, kept, dropped, require_digikam_closed)
+        _write_db(p["id"], w, h, orientation, size, kept, dropped)
     except BaseException:  # the database refused: the file goes back as it was
         shutil.copy2(copy, p["path"])
         raise
     return _finish(p, orientation, f"{OPS[op]} ({how})", before, copy, w, h, {"lossless": op, "how": how})
 
 
-def transform(ids: list, op: str, require_digikam_closed: bool = True) -> dict:
+def transform(ids: list, op: str) -> dict:
     done, failed = [], []
     for pid in ids:
         try:
-            done.append(transform_one(int(pid), op, require_digikam_closed))
-        except (SyncError, OSError, ValueError, subprocess.SubprocessError) as e:
+            done.append(transform_one(int(pid), op))
+        except (LibraryError, OSError, ValueError, subprocess.SubprocessError) as e:
             failed.append({"id": pid, "error": str(e)})
     return {"done": done, "failed": failed}
 
 
 # ---- crop
-def crop(pid: int, rect: list, require_digikam_closed: bool = True, reencode_damaged: bool = False, con=None, after: list = None) -> dict:
+def crop(pid: int, rect: list, reencode_damaged: bool = False, con=None, after: list = None) -> dict:
     """Crop a photo to the upright rectangle rect. JPEGs through jpegtran, without re-encoding. With reencode_damaged,
     a damaged JPEG whose structure jpegtran refuses is decoded as far as it goes and saved again at the quality it had
-    (only for keeping the intact part of a damaged photo). con and after: a batch's transaction (dbsync.batch) to write the
+    (only for keeping the intact part of a damaged photo). con and after: a batch's transaction (writes.batch) to write the
     rows in, and its list for the work that needs them committed (the sidecar, the log entry)."""
     p = photo(pid)
     check(p)
@@ -346,23 +348,21 @@ def crop(pid: int, rect: list, require_digikam_closed: bool = True, reencode_dam
     try:
         x, y, w, h = [int(round(float(v))) for v in rect]
     except (TypeError, ValueError):
-        raise SyncError("The crop rectangle is not valid")
+        raise LibraryError("The crop rectangle is not valid")
     x, y = max(0, x), max(0, y)
     w, h = min(w, W - x), min(h, H - y)
     if w < MIN_CROP or h < MIN_CROP:
-        raise SyncError(f"The crop must keep at least {MIN_CROP} x {MIN_CROP} pixels")
+        raise LibraryError(f"The crop must keep at least {MIN_CROP} x {MIN_CROP} pixels")
     if (x, y, w, h) == (0, 0, W, H):
-        raise SyncError("That crop keeps the whole photo")
+        raise LibraryError("That crop keeps the whole photo")
     jt = jpegtran()
     if p["ext"] in JPEG_EXT and not jt:
-        raise SyncError("Cropping a JPEG without loss needs jpegtran (libjpeg-turbo) on the server")
+        raise LibraryError("Cropping a JPEG without loss needs jpegtran (libjpeg-turbo) on the server")
     if p["ext"] in HEIF_EXT and not _heif():
-        raise SyncError("Cropping HEIC needs the pillow-heif package on the server")
+        raise LibraryError("Cropping HEIC needs the pillow-heif package on the server")
     if p["ext"] not in JPEG_EXT and p["ext"] not in PIL_CROP_EXT and p["ext"] not in HEIF_EXT:
-        raise SyncError("Cropping here works for JPEG, PNG, TIFF, WebP and HEIC files")
-    if con is None:
-        dbsync.preflight(dkdb.sqlite_path(), require_digikam_closed, "the photo")
-    before = {"width": p["w"], "height": p["h"], "orientation": p["orientation"], "fileSize": p["size"], "regions": p["regions"]}
+        raise LibraryError("Cropping here works for JPEG, PNG, TIFF, WebP and HEIC files")
+    before = {"width": p["w"], "height": p["h"], "orientation": p["orientation"], "file_size": p["size"], "regions": _as_saved(p["regions"])}
     copy = copy_before(p["path"])
     lossless_jpeg = p["ext"] in JPEG_EXT
     if lossless_jpeg:
@@ -373,7 +373,7 @@ def crop(pid: int, rect: list, require_digikam_closed: bool = True, reencode_dam
                 src = t1
             _jt(jt, ["-crop", f"{w}x{h}+{x}+{y}"], src, t2)
             os.replace(t2, p["path"])
-        except SyncError:
+        except LibraryError:
             if not reencode_damaged:
                 raise
             lossless_jpeg = False  # the file itself is untouched so far: the re-encoding branch below takes over
@@ -394,7 +394,7 @@ def crop(pid: int, rect: list, require_digikam_closed: bool = True, reencode_dam
                 fmt = im.format
                 up = ImageOps.exif_transpose(im) if p["orientation"] != 1 else im
                 if up.size != (W, H):  # turned here by its flag only (a HEIC: the sidecar and the database), not in the file
-                    raise SyncError("This photo was turned without changing its file, so it cannot be cropped here as it is: "
+                    raise LibraryError("This photo was turned without changing its file, so it cannot be cropped here as it is: "
                                     "undo the turn first, or crop it in another app")
                 out = up.crop((x, y, x + w, y + h))
                 kw = {"icc_profile": im.info.get("icc_profile")} if im.info.get("icc_profile") else {}
@@ -420,11 +420,11 @@ def crop(pid: int, rect: list, require_digikam_closed: bool = True, reencode_dam
                               "-Orientation#=1", "-IFD1:all=", f"-ExifImageWidth={nw}", f"-ExifImageHeight={nh}", p["path"]], capture_output=True, text=True, timeout=300)
         if res.returncode != 0:  # the cropped file would have lost its dates, position and the rest: put the original back
             shutil.copy2(copy, p["path"])
-            raise SyncError("The metadata could not be copied into the cropped file; the photo is as it was")
-    kept, dropped = _new_values(p["regions"], lambda r: crop_rect(r, box))
+            raise LibraryError("The metadata could not be copied into the cropped file; the photo is as it was")
+    kept, dropped = _moved(p["regions"], lambda r: crop_rect(r, box))
     size = os.stat(p["path"]).st_size
     try:
-        _write_db(p["id"], nw, nh, 1, size, kept, dropped, require_digikam_closed, con=con)
+        _write_db(p["id"], nw, nh, 1, size, kept, dropped, con=con)
     except BaseException:  # the database refused: the file goes back as it was
         shutil.copy2(copy, p["path"])
         raise
@@ -443,8 +443,8 @@ def crop(pid: int, rect: list, require_digikam_closed: bool = True, reencode_dam
 
 
 # ---- undo
-def undo(entry: dict, require_digikam_closed: bool = True) -> dict:
-    """The file, digiKam's rows and the regions as they were before this edit."""
+def undo(entry: dict) -> dict:
+    """The file, the library's rows and the regions as they were before this edit."""
     u = (entry.get("undo") or {}).get("lossless")
     if not u:
         raise Invalid("This change has nothing to undo")
@@ -453,7 +453,6 @@ def undo(entry: dict, require_digikam_closed: bool = True) -> dict:
         raise FileNotFoundError("The copy of the file from before this edit is gone")
     p = photo(entry["photo"])
     check(p)
-    dbsync.preflight(dkdb.sqlite_path(), require_digikam_closed, "the photo")
     # the face boxes as they are now, turned back: face changes made since the edit (a face named, removed...) stay,
     # instead of the boxes saved at the time coming back over them
     d = entry.get("details") or {}
@@ -461,20 +460,23 @@ def undo(entry: dict, require_digikam_closed: bool = True) -> dict:
     W, H = upright_size(p["w"], p["h"], p["orientation"])
     restore = []
     if op in INVERSE:
-        kept, dropped = _new_values(p["regions"], lambda r: turn_rect(r, INVERSE[op], W, H))
+        kept, dropped = _moved(p["regions"], lambda r: turn_rect(r, INVERSE[op], W, H))
     elif op == "crop" and d.get("box"):
-        cx, cy = d["box"][0], d["box"][1]
-        kept, dropped = _new_values(p["regions"], lambda r: (r[0] + cx, r[1] + cy, r[2], r[3]))
+        cx, cy, bw, bh = d["box"][:4]
+        before = {tuple(r[1:5]): crop_rect(tuple(r[1:5]), (cx, cy, bw, bh)) for r in u.get("regions") or []}
+        # a face the crop trimmed comes back whole, when its box is still the one the crop left it
+        whole = {now: was for was, now in before.items() if now is not None}
+        kept, dropped = _moved(p["regions"], lambda r: whole.get(tuple(r)) or (r[0] + cx, r[1] + cy, r[2], r[3]))
         # and the faces the crop cut away, as they were (they cannot have changed since)
-        bw, bh = d["box"][2], d["box"][3]
-        restore = [tuple(r) for r in u.get("regions") or [] if _new_values([tuple(r)], lambda q: crop_rect(q, (cx, cy, bw, bh)))[1]]
+        restore = [tuple(r) for r in u.get("regions") or [] if before[tuple(r[1:5])] is None]
     else:
         raise Invalid("This change has nothing to undo")
     shutil.copy2(copy, p["path"])
     size = os.stat(p["path"]).st_size
-    _write_db(p["id"], u["width"], u["height"], u["orientation"], size, kept, dropped, require_digikam_closed, add_regions=restore)
+    _write_db(p["id"], u["width"], u["height"], u["orientation"], size, kept, dropped, add_regions=restore)
     _sidecar(p["path"], u["orientation"])
     facemgr.write_regions_many([p["id"]])
+    writes.file_rewritten(p["id"], p["path"])
     thumbs.forget(p["id"])
     forget_checksum(p["id"])
     history.record([{"photo_id": p["id"], "action": "restore", "summary": f"Change #{entry['id']} undone: the file is as it was before", "path": p["path"],

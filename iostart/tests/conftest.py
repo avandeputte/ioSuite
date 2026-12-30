@@ -8,7 +8,8 @@ from iosuite_shared import apppasswords, testing as _authtest, users
 
 if _authtest.server() is None:
     pytest.skip(f"{_authtest.server.reason}: the tests need a MariaDB (Docker, or IOSUITE_TEST_DB=host:port:user:password)", allow_module_level=True)
-_authtest.app_env("iostart", "suite_test", SITE_ICONS="0", HA_FEED="0", TIMERS_LOOP="0", NEWS_LOOP="0", TRMNL_PUSH="0")
+_authtest.app_env("iostart", "suite_test", SITE_ICONS="0", HA_FEED="0", TIMERS_LOOP="0", NEWS_LOOP="0",
+                  TESSERAE="0", TESSERAE_PORT="18765")   # no Tesserae fetched or started: tests/tesserae_fake.py answers as one
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -47,6 +48,10 @@ def client(_client):
     widgets.forget()
     status.forget()
     bookmarkcheck.forget()
+    from iosuite_shared import credentials
+    from iostart.tesserae import client as tesserae
+    credentials.forget()
+    tesserae.forget()
     _client.cookies.clear()
     r = _client.post("/api/auth/setup", json={"name": "alex", "password": "secret123"})
     assert r.status_code == 200, r.text
@@ -101,8 +106,8 @@ def via_providers(table: dict, asked: list, sent: list = None, cookie: bool = Tr
 
 @pytest.fixture()
 def apps_answer(monkeypatch):
-    """The apps a TRMNL screen reads, stood in for by their own providers over a table: (table, asked, sent). Times are
-    New York's (tests/test_trmnl.py, tests/test_trmnl_server.py)."""
+    """The apps a view beside the wall reads, stood in for by their own providers over a table: (table, asked, sent).
+    Times are New York's (tests/test_views.py)."""
     import datetime as dt
     from iostart import wall, widgets
     table, asked, sent = {}, [], []
@@ -140,3 +145,27 @@ def apps_answer(monkeypatch):
     table[("iomoney", "/api/forecast")] = {"items": []}
     table[("iomoney", "/api/summary")] = {"monarch": {"stale": [{"name": "Checking", "institution": "Chase"}]}}
     return table, asked, sent
+
+
+@pytest.fixture(autouse=True)
+def _no_github(monkeypatch):
+    """No test asks GitHub for Tesserae's newest release: it says none, unless a test says otherwise."""
+    from iostart.tesserae import program
+    monkeypatch.setattr(program, "_newest", lambda: "")
+    monkeypatch.setitem(program._latest, "at", 0.0)
+    monkeypatch.setitem(program._latest, "version", None)
+    monkeypatch.setitem(program._latest, "url", "")
+
+
+@pytest.fixture(autouse=True)
+def _the_time_of_tesserae_weather(monkeypatch):
+    """The hours of the tests' weather are ahead (iostart/tesserae/weather.py: ahead), unless a test says what time it is."""
+    import datetime as dt
+    from iostart.tesserae import weather
+    monkeypatch.setattr(weather, "_now", lambda: dt.datetime(2026, 6, 3, 18, 30, tzinfo=dt.timezone.utc))
+
+
+@pytest.fixture(autouse=True)
+def _no_tesserae_screens_kept(monkeypatch):
+    from iostart.tesserae import api
+    monkeypatch.setitem(api._screens, "list", None)

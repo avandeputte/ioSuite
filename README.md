@@ -30,7 +30,7 @@ Cloudflare, AI assistants (MCP), updates, configuration, and a page for each app
 
 | Package | App | What it is | Folder |
 |---|---|---|---|
-| [`iostart/`](iostart/) | ioStart | the start page: a tile per app, bookmarks, feeds, wall and e-ink screens | `/` |
+| [`iostart/`](iostart/) | ioStart | the start page: a tile per app, bookmarks, feeds, the wall display | `/` |
 | [`iocalendar/`](iocalendar/) | ioCalendar | the family calendar, CalDAV | `/calendar/` |
 | [`iotask/`](iotask/) | ioTask | task lists, CalDAV for reminders apps | `/tasks/` |
 | [`iocontact/`](iocontact/) | ioContact | contacts, CardDAV, LDAP | `/contacts/` |
@@ -40,7 +40,7 @@ Cloudflare, AI assistants (MCP), updates, configuration, and a page for each app
 | [`iomoney/`](iomoney/) | ioMoney | household finances | `/money/` |
 | [`iodocs/`](iodocs/) | ioDocs | family papers: passports, licenses, policies, certificates | `/docs/` |
 | [`iohealth/`](iohealth/) | ioHealth | health data from the iPhone | `/health/` |
-| [`iopix/`](iopix/) | ioPix | the photo library, with or without digiKam | `/pix/` |
+| [`iopix/`](iopix/) | ioPix | the photo library | `/pix/` |
 | [`iodns/`](iodns/) | ioDNS | admin tool: the DNS console | `/dns/` |
 | [`iobackup/`](iobackup/) | ioBackup | admin tool: database backups | `/backup/` |
 | [`iosuite_shared/`](iosuite_shared/) | | what every app uses: accounts, sign-in, roles, settings, the host, the `iosuite` command | |
@@ -52,7 +52,7 @@ Four apps have an app for iPhone (and iPad) on the App Store:
 |---|---|---|
 | ioPix | ioPix | <a href="https://apple.co/3XBqfTQ"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioPix on the App Store" height="40"></a> |
 | ioNote | ioNote | <a href="https://apps.apple.com/app/ionote/id6828201341"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioNote on the App Store" height="40"></a> |
-| ioHealth | ioHealthSync | <a href="https://apps.apple.com/app/iohealthsync/id6832069715"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioHealthSync on the App Store" height="40"></a> |
+| ioHealth | ioHealth by ioSuite | <a href="https://apps.apple.com/app/id6832069715"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioHealth on the App Store" height="40"></a> |
 | ioStart | ioStart | <a href="https://apps.apple.com/app/iostart/id6834241241"><img src="iosuite_shared/static/public/app-store-badge.svg" alt="Download ioStart on the App Store" height="40"></a> |
 
 ## One program, the apps it is told to
@@ -88,7 +88,7 @@ A copy listens on three ports, so a firewall or a reverse proxy can treat each k
 
 On every port an app answers both at a name of its own (`https://calendar.example.com/`) and in its folder at the
 suite's address (`https://home.example.com/calendar/`). The pages' port answers the other two's paths as well; the
-other two refuse what is not theirs. A wall display, an e-ink screen or a script is given the pages' address: an app
+other two refuse what is not theirs. A wall display or a script is given the pages' address: an app
 password is taken for an app's `/api/` there, from inside the network and from outside; signing in by a session or
 changing an account with one from outside is not.
 
@@ -234,4 +234,4 @@ The tests need a MariaDB of their own (a Docker container they start, or `IOSUIT
 
 ## License
 
-GPL-3.0-or-later: see [LICENSE](LICENSE).
+AGPL-3.0-or-later: see [LICENSE](LICENSE).

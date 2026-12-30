@@ -10,7 +10,7 @@ from PIL import Image
 from iopix import config
 from iopix.ai import models
 from iopix.data import appdb
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import in_chunks
 
 log = logging.getLogger(__name__)
 SIZE = 640

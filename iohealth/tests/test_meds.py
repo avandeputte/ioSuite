@@ -89,6 +89,14 @@ def test_doses_are_ticked_skipped_and_unticked(client, admin):
     h = client.get("/api/medicines/history", params={"days": 3, "tz": TZ}).json()
     assert len(h["days"]) == 3 and h["days"][-1]["date"] == today
     assert h["days"][-1]["medicines"] == [{"medicine": a["id"], "due": 2, "taken": 1, "skipped": 1}]
+    assert h["days"][0]["medicines"] == h["days"][1]["medicines"] == [], "written down today, no start date: nothing was missed before"
+    before = (_today() - dt.timedelta(days=1)).isoformat()
+    client.post(f"/api/medicines/{a['id']}/doses", json={"day": before, "slot": "08:00"})
+    h = client.get("/api/medicines/history", params={"days": 3, "tz": TZ}).json()
+    assert h["days"][1]["medicines"] == [{"medicine": a["id"], "due": 1, "taken": 1, "skipped": 0}], "a dose ticked for an earlier day counts"
+    client.patch(f"/api/medicines/{a['id']}", json={"startOn": before})
+    h = client.get("/api/medicines/history", params={"days": 3, "tz": TZ}).json()
+    assert h["days"][0]["medicines"] == [] and h["days"][1]["medicines"] == [{"medicine": a["id"], "due": 2, "taken": 1, "skipped": 0}], "from its start date"
 
 
 def test_stopped_medicines_are_not_due_and_another_account_sees_none(client, admin):

@@ -11,9 +11,9 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
   with their places ("6:00 PM Dinner @ Nan Xiang Dumpling") and the week's (a tap on Week), birthdays,
   today's tasks, Home Assistant tiles, and ioPix photos behind it all (or a sky, or black: the start page's wall
   setting).
-- **Views a swipe away:** swipe left or right on the wall for the calendar's coming days, today's tasks, money
-  (the week's bills, accounts running low), health (steps, rings, sleep), the papers to renew and the weather, each
-  over the photo, darkened. They are the start page's TRMNL screens (`/api/trmnl/<screen>`), so a view is there when
+- **Views a swipe away:** swipe left or right on the wall for the calendar's coming days, today's tasks, the papers
+  to renew and the weather, each over the photo, darkened. Money and health are never on a wall display, not even as
+  views to turn on: whoever walks by reads a wall. They are the start page's TRMNL screens (`/api/trmnl/<screen>`), so a view is there when
   the person signed in may see its app. Settings on the device chooses which are swiped to; a view left alone for
   three minutes goes back to the wall.
 - **Touch:** tap an event for its details, tick a task done, tap a Home Assistant tile to switch it, tap the

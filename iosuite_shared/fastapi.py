@@ -189,7 +189,7 @@ class Auth:
                 request.state.user = None
                 return self.no_access(request, request.state.proxy_ident)
         # the door for the pages takes an app password or a token from inside the network (the apps calling each
-        # other) and, from outside, for an app's /api/: a wall display, a widget, an e-ink screen or a script that
+        # other) and, from outside, for an app's /api/: a wall display, a widget or a script that
         # was given the one address people know, as /dav and /mcp asked there already are. Changing an account with
         # one (/api/auth/) stays refused from outside (but giving back the app password a native app signed in for,
         # doors.DEVICE_PATH), and no page is ever asked with one. (The door for devices serves far less of /api/:
@@ -254,6 +254,14 @@ class Auth:
             hub = apppasswords.authenticate_hub(name or None, pw, self.app)
             if hub:
                 user, scope = hub, ""
+            else:
+                # so is a device's password of another app of the suite (apppasswords.authenticate_device): the app it
+                # belongs to passes it on when it asks this one on the person's behalf (links.as_viewer: ioHealth's
+                # emergency card reads the doctors from ioContact for the iPhone app). It opens nothing new: with that
+                # password the device can already sign in to this app (POST /api/auth/device) for one of its own
+                other = apppasswords.authenticate_device(name or None, pw, self.app)
+                if other:
+                    user, scope = other, ""
         if not user and scope == apppasswords.TWO_STEP:
             authlog.warning("Basic sign-in as %r from %s refused: the account has two-step sign-in, so an app password is needed", name, self.proxy.source(request))
             return JSONResponse({"detail": "This account has two-step sign-in on, so its password alone does not sign in here. "

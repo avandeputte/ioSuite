@@ -1,0 +1,18 @@
+# iopix.net only sends people on to ioPix's pages on iosuite.iothing.net (Cloudflare Pages: the first rule that
+# matches wins). The App Store listing's privacy link is https://iopix.net/privacy/.
+/privacy          https://iosuite.iothing.net/docs/privacy/iphone-apps/ 301
+/privacy/*        https://iosuite.iothing.net/docs/privacy/iphone-apps/ 301
+/docs/start/requirements/*  https://iosuite.iothing.net/docs/start/requirements/ 301
+/docs/install/docker/*      https://iosuite.iothing.net/docs/start/docker/ 301
+/docs/install/proxmox/*     https://iosuite.iothing.net/docs/start/proxmox/ 301
+/docs/install/reverse-proxy/*  https://iosuite.iothing.net/docs/run/reverse-proxy/ 301
+/docs/install/updating/*    https://iosuite.iothing.net/docs/run/updates/ 301
+/docs/install/*             https://iosuite.iothing.net/docs/start/linux-mac/ 301
+/docs/admin/users/*         https://iosuite.iothing.net/docs/run/accounts/ 301
+/docs/admin/proxy-signin/*  https://iosuite.iothing.net/docs/run/cloudflare/ 301
+/docs/integrations/mcp/*    https://iosuite.iothing.net/docs/run/assistants/ 301
+/docs/integrations/iocontact/*  https://iosuite.iothing.net/docs/apps/iocontact/ 301
+/docs/reference/configuration/*  https://iosuite.iothing.net/docs/reference/configuration/ 301
+/docs              https://iosuite.iothing.net/docs/apps/iopix/ 301
+/docs/*            https://iosuite.iothing.net/docs/apps/iopix/ 301
+/*                 https://iosuite.iothing.net/ioPix/ 301

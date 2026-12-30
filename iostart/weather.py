@@ -172,6 +172,13 @@ def _fetch_current() -> dict:
             "humidity": c.get("RelativeHumidity"), "uv": c.get("UVIndex"),
             "wind": {"metric": (((c.get("Wind") or {}).get("Speed") or {}).get("Metric") or {}).get("Value"),
                      "imperial": (((c.get("Wind") or {}).get("Speed") or {}).get("Imperial") or {}).get("Value")},
+            "windFrom": ((c.get("Wind") or {}).get("Direction") or {}).get("Degrees"),
+            "gust": {"metric": (((c.get("WindGust") or {}).get("Speed") or {}).get("Metric") or {}).get("Value"),
+                     "imperial": (((c.get("WindGust") or {}).get("Speed") or {}).get("Imperial") or {}).get("Value")},
+            "dew": {"metric": _temp(c.get("DewPoint"), "metric"), "imperial": _temp(c.get("DewPoint"), "imperial")},
+            "pressure": ((c.get("Pressure") or {}).get("Metric") or {}).get("Value"),       # mb
+            "visibility": ((c.get("Visibility") or {}).get("Metric") or {}).get("Value"),   # km
+            "cloud": c.get("CloudCover"),
             "observed": c.get("LocalObservationDateTime"), "link": c.get("Link")}
 
 
@@ -234,6 +241,15 @@ def _geo() -> dict:
     geo = {"lat": g["Latitude"], "lon": g["Longitude"], "country": (p.get("Country") or {}).get("ID") or ""}
     db.set_state("weather_location_geo", json.dumps(geo))
     return geo
+
+
+def point() -> dict | None:
+    """Where the weather is for, to the nearest hundredth of a degree ({lat, lon}: a rain map centres on it), or None."""
+    try:
+        g = _geo()
+        return {"lat": round(float(g["lat"]), 2), "lon": round(float(g["lon"]), 2)}
+    except (WeatherError, TypeError, ValueError, KeyError):
+        return None
 
 
 def _nws(path: str, **params) -> object:

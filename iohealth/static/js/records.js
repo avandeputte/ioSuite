@@ -1,4 +1,4 @@
-import { activityColor, activityName, empty, fmtDate, fmtDist, fmtDuration, fmtElev, fmtHM, fmtKcal, fmtNum, fmtPace, fmtSpeed, h, paceSports, pages, prettyUnit, scaleFor, sectionOn, typeDec, typeHidden } from './core.js';
+import { activityColor, activityName, empty, fmtDate, fmtDist, fmtDuration, fmtElev, fmtHM, fmtKcal, fmtNum, fmtPace, fmtSpeed, h, paceSports, pages, sectionOn, shown, typeDec, typeHidden } from './core.js';
 import { api, pageTitle } from './shell.js';
 import { card } from './charts.js';
 
@@ -17,7 +17,7 @@ pages.records = async (main) => {
       case 'm': return r.name === 'Most climbing' ? fmtElev(r.value) : fmtDist(r.value);
       case 's/km': return paceSports.has(r.type) ? fmtPace(r.value) : fmtSpeed(1000 / r.value);
       case 'kcal': return fmtKcal(r.value);
-      default: return fmtNum(r.value * scaleFor(r.unit), typeDec(r.type)) + ' ' + prettyUnit(r.unit);
+      default: { const sh = shown(r.unit); return fmtNum(sh.v(r.value), typeDec(r.type)) + ' ' + sh.unit; }
     }
   };
   const recRow = r => h('div', { class: 'record' }, h('span', {}, r.unit === 's/km' && !paceSports.has(r.type) ? 'Fastest average speed' : r.name, h('div', { class: 'small muted' },

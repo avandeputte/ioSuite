@@ -1,6 +1,6 @@
-"""Face detection: existing face regions, from digiKam or any tool, are honoured even when the detector's
-rectangle differs; only faces nothing marked become new unknown regions in digiKam's database."""
-import sqlite3
+"""Face detection: existing face regions, whatever marked them, are honoured even when the detector's
+rectangle differs; only faces nothing marked become new unknown regions in the library."""
+import os
 from pathlib import Path
 
 import pytest
@@ -9,23 +9,24 @@ from iopix.faces import facedetect
 from iopix.data import index
 from iopix.ai import models
 from iopix.tests.helpers import pixsetting
+from helpers import library
 
 # a folder holding the detector files under their registry names (symlinks are fine); tests skip what is missing
-MODELS = Path("/private/tmp/claude-501/-Users-alex-Pictures/cd6ab508-dd1f-4df1-999c-d6fe0a83fe5c/scratchpad/models")
+MODELS = Path(os.environ.get("IOPIX_TEST_MODELS") or "/nowhere")  # IOPIX_TEST_MODELS: the folder to take them from
 
 
 def test_same_face_tolerates_different_rectangles():
-    digikam = (1000, 400, 180, 220)               # a loose box around the head
-    assert facedetect.same_face((1040, 450, 100, 120), digikam)   # the detector's tight box inside it
-    assert facedetect.same_face((1100, 380, 160, 200), digikam)   # shifted: centres still inside each other
-    assert not facedetect.same_face((1600, 420, 100, 120), digikam)  # someone else
+    marked = (1000, 400, 180, 220)               # a loose box around the head
+    assert facedetect.same_face((1040, 450, 100, 120), marked)   # the detector's tight box inside it
+    assert facedetect.same_face((1100, 380, 160, 200), marked)   # shifted: centres still inside each other
+    assert not facedetect.same_face((1600, 420, 100, 120), marked)  # someone else
     found = [(1040, 450, 100, 120, 0.9), (1600, 420, 100, 120, 0.9)]
-    assert facedetect.new_faces(found, [digikam]) == [found[1]]
+    assert facedetect.new_faces(found, [marked]) == [found[1]]
 
 
 @pytest.mark.parametrize("detector", ["yunet", "scrfd", "retinaface"])
-def test_detector_finds_the_faces_digikam_marked(client, lib, monkeypatch, detector):
-    """Each of the three detectors, decoded by the viewer's own code, finds most of the faces digiKam marked,
+def test_detector_finds_the_faces_already_marked(client, lib, monkeypatch, detector):
+    """Each of the three detectors, decoded by the viewer's own code, finds most of the faces already marked,
     and returns five landmarks per face inside its box."""
     if facedetect.np is None or not (MODELS / models.REGISTRY[detector]["file"]).exists():
         pytest.skip(f"{detector} model not available here")
@@ -69,20 +70,19 @@ def test_detect_endpoint_adds_only_unmarked_faces(client, lib, monkeypatch):
         fresh = (x + 3 * w, y, w, h, 0.9)
     monkeypatch.setattr(facedetect, "available", lambda: True)
     monkeypatch.setattr(facedetect, "detect_photo", lambda path, W, H: [overlapping, fresh])
-    db = Path(lib["db"])
-    c = sqlite3.connect(db)
-    before = c.execute("SELECT count(*) FROM ImageTagProperties WHERE imageid = ?", (pid,)).fetchone()[0]
+    db = lib
+    c = library(db)
+    before = c.execute("SELECT count(*) FROM pix_faces WHERE photo_id = ?", (pid,)).fetchone()[0]
     c.close()
     r = client.post("/api/faces/detect", json={"ids": [pid]})
     assert r.status_code == 200, r.text
     j = r.json()
     assert j["done"] and j["found"] == 2 and j["added"] == 1, j
-    c = sqlite3.connect(db)
-    rows = c.execute("SELECT property, value FROM ImageTagProperties WHERE imageid = ?", (pid,)).fetchall()
+    c = library(db)
+    rows = c.execute("SELECT state, person_id, x, y FROM pix_faces WHERE photo_id = ?", (pid,)).fetchall()
     assert len(rows) == before + 1
-    assert any(p == "autodetectedFace" and f'x="{fresh[0]}" y="{fresh[1]}"' in v for p, v in rows), rows
-    c.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND property = 'autodetectedFace' AND value LIKE ?",
-              (pid, f'%x="{fresh[0]}" y="{fresh[1]}"%'))  # put the scratch library back
+    assert ("unknown", None, fresh[0], fresh[1]) in [tuple(r) for r in rows], rows
+    c.execute("DELETE FROM pix_faces WHERE photo_id = ? AND state = 'unknown' AND x = ? AND y = ?", (pid, fresh[0], fresh[1]))  # put the scratch library back
     c.commit()
     c.close()
     index.build()

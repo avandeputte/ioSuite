@@ -96,6 +96,7 @@ SCHEMA = [
         created_at BIGINT NOT NULL,
         last_used_at BIGINT NULL,
         scope VARCHAR(32) NOT NULL DEFAULT '',
+        device TINYINT NOT NULL DEFAULT 0,
         INDEX idx_ios_app_passwords_prefix (prefix),
         INDEX idx_ios_app_passwords_user (user_id),
         FOREIGN KEY (user_id) REFERENCES ios_users(id) ON DELETE CASCADE
@@ -380,7 +381,7 @@ class Budget:
 
     A database server takes a fixed number (151 unless it was told otherwise) and refuses the rest, for every
     program that uses it. Each app has a pool of its own, so without one allowance for the copy the pools add up:
-    thirteen apps that each keep eight, and as many more as requests arrive at the same moment.
+    a dozen apps that each keep eight, and as many more as requests arrive at the same moment.
 
     A pool asks for room before it opens a connection. While the copy is under its limit there is room. At the limit,
     a connection some other pool keeps idle is closed first; when none is idle either, the thread waits for one to

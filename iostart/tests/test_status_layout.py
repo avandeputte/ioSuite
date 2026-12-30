@@ -120,9 +120,10 @@ def test_my_layout(client):
     assert client.put("/api/me/layout", json={"wallEvery": True}).status_code == 400
     r = client.put("/api/me/layout", json={"wallBg": "sky", "wallEvery": 300}).json()
     assert (r["wallBg"], r["wallEvery"]) == ("sky", 300)
-    for bad in ("album:", "album:x", "album:0", "everything", 3):
+    for bad in ("album:", "album:x", "album:0", "smart:", "smart:0", "everything", 3):
         assert client.put("/api/me/layout", json={"wallPhotos": bad}).status_code == 400, bad
     assert client.put("/api/me/layout", json={"wallPhotos": "album:12"}).json()["wallPhotos"] == "album:12"
+    assert client.put("/api/me/layout", json={"wallPhotos": "smart:3"}).json()["wallPhotos"] == "smart:3"
     assert client.put("/api/me/layout", json={"wallPhotos": "favorites"}).json()["wallPhotos"] == "favorites"
     assert client.put("/api/me/layout", json={"style": "mosaic"}).status_code == 400
     assert client.put("/api/me/layout", json={"style": "today"}).json()["style"] == "today"

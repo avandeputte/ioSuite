@@ -2,7 +2,7 @@
 
 Every square or wide tile (Explore, the cards, the Apple TV app) crops the photo to its own shape, and a
 centre crop cuts heads off portraits and loses the child at the edge of a group shot. The focus point of a
-photo is the centre of what it is about: the faces digiKam knows (confirmed, unnamed or suggested; not the
+photo is the centre of what it is about: the faces the library holds (confirmed, unnamed or suggested; not the
 ones marked ignored), else the people object detection found, else the centre of the frame. Faces count
 more than bodies, and a small group of faces pulls the point to their middle. The point is kept in the
 index (column `focus`, "x,y" as fractions of the upright picture), answered with the badges for tiles, and

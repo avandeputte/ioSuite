@@ -317,6 +317,22 @@ def test_at_the_port_for_devices_only_an_app_password_signs_a_request_in():
     assert d.get("/api/status", headers=basic("guest", guest)).status_code == 403
 
 
+def test_a_device_s_password_of_another_app_signs_in_where_that_app_passes_it_on():
+    """ioHealth asks ioContact on a person's behalf with the sign-in they came with (links.as_viewer); from the iPhone
+    app that is the device's ioHealth password. The pages' port takes it, as that person with their role here: the
+    device could sign in to this app with it anyway. Not one made in Settings, and not at the port for devices."""
+    app, _ = make_app()
+    users.create("alex", "secret123", "admin", "iopix", suite_admin=True)
+    users.db.set_setting("require_login", "1", "iopix")
+    uid = users.find("alex")["id"]
+    device = apppasswords.create(uid, "iohealth", "ioHealth on the iPhone", "", device=True)
+    typed = apppasswords.create(uid, "iohealth", "Made in Settings", "")
+    c = TestClient(app, base_url="http://192.168.1.5")
+    assert c.get("/api/private", headers={"authorization": "Bearer " + device}).status_code == 200
+    assert at_the_door_for_devices(app).get("/api/private", headers={"authorization": "Bearer " + device}).status_code == 401
+    assert c.get("/api/private", headers={"authorization": "Bearer " + typed}).status_code == 401
+
+
 def test_a_device_signing_in_is_asked_for_the_code_of_two_step_sign_in():
     app, _ = make_app()
     c = signed_in(app)
@@ -350,3 +366,36 @@ def test_who_cannot_sign_a_device_in_and_what_a_limited_one_may_do():
     assert d.put("/dav/x", headers=sync_only).status_code == 200
     assert d.delete("/api/auth/device", headers=sync_only).json() == {"ok": True}  # yet it can give itself back
     assert d.put("/dav/x", headers=sync_only).status_code == 401
+
+
+def test_the_apps_of_a_phone_share_one_sign_in():
+    """An app not signed in yet hands over the device password another app of the phone got by signing in, and gets
+    one of its own without the name, password or code being typed again. Only a device password with no limit does:
+    not one made in Settings › Account, not a limited one, not another person's, not the account's own password."""
+    pix, _ = make_app("iopix")
+    notes, _ = make_app("ionotes")
+    alex = users.create("alex", "secret123", "admin", "iopix", suite_admin=True)["id"]
+    bob = users.create("bob", "bobsecret1", "viewer", "iopix")["id"]
+    users.set_role(bob, "ionotes", "none")
+    p, n = at_the_door_for_devices(pix), at_the_door_for_devices(notes)
+    from_pix = p.post("/api/auth/device", json={"name": "alex", "password": "secret123", "label": "ioPix on Phone"}).json()["password"]
+
+    r = n.post("/api/auth/device", json={"name": "alex", "appPassword": from_pix, "label": "ioNote on Phone"})
+    made = r.json()
+    assert r.status_code == 200 and made["password"].startswith("ionotes-") and made["name"] == "alex"
+    assert [x["label"] for x in apppasswords.list_for(alex, "ionotes")] == ["ioNote on Phone"]
+    assert n.get("/api/private", headers={"authorization": "Bearer " + made["password"]}).status_code == 200
+    assert n.get("/api/private", headers={"authorization": "Bearer " + from_pix}).status_code == 401  # still its own app's only
+    # the one it got this way is a device password too, so a third app could take it in turn
+    assert p.post("/api/auth/device", json={"name": "alex", "appPassword": made["password"]}).status_code == 200
+
+    by_hand = apppasswords.create(alex, "iopix", "A script")
+    limited = p.post("/api/auth/device", json={"name": "alex", "password": "secret123", "scope": "dav"}).json()["password"]
+    for pw, name in ((by_hand, "alex"), (limited, "alex"), (from_pix, "bob"), ("secret123", "alex"), ("iopix-00000000-x", "alex")):
+        assert n.post("/api/auth/device", json={"name": name, "appPassword": pw}).status_code == 401, (pw, name)
+    # a person with no access to the app gets nothing for it, whatever they hold
+    bobs = p.post("/api/auth/device", json={"name": "bob", "password": "bobsecret1"}).json()["password"]
+    assert n.post("/api/auth/device", json={"name": "bob", "appPassword": bobs}).status_code == 403
+    # once the app that signed in gives its password back, it signs no other app in any more
+    p.delete("/api/auth/device", headers={"authorization": "Bearer " + from_pix})
+    assert n.post("/api/auth/device", json={"name": "alex", "appPassword": from_pix}).status_code == 401

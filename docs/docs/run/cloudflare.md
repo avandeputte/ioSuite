@@ -61,13 +61,13 @@ suite's own sign-in, which reads no browser cookie and no proxy header on those 
 | `/calendar/dav/`, `/tasks/dav/`, `/contacts/dav/` | CalDAV and CardDAV clients, the Apple profile | user name and app password |
 | `/contacts/cal/…` | the birthdays calendar a contacts profile adds | the profile's app password |
 | `/dav/…` | bookmark sync: the browser extension, the iPhone app | an app password |
-| `/health/v1/…` | the ioHealthSync iPhone app | user name and password |
+| `/health/v1/…` | the ioHealth iPhone app | user name and password |
 | `/pix/api/…`, `/notes/api/…`, `/recipes/api/…`, `/money/api/…`, `/api/news…` | the ioPix, ioNote, ioRecipe, ioMoney and ioStart apps: the calls they make, and no other part of the API | an app password |
 | `/api/auth/device`, `/pix/api/auth/device`, `/notes/…`, `/recipes/…`, `/money/…`, `/health/…` | a native app or the browser extension signing its person in: it gets an app password of its own and keeps that | user name and password, and the code of two-step sign-in; repeated wrong ones are slowed down |
 | `/pix/thumb/…`, `/pix/preview/…`, `/pix/face/…`, `/pix/video/…` | ioPix's pictures and videos, for an app that shows them | an app password |
 
 That table is everything the name for devices answers. Pages, the scripts the pages load, the reference of the API,
-the suite's settings, e-ink screens and the wall display, and the apps without a native app are not served there, so
+the suite's settings, the wall display, and the apps without a native app are not served there, so
 it is the one name that needs to be reachable from the internet for phones; `home.example.com` can stay behind Access,
 or at home only. Subscription links (`/calendar/ics/…`, `/contacts/cal/…` with the secret in the link) and the
 `/.well-known/` lookups are served at the pages' names only: for Google Calendar or Outlook to read a subscription

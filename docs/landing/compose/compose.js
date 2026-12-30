@@ -54,6 +54,7 @@
       data: "/opt/iosuite",
       reach: {https: "none", address: "", domain: "", devices: "ports", syncName: "sync", mcpName: "mcp", internalCert: false,
               proxyAt: "here", proxyIp: "", own: false, zone: "", names: names, port: "", syncPort: "", mcpPort: ""},
+      iostart: {eink: false},
       iopix: {photos: "", ai: true, apart: false},
       iocontact: {ldap: false, ldapPort: "389"},
       iobackup: {folder: ""},
@@ -250,8 +251,8 @@
     out.push(["suite.PUBLIC_URL", a.web], ["suite.SYNC_URL", sec ? a.sync : ""], ["suite.MCP_URL", sec ? a.mcp : ""],
              ["suite.COOKIE_DOMAIN", named(s).length ? zone(s) : ""]);
     named(s).forEach(function (app) { out.push([app.key + ".PUBLIC_URL", a.own[app.key]]); });
-    if (s.apps.iopix) out.push(["iopix.PHOTOS_ROOT", "/library/photos"], ["iopix.DIGIKAM_CHECK", "none"],  // a container cannot see whether digiKam is open
-                               ["iopix.AUTO_MODELS", s.iopix.ai ? MODELS : ""]);
+    if (s.apps.iostart && !s.iostart.eink) out.push(["iostart.TESSERAE", "0"]);   // no Tesserae fetched or run for e-ink panels
+    if (s.apps.iopix) out.push(["iopix.PHOTOS_ROOT", "/library/photos"], ["iopix.AUTO_MODELS", s.iopix.ai ? MODELS : ""]);
     if (s.apps.iobackup) out.push(["iobackup.BACKUP_DIR", "/backups"]);
     return out.filter(function (kv) { return kv[1]; });
   }
@@ -360,6 +361,7 @@
       if (plain && hp.mcp !== DOORS.mcp) env.push("MCP_PORT: " + q(hp.mcp));
     }
     if (s.apps.iocontact && s.iocontact.ldap) ports.push(q(s.iocontact.ldapPort + ":3890") + "   # ioContact's LDAP directory for mail apps (read-only)");
+    if (s.apps.iostart && s.iostart.eink) ports.push(q("8765:8765") + "   # Tesserae, which the start page runs for e-ink panels: its own pages, and where its panels ask");
     if (s.apps.iopix && !two) vols.push(photos);
     if (s.apps.iobackup) vols.push(q((s.iobackup.folder.trim() || under(s, "backups")) + ":/backups") + "   # where a local destination keeps the backups");
     var cmd = ["iosuite", "stack"];
@@ -509,7 +511,8 @@
               text: "Sign in as " + (s.admin.user.trim() || "the admin") + " with the password you chose: it is a suite admin, an admin of every app. " +
                     (s.demo ? "The demo family signs in as morgan, riley, ava or theo, password calloway (Morgan is a suite admin too)." : "Add the family under Settings › People › People.") + where +
                     " Calendar, reminders and contacts accounts, the native apps and widgets use the address for devices, with an app password; each app's Settings › Apps and devices shows what to type." +
-                    (s.apps.iocontact && s.iocontact.ldap ? " ioContact's LDAP directory is on port " + s.iocontact.ldapPort + "." : ""),
+                    (s.apps.iocontact && s.iocontact.ldap ? " ioContact's LDAP directory is on port " + s.iocontact.ldapPort + "." : "") +
+                    (s.apps.iostart && s.iostart.eink ? " For the e-ink panels the start page fetches Tesserae at its first start (a few minutes, about 1 GB in the data folder), which then answers on port 8765; the start page's Settings › Tesserae shows how far it is." : ""),
               code: open.join("\n")});
 
     out.push({title: "Later", head: "on the server",

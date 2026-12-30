@@ -19,6 +19,7 @@ import logging
 import re
 
 from fastapi import APIRouter, Request
+from starlette.concurrency import run_in_threadpool
 from iosuite_shared import links
 from iosuite_shared import users as shared_users
 from iosuite_shared.http import json_body
@@ -270,11 +271,13 @@ async def put_card(request: Request):
 async def put_me(request: Request):
     """{contactId}: which card in ioContact is you (null: none). Your full name on the card and what each person to
     call is to you come from it. Kept by ioContact, as "This is me" there. The card."""
+    cid = (await json_body(request)).get("contactId")
     try:
-        set_mine(request, (await json_body(request)).get("contactId"))
+        # off the event loop: ioContact may run in this very copy, and is then asked in this loop (iosuite_shared.inside)
+        await run_in_threadpool(set_mine, request, cid)
     except links.Unavailable as e:
         _unavailable(e)
-    return card(request)
+    return await run_in_threadpool(card, request)
 
 
 @router.get("/api/emergency/contacts", dependencies=[access.signed_in])

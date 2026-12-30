@@ -14,6 +14,13 @@ FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libimage-exiftool-perl libjpeg-turbo-progs libheif1 libglib2.0-0 \
       mariadb-client tesseract-ocr tesseract-ocr-eng poppler-utils fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
+# what the browser needs that Tesserae draws its dashboards with (the start page fetches Tesserae and that browser into
+# /data at its first start: neither is in the image). The same list as iostart/app.json's `system`; the sound
+# library has one name or the other, by the release of Debian
+RUN apt-get update && apt-get install -y --no-install-recommends libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libcups2 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0 libpango-1.0-0 \
+      libcairo2 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 fonts-liberation fonts-noto-color-emoji \
+      "$(apt-cache show libasound2t64 >/dev/null 2>&1 && echo libasound2t64 || echo libasound2)" \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 # the packages first, from pyproject.toml alone: this layer is rebuilt only when the list of packages changes
 ARG EXTRAS=all
@@ -41,8 +48,8 @@ ARG COMMIT=unknown
 RUN echo "$COMMIT" > COMMIT
 VOLUME ["/data"]
 ENV DATA_DIR=/data PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 IOSUITE_DB_HOST=db IOSUITE_DB_PORT=3306 IOSUITE_DB_NAME=iosuite IOSUITE_DB_USER=iosuite
-# the pages, phones and devices, MCP; ioContact's LDAP
-EXPOSE 80 443 8443 8444 3890
+# the pages, phones and devices, MCP; ioContact's LDAP; Tesserae (the start page runs it for the e-ink panels)
+EXPOSE 80 443 8443 8444 3890 8765
 USER iosuite
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/-/status' % (os.environ.get('PORT') or 80), timeout=4)" || exit 1
 # before it serves: the tables of the Shared ioSuite database and the first admin (iosuite_shared.stack); a stack

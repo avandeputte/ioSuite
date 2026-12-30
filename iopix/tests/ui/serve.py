@@ -3,8 +3,8 @@
 The API tests and this server share the session's Shared ioSuite database (so an account made in a test is one the
 server knows), but not the library, the data folder or ioPix's own database: what would be stored for ioPix is
 overlaid, for this process only, with the values in IOPIX_UI_SETTINGS (JSON): where iopix.config reads them as it
-starts, and where one is asked for as it is now (config.live, e.g. the folder with digiKam's database, which the API
-tests store for their own library).
+starts, and where one is asked for as it is now (config.live, e.g. the photos folder, which the API tests store for
+their own library).
 
     python iopix/tests/ui/serve.py PORT
 """

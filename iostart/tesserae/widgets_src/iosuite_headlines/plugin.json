@@ -1,0 +1,93 @@
+{
+  "tesserae_compat": "1.x",
+  "tesserae_min": "0.502.0",
+  "name": "ioSuite Headlines",
+  "version": "1.0.0",
+  "kind": "widget",
+  "description": "The newest headlines of the feeds the family keeps on their start pages, in the panel's solid inks. Installed and kept up to date by ioSuite.",
+  "icon": "ph-newspaper",
+  "category": "reading",
+  "supports": {
+    "sizes": [
+      "sm",
+      "md",
+      "lg"
+    ]
+  },
+  "render": {
+    "dither": "none",
+    "full_bleed": true
+  },
+  "requires": [
+    "network:*"
+  ],
+  "cell_options": [
+    {
+      "name": "feed",
+      "type": "select",
+      "label": "Feed",
+      "default": "",
+      "choices_from": "feeds"
+    },
+    {
+      "name": "source",
+      "type": "boolean",
+      "label": "Feed name and age",
+      "default": true
+    },
+    {
+      "name": "title",
+      "type": "boolean",
+      "label": "Title bar",
+      "default": true
+    },
+    {
+      "name": "size",
+      "type": "select",
+      "label": "Text",
+      "default": "normal",
+      "choices": [
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "large",
+          "label": "Large"
+        }
+      ]
+    },
+    {
+      "name": "ground",
+      "type": "select",
+      "label": "Ground",
+      "default": "white",
+      "choices": [
+        {
+          "value": "white",
+          "label": "White"
+        },
+        {
+          "value": "black",
+          "label": "Black"
+        }
+      ]
+    },
+    {
+      "name": "colour",
+      "type": "select",
+      "label": "Colour",
+      "default": "inks",
+      "choices": [
+        {
+          "value": "inks",
+          "label": "Colour: the panel's six inks"
+        },
+        {
+          "value": "mono",
+          "label": "Black and white"
+        }
+      ]
+    }
+  ]
+}

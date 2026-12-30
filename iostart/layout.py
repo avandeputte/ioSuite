@@ -17,7 +17,7 @@ import re
 from iostart import apps, db
 from iosuite_shared.errors import Invalid
 
-SECTIONS = ("home", "birthdays", "week", "strip", "news", "bookmarks")  # the cards under the tiles, hideable like a tile (home: Home Assistant; news: the headlines of the feeds the person follows)
+SECTIONS = ("home", "birthdays", "week", "strip", "news", "history", "bookmarks")  # the cards under the tiles, hideable like a tile (home: Home Assistant; news: the headlines of the feeds the person follows)
 TOP = ("greeting", "search", "weather")  # the parts of the top row, hideable too (the date and the gear always stay)
 ENGINES = ("duckduckgo", "google", "bing", "startpage", "ecosia", "kagi")  # the search box's web search (null: DuckDuckGo)
 STRIP_MOVES = ("shuffle", "page", "off")  # how the photo strip changes by itself (null: shuffle)
@@ -25,7 +25,7 @@ STRIP_EVERY = (30, 60, 120, 300, 600, 1800)  # how often, in seconds (null: 60)
 WALL_BGS = ("photos", "sky", "black")  # behind the wall display (null: photos, or the sky without ioPix)
 WALL_EVERY = (20, 60, 300, 900)  # how often its photo changes, in seconds (null: 60)
 STYLES = ("cards", "today", "grid")  # how the apps are laid out: a card per app, one Today card under a row of the apps, or the person's own grid of blocks (null: cards)
-WALL_PHOTOS = re.compile(r"rediscover|onthisday|favorites|album:[1-9][0-9]{0,12}")  # which ioPix photos (null: as the strip)
+WALL_PHOTOS = re.compile(r"rediscover|onthisday|favorites|(album|smart):[1-9][0-9]{0,12}")  # which ioPix photos (null: as the strip)
 SIZES = ("card", "tile")  # an app in the cards layout: always a full card, always a low tile with one line (not named: by itself)
 TODAY_PARTS = ("events", "tasks", "birthdays", "bills", "health", "photos")  # what the Today layout shows, each one to switch off
 TODAY_DAYS = (0, 1, 2, 3)  # how many of the coming days the Today card lists under today (null: the week)
@@ -46,6 +46,7 @@ BLOCKS = {  # kind: what a block of it takes besides
     "week": ("who",),            # the coming days, the family's or one member's (who: their id in the family list)
     "strip": ("strip",),         # a row of photos: rediscover | onthisday (null: as the page's)
     "news": ("folder",),         # headlines, of every feed on the page or of one folder
+    "history": (),               # on this day in history, from Wikipedia (iostart/onthisday.py)
     "bookmarks": ("group", "look"),  # the bookmarks, or one group of them (group: its id)
 }
 WIDTHS = (1, 2, 3, 4)   # columns a block takes (null: 1); never more than the screen has, so 4 is the full width
@@ -61,7 +62,7 @@ SIZE_MOST = 200_000  # a setup, written down
 # what a page holds by itself; the rest (the colour, the units, the photo strip, the wall display…) is the person's
 PAGE = ("hidden", "order", "cards", "style", "sizes", "todayOff", "todayDays", "bookmarks", "grid", "whens", "badges")
 EMPTY = {"hidden": [], "order": [], "cards": [], "strip": None, "search": None, "stripMove": None, "stripEvery": None,
-         "wallBg": None, "wallEvery": None, "wallPhotos": None, "style": None, "sizes": {}, "todayOff": [], "todayDays": None, "weatherOff": [],
+         "wallBg": None, "wallEvery": None, "wallPhotos": None, "wallCalendarsOff": [], "wallCalendarsOn": [], "style": None, "sizes": {}, "todayOff": [], "todayDays": None, "weatherOff": [],
          "units": None, "accent": None, "text": None, "bookmarks": None, "grid": None, "whens": {}, "badges": [], "name": None, "pages": []}
 DEVICE = re.compile(r"[A-Za-z0-9]{8,32}")  # a device's id, as the browser made it up
 DEVICES_MOST = 12  # a person's devices with a setup of their own
@@ -115,7 +116,7 @@ def _wall_photos(v, strict):
         return None
     if not (isinstance(v, str) and WALL_PHOTOS.fullmatch(v)):
         if strict:
-            raise Invalid("wallPhotos: rediscover, onthisday, favorites, album:<id>, or nothing (as the photo strip)")
+            raise Invalid("wallPhotos: rediscover, onthisday, favorites, album:<id>, smart:<id>, or nothing (as the photo strip)")
         return None
     return v
 
@@ -356,6 +357,8 @@ FIELDS = {
     "wallBg": _one_of("wallBg", WALL_BGS, ", or nothing (photos)"),
     "wallEvery": _one_of("wallEvery", WALL_EVERY, " seconds, or nothing (60)"),
     "wallPhotos": _wall_photos,
+    "wallCalendarsOff": _keys("wallCalendarsOff", lambda k: type(k) is int and 0 < k < 2 ** 53, "a list of ioCalendar calendar ids", once=False),
+    "wallCalendarsOn": _keys("wallCalendarsOn", lambda k: type(k) is int and 0 < k < 2 ** 53, "a list of ioCalendar calendar ids", once=False),
     "style": _one_of("style", STYLES, ", or nothing (cards)"),
     "sizes": _sizes,
     "todayOff": _keys("todayOff", lambda k: isinstance(k, str) and k in TODAY_PARTS, f"a list of {', '.join(TODAY_PARTS)}", once=False),
@@ -459,7 +462,9 @@ def get(user_id: int, device: str | None = None) -> dict:
     strip: rediscover|onthisday|off|null, search: a web search engine (ENGINES) | null,
     stripMove: shuffle|page|off|null, stripEvery: seconds (STRIP_EVERY) | null,
     wallBg: photos|sky|black|null, wallEvery: seconds (WALL_EVERY) | null,
-    wallPhotos: rediscover|onthisday|favorites|album:<ioPix album id>|null, style: cards|today|null,
+    wallPhotos: rediscover|onthisday|favorites|album:<ioPix album id>|smart:<ioPix smart album id>|null,
+    wallCalendarsOff: [ids of the family's ioCalendar calendars a wall display leaves out],
+    wallCalendarsOn: [ids of one's own ioCalendar calendars it shows all the same], style: cards|today|null,
     sizes: {app key: card|tile}, todayOff: [events|tasks|birthdays|bills|health|photos], todayDays: 0-3|null,
     weatherOff: [warnings|sun|air|pollen], units: metric|imperial|null, accent: a colour (ACCENTS) | null, text: compact|large|null, bookmarks: icons|folded|null,
     grid: {cols, sections: [{id, title, when, blocks}]} | null, whens: {key: when}, badges: [{id, app | entity, when}],

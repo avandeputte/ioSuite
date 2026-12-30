@@ -4,7 +4,7 @@ The image-text model stores no labels, only one embedding per photo. To make
 that browsable, every photo is compared with a fixed vocabulary of everyday
 subjects ("a photo of a beach", ...) and gets the few it matches best. These
 are the model's guesses, computed on the fly from the active engine's
-embeddings file, and nothing here is written to digiKam.
+embeddings file, and nothing here is written into the photos' metadata.
 
 Labels stay at the level of subject, scene or event ("soccer game", "beach",
 "birthday cake"): zero-shot matching cannot tell actions within a sport or

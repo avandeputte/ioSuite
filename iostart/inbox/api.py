@@ -103,7 +103,7 @@ async def check_now(request: Request):
 @router.get("/api/inbox/calendars", dependencies=[access.signed_in])
 async def calendars(request: Request):
     """{items}: your ioCalendar calendars an invitation can go to."""
-    return {"items": await run_in_threadpool(_ask, inbox.calendars, request)}
+    return {"items": await run_in_threadpool(_ask, inbox.calendars, request, request.state.user["id"])}
 
 
 @router.get("/api/inbox/{iid}", dependencies=[access.signed_in])
@@ -121,6 +121,13 @@ def get_file(iid: int, fid: int, request: Request, download: bool = False):
     if mime != "application/pdf":
         headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
     return Response(body, media_type=mime if shown else "application/octet-stream", headers=headers)
+
+
+@router.get("/api/inbox/{iid}/events", dependencies=[access.signed_in])
+def read_events(iid: int, request: Request):
+    """{items: [{title, start, end, allDay}], ai}: the events read off a message that carries no invitation. Where the
+    rules read none and the server has the suite's AI model, the model is asked, which takes a minute or so."""
+    return _found(inbox.read_events, request.state.user, iid)
 
 
 @router.get("/api/inbox/{iid}/matches", dependencies=[access.signed_in])

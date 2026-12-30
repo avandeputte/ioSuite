@@ -398,8 +398,8 @@ def declared(app: str = "") -> list:
     if not app:
         return [dict(d) for d in SUITE]
     from iosuite_shared import catalog
-    own = (catalog.APPS.get(app) or {}).get("settings") or []
-    return [dict(d) for d in COMMON] + [dict(d) for d in own]
+    m = catalog.APPS.get(app) or {}
+    return [dict(d) for d in COMMON] + [dict(d) for d in m.get("settings") or []]
 
 
 def live(app: str, name: str, default: str = "") -> str:

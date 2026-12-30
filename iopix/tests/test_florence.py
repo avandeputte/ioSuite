@@ -1,5 +1,6 @@
 """Florence-2 descriptions (florence.py): the ONNX pipeline runs without PyTorch and writes a paragraph,
 the caption job's tidy-up leaves paragraphs alone, and the model is one of the caption choices."""
+import os
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from iopix.ai import caption, florence, models
 
 # a Hugging Face cache holding onnx-community/Florence-2-base-ft (the files florence.FILES names); skipped when absent
-HF = Path("/private/tmp/claude-501/-Users-alex-Pictures/6567d42b-2a2e-47a5-a2fb-61b7e132b951/scratchpad/hf")
+HF = Path(os.environ.get("IOPIX_TEST_HF") or "/nowhere")  # IOPIX_TEST_HF: the folder to take them from
 np = pytest.importorskip("numpy")
 
 

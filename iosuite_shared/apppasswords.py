@@ -7,6 +7,10 @@ lifted from a device cannot reach the REST API, MCP or the web app. Auth enforce
 server of its own (LDAP) asks authenticate_scoped and checks the scope itself. READ ('read') may only read (GET and
 HEAD, anywhere but MCP and the sync protocols: READ_NEVER): what the apps' own service accounts get to read from each other
 (iosuite_shared.links).
+
+Device: a password a native app got by signing in (POST /api/auth/device) is marked as one. The apps of one phone share
+the sign-in: an app not signed in yet hands the server another app's device password of the same person
+(authenticate_device) and gets one of its own, so the person types their name and password once per device.
 """
 import hashlib
 import re
@@ -40,13 +44,14 @@ HUB = "iostart"
 HUB_NEVER = ("/dav", "/.well-known/")
 
 
-def create(user_id: int, app: str, label: str, scope: str = "") -> str:
+def create(user_id: int, app: str, label: str, scope: str = "", device: bool = False) -> str:
+    """A new app password, shown this once. device: made by a native app's sign-in (see the module's text)."""
     if scope not in SCOPES:
         raise Invalid(f"Unknown app password scope: {scope!r}")
     prefix = secrets.token_hex(4)
     pw = f"{app}-{prefix}-{secrets.token_urlsafe(18)}"
-    db.ex("INSERT INTO ios_app_passwords (user_id, app, label, prefix, hash, created_at, scope) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-          (user_id, app, (label or "Device")[:128], prefix, token_hash(pw), int(time.time()), scope))
+    db.ex("INSERT INTO ios_app_passwords (user_id, app, label, prefix, hash, created_at, scope, device) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+          (user_id, app, (label or "Device")[:128], prefix, token_hash(pw), int(time.time()), scope, 1 if device else 0))
     edge.publish(app, prefix, pw)
     return pw
 
@@ -87,6 +92,24 @@ def authenticate(name: str | None, password: str, app: str):
     """The account for an app password of this app (name optional: a bearer token carries none), else, with a name,
     for the account password. None when neither fits. Ignores the scope: see authenticate_scoped."""
     return authenticate_scoped(name, password, app)[0]
+
+
+def authenticate_device(name: str | None, password: str, app: str):
+    """The account, with its role in `app`, for a device password (made by a native app's sign-in, with no limit) of
+    any app of the suite, when `name` (optional) is that account's: what lets an app of a phone sign in with the
+    sign-in another app of the same phone already has. None for anything else: a password made in Settings › Account,
+    a wall display's, a profile's, a service account's, a limited one, an account password."""
+    m = re.match(r"^([a-z0-9]+)-([0-9a-f]{8})-", password or "")
+    if not m:
+        return None
+    for r in db.q("SELECT * FROM ios_app_passwords WHERE prefix = %s AND device = 1 AND scope = ''", (m.group(2),)):
+        if check_token(password, r["hash"]):
+            u = users.get(r["user_id"], app)
+            if u and (not name or name.strip().lower() in (u["name"].lower(), u["email"].lower())):
+                db.ex("UPDATE ios_app_passwords SET last_used_at = %s WHERE id = %s", (int(time.time()), r["id"]))
+                return u
+            return None
+    return None
 
 
 def authenticate_hub(name: str | None, password: str, app: str):

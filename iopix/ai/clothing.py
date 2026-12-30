@@ -23,7 +23,7 @@ from iopix.ai import detector, dismissed
 from iopix.ai.analysis import stamp
 from iopix.ai.scanjob import ScanJob
 from iopix.data import index, appdb
-from iopix.digikam.dkdb import chunked, in_chunks
+from iopix.library.db import chunked, in_chunks
 
 try:
     import numpy as np

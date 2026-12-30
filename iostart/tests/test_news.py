@@ -181,3 +181,17 @@ def test_many_articles_start_mostly_read_and_opml(client, web):
 
 def test_layout_takes_the_news_card(client):
     assert client.put("/api/me/layout", json={"hidden": ["news"], "cards": ["news", "bookmarks"]}).json()["cards"] == ["news", "bookmarks"]
+
+
+def test_the_headlines_of_a_screen_that_is_nobodys(client, web):
+    """news.family: the newest of the feeds anyone keeps on their start page, for the headlines widget on e-ink panels."""
+    pages, _ = web
+    pages["https://other.example/feed.xml"] = rss("Other", [("b1", "Elsewhere", day(0.5)), ("b2", "Third", day(0.2)), ("b3", "Old news", day(9))])
+    f = client.post("/api/news/feeds", json={"url": "https://site.example/feed.xml"}).json()["feed"]
+    other = client.post("/api/news/feeds", json={"url": "https://other.example/feed.xml"}).json()["feed"]
+    got = news.family(8)["items"]
+    assert [i["title"] for i in got[:2]] == ["Third", "Elsewhere"] and "Old news" not in [i["title"] for i in got]   # an article once, the last days only
+    assert {i["feed"] for i in got} == {"The Site", "Other"} and set(got[0]) == {"title", "feed", "at"}
+    client.patch(f"/api/news/feeds/{other['id']}", json={"onStart": False})
+    assert {i["feed"] for i in news.family(8)["items"]} == {"The Site"}          # only what is on a start page's card
+    assert f["title"] == "The Site"

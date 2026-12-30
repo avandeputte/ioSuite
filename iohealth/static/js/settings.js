@@ -1,4 +1,4 @@
-import { ALERT_DEFAULTS, SECTIONS, applySections, fmtCompact, forgetTypeList, h, pages, prettyUnit, sectionOn, typeHidden, typeLabel } from './core.js';
+import { ALERT_DEFAULTS, SECTIONS, applySections, fmtCompact, forgetTypeList, h, pages, sectionOn, shown, typeHidden, typeLabel } from './core.js';
 import { api, apiCache, applyTheme, pageTitle, saveSettings, settings, themeChoice } from './shell.js';
 import { card, seg } from './charts.js';
 import { accountUi, me, setAccount, suitePanel } from './accounts.js';
@@ -93,15 +93,18 @@ export async function setHealth() {
 
 export async function setGoals() {
   const [sortedTypes, allTypes] = await Promise.all([sortedTypeList(), api('types').catch(() => [])]);
-  // Goals: a metric, at least / at most, and a value in the units the app shows.
+  // Goals: a metric, at least / at most, and a value in the units the app shows; kept in the unit the metric is
+  // recorded in (core.js: settings.goals), so a change of Settings › Units moves no goal.
   const goalTypes = sortedTypes.filter(t => ['quantity', 'category', 'ring'].includes(t.kind) && !typeHidden(t.type));
-  const unitOf = t => { const x = allTypes.find(a => a.type === t); return !x ? '' : x.unit === '%' ? '%' : t === 'sleep_analysis' ? 'h per night' : prettyUnit(x.unit); };
+  const shownFor = t => shown(allTypes.find(a => a.type === t)?.unit);
+  const typed = g => g.value === '' || !isFinite(+g.value) ? '' : +shownFor(g.type).goal(+g.value).toFixed(2);
   const goalsEl = h('div');
   const drawGoals = () => goalsEl.replaceChildren(...(settings.goals || []).map((g, i) => h('div', { class: 'goal-row' },
     h('select', { onchange: e => { g.type = e.target.value; saveSettings(); drawGoals(); } }, goalTypes.map(t => h('option', { value: t.type, selected: t.type === g.type }, typeLabel(t.type)))),
     h('select', { onchange: e => { g.dir = e.target.value; saveSettings(); } }, [['min', 'at least'], ['max', 'at most']].map(([v, l]) => h('option', { value: v, selected: v === g.dir }, l))),
-    h('input', { type: 'number', step: 'any', value: g.value, placeholder: 'value', style: { width: '110px' }, onchange: e => { g.value = e.target.value; saveSettings(); } }),
-    h('span', { class: 'muted small' }, g.type === 'sleep_analysis' ? 'hours a night' : unitOf(g.type) + (goalTypes.find(t => t.type === g.type)?.cumulative || g.type.startsWith('activity_') ? ' a day' : '')),
+    h('input', { type: 'number', step: 'any', value: typed(g), placeholder: 'value', style: { width: '110px' },
+      onchange: e => { g.value = e.target.value === '' ? '' : shownFor(g.type).goalBack(+e.target.value); saveSettings(); } }),
+    h('span', { class: 'muted small' }, g.type === 'sleep_analysis' ? 'hours a night' : shownFor(g.type).unit + (goalTypes.find(t => t.type === g.type)?.cumulative || g.type.startsWith('activity_') ? ' a day' : '')),
     h('button', { title: 'Remove this goal', onclick: () => { settings.goals.splice(i, 1); saveSettings(); drawGoals(); } }, '✕'))),
     ...((settings.goals || []).length ? [] : [h('p', { class: 'muted small' }, 'No goals yet.')]));
   drawGoals();

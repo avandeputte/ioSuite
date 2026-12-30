@@ -6,5 +6,5 @@
    grid.js (the person's own grid of blocks), pages.js (more pages than one), badges.js (the chips under the top row)
    and when.js (a rule for when a thing shows);
    wall.js (the wall display), bookmarks.js (the Bookmarks page), news.js (the Feeds page and the Headlines card),
-   settings.js and trmnl.js (the settings). */
+   settings.js (the settings). */
 import './js/main.js';

@@ -25,7 +25,7 @@ def test_anonymous_is_read_only_once_users_exist(client, fresh, lib):
     users.create("alex", "correct horse", "admin")
     client.cookies.clear()
     s = client.get("/api/status").json()
-    assert s["user"] is None and s["editing"] is False and s["dbWrite"] is False and s["isAdmin"] is False
+    assert s["user"] is None and s["editing"] is False and s["isAdmin"] is False
     assert client.post("/api/edit", json={"ids": [lib["ids"][0]], "rating": 3}).status_code == 401
     assert client.post("/api/settings", json={"bg_threads": 2}).status_code == 401
     assert client.post("/api/favorites", json={"ids": [], "on": True}).status_code == 401
@@ -41,9 +41,8 @@ def test_roles(client, fresh, lib):
     assert client.post("/api/edit", json={"ids": [lib["ids"][0]], "rating": 3}).status_code == 403
     assert client.post("/api/settings", json={"bg_threads": 2}).status_code == 403
     assert client.get("/api/suite-admin").status_code == 403
-    # reads that are not for everyone: the server log and the merge plan (admins), the change log and the elevation lookup (editors)
+    # reads that are not for everyone: the server log (admins), the change log and the elevation lookup (editors)
     assert client.get("/api/suite-admin/logs").status_code == 403 and client.get("/api/suite-admin/settings").status_code == 403
-    assert client.get("/api/library/merge").status_code == 403
     assert client.get("/api/history").status_code == 403 and client.get("/api/elevation?lat=1&lon=1").status_code == 403
     assert "database" not in client.get("/api/settings").json() and "paths" not in client.get("/api/tools").json()
     _login(client, "ed", "editor-pass")
@@ -107,7 +106,7 @@ def test_account_linked_to_a_person(client, fresh):
     shared_users.create("alex", "correct horse", suite_admin=True)
     _login(client, "alex", "correct horse")
     tags = client.get("/api/meta").json()["tags"]
-    person = next(t for t in tags if t.get("person") and t["full"] != "People")
+    person = next(t for t in tags if t.get("person"))
     plain = next(t for t in tags if not t.get("person"))
     me = client.get("/api/auth/me").json()["user"]
     assert client.patch(f"/api/suite-admin/users/{me['id']}", json={"person": plain["id"]}).status_code == 400, "only a person tag"
@@ -145,7 +144,7 @@ def test_require_login_locks_everything_but_the_sign_in(client, fresh, lib):
     # the account picker's avatars: the face badge of a linked person is served, other faces are not
     _login(client, "alex", "correct horse")
     tags = client.get("/api/meta").json()["tags"]
-    people = [t for t in tags if t.get("person") and t["full"] != "People"]
+    people = [t for t in tags if t.get("person")]
     if len(people) >= 2:
         assert client.post("/api/auth/person", json={"person": people[0]["id"]}).status_code == 200
         client.cookies.clear()
@@ -175,20 +174,18 @@ def test_backup_downloads_are_for_admins(client, fresh, lib):
     users.create("alex", "correct horse", "admin")
     users.create("vi", "", "viewer")
     client.cookies.clear()
-    assert client.post("/api/backup/app").status_code == 401, "once accounts exist, a visitor gets nothing"
+    assert client.post("/api/backup").status_code == 401, "once accounts exist, a visitor gets nothing"
     _login(client, "vi", "")
-    assert client.post("/api/backup/app").status_code == 403
+    assert client.post("/api/backup").status_code == 403
     _login(client, "alex", "correct horse")
-    r = client.post("/api/backup/app")
+    r = client.post("/api/backup")
     assert r.status_code == 200 and r.content.startswith(b"PK") and r.headers["content-disposition"].endswith('.zip"')
     import io, zipfile
     names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
     assert "iopix.sql" in names and "README.txt" in names and "viewer.db" not in names, names
-    r = client.post("/api/backup/digikam")
-    assert r.status_code == 200 and r.content.startswith(b"SQLite format 3") and "digikam4-" in r.headers["content-disposition"]
     assert client.post("/api/backup/other").status_code == 404
-    assert client.get("/api/backup/app").status_code == 405, "making a backup is a POST: no link starts one"
-    assert client.post("/api/backup/app", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.get("/api/backup").status_code == 405, "making a backup is a POST: no link starts one"
+    assert client.post("/api/backup", headers={"Origin": "https://evil.example"}).status_code == 403
 
 
 def test_an_account_can_be_left_off_the_sign_in_list(client, fresh):

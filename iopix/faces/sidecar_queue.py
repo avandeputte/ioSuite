@@ -1,10 +1,10 @@
 """The face sidecar queue: after a face change the photo's sidecar gets its regions rewritten from
-digiKam's database, in the background, one worker, in order.
+the library, in the background, one worker, in order.
 
 The web app asks for a face change to show at once (facemgr.apply_many background=True), so the
-database write returns and the sidecar follows from here. The queue is also kept in the viewer
-database (appdb's pix_face_sidecar_queue table): a restart in between must not leave regions in digiKam's
-rows but not in the sidecars, so resume_queue() picks it up at start. A sidecar that could not be
+library write returns and the sidecar follows from here. The queue is also kept in the
+database (appdb's pix_face_sidecar_queue table): a restart in between must not leave regions in the library
+but not in the sidecars, so resume_queue() picks it up at start. A sidecar that could not be
 written is tried a few more times, a minute apart, then logged and left (the next change to that
 photo rewrites it anyway). A reread of the file (metaedit) first flushes the photo's pending
 rewrite, or the reread would undo the face change.
@@ -22,7 +22,7 @@ RETRIES = 3
 RETRY_SECONDS = 60  # a photo on an unmounted disk or a busy file: later, not at once
 FLUSH_WAIT_SECONDS = 60  # how long flush_sidecar waits for a rewrite in progress before going ahead
 
-_side_queue = {}            # image -> db_path, waiting for its sidecar rewrite (latest database state is written)
+_side_queue = {}            # images waiting for their sidecar rewrite, in order (the latest library state is written)
 _side_writing = set()       # images whose sidecar is being written right now (a reread waits for them)
 _side_cond = threading.Condition()
 _side_worker = {"thread": None}
@@ -34,44 +34,41 @@ def _sidecar_worker():
         with _side_cond:
             while not _side_queue:
                 _side_cond.wait()
-            batch = list(_side_queue.items())[:BATCH]
-            for image, _p in batch:
+            images = list(_side_queue)[:BATCH]
+            for image in images:
                 _side_queue.pop(image, None)
-            _side_writing.update(image for image, _p in batch)
-        by_db = {}
-        for image, path in batch:
-            by_db.setdefault(path, []).append(image)
+            _side_writing.update(images)
         try:
-            for db_path, images in by_db.items():
-                try:
-                    res = facemgr.write_regions_many(images, db_path)
-                    bad = [i for i, v in res.items() if v != "written"]
-                    for i in res:
-                        if i not in bad:
-                            _tries.pop(i, None)
-                    _unqueue([i for i in res if i not in bad])
-                    if bad:
-                        log.warning("face regions not written to the sidecars of %s: %s", bad[:10], {i: res[i] for i in bad[:3]})
-                        _retry(bad, db_path)
-                except Exception as e:
-                    log.warning("face regions not written to the sidecars of %s: %s", images[:10], e)
-                    _retry(images, db_path)
+            res = facemgr.write_regions_many(images)
+            # a photo that left the library meanwhile has no sidecar to write: done, not tried again
+            bad = [i for i, v in res.items() if v not in ("written", facemgr.GONE)]
+            for i in res:
+                if i not in bad:
+                    _tries.pop(i, None)
+            _unqueue([i for i in res if i not in bad])
+            if bad:
+                log.warning("face regions not written to the sidecars of %s: %s", bad[:10], {i: res[i] for i in bad[:3]})
+                _retry(bad)
+        except Exception as e:
+            log.warning("face regions not written to the sidecars of %s: %s", images[:10], e)
+            _retry(images)
         finally:
             with _side_cond:
-                _side_writing.difference_update(image for image, _p in batch)
+                _side_writing.difference_update(images)
                 _side_cond.notify_all()
 
 
 _tries = {}  # photo -> how often its sidecar rewrite failed
 
 
-def _retry(images, db_path):
-    """Put photos whose sidecar could not be written back on the queue, a few times, a minute apart."""
+def _retry(images):
+    """Put photos whose sidecar could not be written back on the queue, a few times, a minute apart. One that still
+    fails after that stays in the kept queue (pix_face_sidecar_queue) and is tried again at the next start."""
     again = [i for i in images if _tries.get(i, 0) < RETRIES]
     for i in images:
         _tries[i] = _tries.get(i, 0) + 1
     if again:
-        t = threading.Timer(RETRY_SECONDS, queue_sidecars, args=(again, db_path))
+        t = threading.Timer(RETRY_SECONDS, queue_sidecars, args=(again,))
         t.daemon = True  # a pending retry must not hold the process open at shutdown
         t.start()
 
@@ -100,9 +97,9 @@ def resume_queue():
         queue_sidecars(images, remember=False)
 
 
-def queue_sidecars(images: list, db_path=None, remember: bool = True):
+def queue_sidecars(images: list, remember: bool = True):
     """Rewrite these photos' sidecar regions from the database in the background, in order, one worker. The queue is
-    also kept in the viewer database, so a restart in between does not leave regions in digiKam's rows but not in
+    also kept in the database, so a restart in between does not leave regions in the library but not in
     the sidecars."""
     if remember and images:
         try:
@@ -112,7 +109,7 @@ def queue_sidecars(images: list, db_path=None, remember: bool = True):
             log.debug("face sidecar queue: %s", e)
     with _side_cond:
         for i in images:
-            _side_queue[int(i)] = db_path
+            _side_queue[int(i)] = True
         if _side_worker["thread"] is None or not _side_worker["thread"].is_alive():
             _side_worker["thread"] = threading.Thread(target=_sidecar_worker, name="face-sidecars", daemon=True)
             _side_worker["thread"].start()

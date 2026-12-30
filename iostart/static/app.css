@@ -291,6 +291,10 @@ a.gday:hover { text-decoration: underline; }
    only when the line is full, and before the title is */
 .wgat { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wgat:empty { display: none; }
+/* who of the family an event is for, as ioCalendar badges them: their initials on their colour */
+.mem { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%;
+  font-size: 9px; font-weight: 700; letter-spacing: 0; color: #fff; background: var(--mc, #5f6b7a); }
+.wgev .mem + .mem { margin-left: -2px; }
 .glance .wgrings { width: 60px; height: 60px; }
 /* one row of small photos, as many of the six as fit at 60px or more (four in the narrow column); the rest stay out of sight */
 .glance .wgpix { grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
@@ -314,6 +318,14 @@ a.gday:hover { text-decoration: underline; }
 .bdwhen.today { color: var(--accent); font-weight: 600; }
 .wkday { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 /* the cards use their width: birthdays in as many columns as fit, the coming days side by side (a column each) */
+/* on this day in history (cards.js drawHistory): the year, the event's name, and the sentence that tells it under it */
+.card .rows.otdrows { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px 24px; align-content: start; }
+.otd { display: flex; gap: 10px; align-items: baseline; min-width: 0; color: inherit; text-decoration: none; line-height: 1.3; }
+.otd .otdyear { flex: 0 0 auto; min-width: 2.6em; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.otd .otdwhat { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.otd .otdname { font-weight: 600; }
+.otd .otdtext { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+a.otd:hover .otdname { color: var(--accent); }
 .card .rows.bdrows { font-size: var(--fs-s); display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 24px; align-content: start; }
 .card .rows.wkrows { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px 18px; align-content: start; }
 .wkrows .wkday .wgev { padding-left: 0; }
@@ -713,52 +725,7 @@ a.hatile:hover { background: var(--bg3); }
 @media (max-width: 640px) { .bmtidybtn span:not(.ic) { display: none; } .bmtidybtn { padding: 0 10px; } }
 @media (max-width: 640px) { .tidyrow .tidyto { display: none; } .tidyrow .bmdesc { display: none; } }
 
-/* Settings › TRMNL: the two ways one at a time; a line a screen or a device, which opens to its details */
-.trmnl-top p { margin: 0 0 10px; }
-.trmnl-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
-.trmnl-clock { display: flex; align-items: center; gap: 8px; }
-.trmnl-clock select { width: auto; }
-.trmnl-items { border-top: 1px solid var(--line); margin-top: 10px; }
-.trmnl-items > p { margin: 10px 0 0; }
-.trmnl-item { border-bottom: 1px solid var(--line); }
-.trmnl-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 4px; text-align: left; color: var(--fg); }
-.trmnl-head:hover { background: var(--bg2); }
-.trmnl-head b { flex: none; font-weight: 600; }
-.trmnl-head .ic { flex: none; color: var(--fg2); }
-.trmnl-about { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trmnl-state { flex: none; padding: 2px 8px; border-radius: var(--r-pill); background: var(--bg2); color: var(--fg2); font-size: var(--fs-s); white-space: nowrap; }
-.trmnl-state.on { background: color-mix(in srgb, var(--ok) var(--mix), transparent); color: var(--ok); }
-.trmnl-state.bad { background: color-mix(in srgb, var(--danger) var(--mix), transparent); color: var(--danger); }
-.trmnl-body { padding: 4px 4px 14px; }
-.trmnl-body .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
-.trmnl-body h3 { margin: 6px 0; font-size: var(--fs-base); }
-.trmnl-body label.check { margin: 8px 0; }
-.trmnl-body .btns label.check { margin: 0 0 0 4px; align-items: center; }
-.trmnl-body .btns label.check input { margin-top: 0; }
 .err.small { font-size: var(--fs-s, 13px); margin-top: 0; min-height: 0; }
-.trmnl-two { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 16px; align-items: start; margin-bottom: 6px; }
-.trmnl-quiet { grid-template-columns: repeat(auto-fit, minmax(150px, 280px)); margin: 0 0 8px 24px; }
-.trmnl-more { margin-top: 10px; }
-.trmnl-more > summary, .trmnl-add > summary { cursor: pointer; color: var(--fg2); }
-.trmnl-more[open] > summary { margin-bottom: 6px; }
-.trmnl-add > summary h2 { display: inline-flex; margin: 0; vertical-align: middle; }
-.trmnl-add ol { margin: 10px 0 0; padding-left: 20px; }
-.trmnl-add li { margin-bottom: 10px; }
-.trmnl-add .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
-.trmnl-rows { display: grid; gap: 6px; }
-.trmnl-row { display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid transparent; border-radius: var(--r-s); }
-.trmnl-row.on { border-color: var(--line); background: var(--bg2); }
-.trmnl-nr { width: 28px; height: 28px; flex: none; border-radius: 50%; color: var(--fg2); font-weight: 600; }
-.trmnl-row.on .trmnl-nr { background: var(--brand); color: #fff; }
-.trmnl-picks { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
-.trmnl-pic { display: block; width: 100%; height: auto; margin: 6px 0; border: 1px solid var(--line); border-radius: var(--r-s); background: #fff; }
-.trmnl-claim .trmnl-code { width: 150px; text-transform: uppercase; letter-spacing: .15em; font-weight: 600; }
-.trmnl-log ul { margin: 6px 0 0; padding-left: 18px; }
-.trmnl-addr { display: flex; align-items: center; gap: 4px; margin: 4px 0; }
-.trmnl-addr code { font-size: var(--fs-m, 15px); padding: 6px 10px; border-radius: var(--r-s); background: var(--bg2); overflow-wrap: anywhere; }
-@media (max-width: 900px) { .trmnl-two { grid-template-columns: minmax(0, 1fr); } .trmnl-two .trmnl-pic { max-width: 560px; } }
-@media (max-width: 640px) { .trmnl-row { flex-wrap: wrap; } .trmnl-picks { flex-basis: calc(100% - 40px); } .trmnl-row .iconbtn:first-of-type { margin-left: auto; }
-  .trmnl-head { flex-wrap: wrap; row-gap: 0; } .trmnl-about { order: 3; flex-basis: 100%; } .trmnl-head b { flex: 1; } .trmnl-quiet { margin-left: 0; } }
 
 /* ---- kitchen timers (static/app.js timersBlock): under the greeting on the start page, large on the wall display */
 .timers { display: flex; flex-wrap: wrap; gap: 8px; margin: -6px 0 16px; }
@@ -1006,6 +973,10 @@ body.arranging .dock .arr[data-arr="tile"] { outline-offset: -1px; }
 .dialog.ibdialog { max-width: 720px; }
 .ibitem .ibwarn { display: flex; gap: 6px; align-items: center; }
 .ibfiles { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.ibevents { display: grid; gap: 2px; margin: 8px 0; }
+.ibcals { display: grid; gap: 6px; margin: 8px 0 10px; }
+.ibcal { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.ibdot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .ibtext { white-space: pre-wrap; word-break: break-word; font: inherit; font-size: var(--fs-m); background: var(--bg2); border-radius: var(--r-s); padding: 12px 14px; max-height: 40vh; overflow: auto; margin: 10px 0; }
 .ibacts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ibacts select { width: auto; }
@@ -1171,3 +1142,23 @@ textarea.t.custext { min-height: 200px; font-size: 12px; line-height: 1.4; white
 .asmic.on { background: #d93025; color: #fff; box-shadow: 0 0 0 calc(var(--lvl, 0) * 10px) rgba(217,48,37,.3); transition: box-shadow .08s; }
 .assistdlg.big { max-width: 640px; font-size: 1.25em; }
 .assistdlg.big .asmic { width: 56px; height: 56px; }
+
+/* ---- Settings › Tesserae: how the Tesserae the suite runs is, its screens, its calendars */
+.tsstate { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.tsstate .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--fg2); flex: none; }
+.tsstate.s-up .dot, .tsstate.s-elsewhere .dot { background: var(--ok); }
+.tsstate.s-installing .dot, .tsstate.s-starting .dot { background: var(--warn); animation: tspulse 1.2s ease-in-out infinite; }
+.tsstate.s-down .dot, .tsstate.s-failed .dot, .tsstate.bad .dot { background: var(--danger); }
+.tsstate b { font-size: var(--fs-l); }
+@keyframes tspulse { 50% { opacity: .35; } }
+.tsbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.tslines { margin: 10px 0 0; padding: 10px 12px; max-height: 260px; overflow: auto; background: var(--bg2); border-radius: var(--r-m); white-space: pre-wrap; overflow-wrap: anywhere;
+  font-size: var(--fs-s); color: var(--fg2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.tsrows { display: flex; flex-direction: column; margin-top: 8px; }
+.tsrows .r { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.tsrows .r:first-child { border-top: 0; }
+.tsrows .r .nm { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tsrows .r .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.tssecret { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; user-select: all; }
+.tsok { color: var(--ok); }
+.tsupdate { margin: 12px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

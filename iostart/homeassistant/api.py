@@ -98,16 +98,21 @@ async def ha_assist(request: Request):
 
 
 @router.post("/api/ha/assist/audio", dependencies=[access.signed_in])
-async def ha_assist_audio(request: Request, rate: int = 16000, conversation: str = "", speak: bool = False, format: str = ""):
+async def ha_assist_audio(request: Request, rate: int = 16000, conversation: str = "", speak: bool = False, wake: str = "",
+                          format: str = ""):
     """Anyone signed in. A spoken question: the body is the sound itself, 16-bit mono PCM (little-endian) at `rate`,
     or a WAV file of the same kind; up to about 45 seconds. The same answer as the typed one, with `heard`: the words
     Home Assistant made of it. 422 when it heard no words. format=wav: the spoken answer as a WAV file (16 kHz,
-    16-bit, mono), for a device that decodes no MP3 (the wall display)."""
+    16-bit, mono), for a device that decodes no MP3 (the wall display's firmware).
+
+    wake: for a device that listens for a wake word by itself and sends the sound from the wake word on, the wake
+    phrase ("hey jarvis"). The answer then has `wake`: false when the words heard do not have the wake word (the
+    device mistook other talk for it: nothing was asked, said is ""), true when they do (heard is what came after)."""
     _assist_on()
     data = await request.body()
     speak = speak and ha.assist_speaks()
     d = await run_in_threadpool(_ha, assist.ask, audio=data, rate=rate, conversation=conversation, speak=speak,
-                                pipeline=ha.assist_pipeline(), wav=format == "wav")
+                                pipeline=ha.assist_pipeline(), wake=wake, wav=format == "wav")
     return _answer(d, speak)
 
 
@@ -125,11 +130,72 @@ async def ha_assist_pipelines():
     return await run_in_threadpool(_ha, assist.pipelines)
 
 
+# ------------------------------------------------------------------ rooms, and a wall display's own page
+
+def _is_admin(request: Request) -> bool:
+    return (getattr(request.state, "user", None) or {}).get("role") == "admin"
+
+
+def _display(request: Request) -> int:
+    """The display that asks: the app password it signed in with."""
+    pw = request.state.user.get("app_password")
+    if not pw:
+        raise HTTPException(400, "A wall display has a Home page of its own once it signed in with its own app password")
+    return pw["id"]
+
+
+@router.get("/api/ha/rooms", dependencies=[access.signed_in])
+async def ha_rooms(request: Request):
+    """Home Assistant's areas, as rooms for a wall display to pick from: {enabled, rooms: [{id, name, count}],
+    canEdit}. canEdit (admins): what a room leaves out by itself can be picked too, and what is in no room (the room
+    "-"), and the word on what a tap switches is theirs."""
+    if not ha.enabled():
+        return {"enabled": False, "rooms": [], "canEdit": False}
+    return {"enabled": True, "rooms": await run_in_threadpool(_ha, ha.rooms), "canEdit": _is_admin(request)}
+
+
+@router.get("/api/ha/rooms/{room_id}", dependencies=[access.signed_in])
+async def ha_room(room_id: str, request: Request, edit: bool = False):
+    """What a room has, for a wall display to pick from: {enabled, id, name, live, items}: what Home Assistant has in
+    that area and the room shows by itself, each entity with its state, as on the card, and `own`, `canTap`, `tap`
+    (homeassistant.room). edit=1 (admins): what the room leaves out too. The room "-" (admins): what is in no area."""
+    if (edit or room_id == ha.NO_ROOM) and not _is_admin(request):
+        raise HTTPException(403, "Admins only")
+    return _ha_card(request, await run_in_threadpool(_ha, ha.room, room_id[:120], edit))
+
+
+@router.get("/api/ha/display", dependencies=[access.signed_in])
+async def ha_display(request: Request):
+    """The Home page of the wall display that asks: {enabled, live, rooms, things, not, items}: its choice and what
+    that shows, each entity with its state, as on the card (`control` true for editors and admins only, on what a tap
+    switches), the room it is in (`room`, `area`), its `device`, and `aside` (homeassistant.display)."""
+    return _ha_card(request, await run_in_threadpool(_ha, ha.display, _display(request)))
+
+
+@router.put("/api/ha/display", dependencies=[access.signed_in])
+async def ha_display_save(request: Request):
+    """What the wall display that asks shows from now on. Body: {rooms: [area ids], things: [entity ids], not: [entity
+    ids]}: rooms whole, single things from anywhere, and what it leaves out of its rooms. An admin's choice is what
+    lets the displays switch what it shows; anyone else picks among what the rooms show by themselves. The page again."""
+    u = request.state.user
+    return _ha_card(request, await run_in_threadpool(_ha, ha.save_display, _display(request), u["id"], await json_body(request), _is_admin(request)))
+
+
+@router.put("/api/ha/taps", dependencies=[access.admin])
+async def ha_taps(request: Request):
+    """Admins. What a tap switches where an admin chose it for a display. Body: {entity id: true | false | null}: a
+    tap switches it, it is only shown, or by its kind again (a light by a tap, a lock only shown)."""
+    return await run_in_threadpool(_ha, ha.save_taps, await json_body(request))
+
+
 @router.post("/api/ha/{entity_id}/set", dependencies=[access.editor])
 async def ha_set(entity_id: str, request: Request):
-    """Editors and admins. The popups: a thermostat takes {temperature? | low? + high?, mode?, fan?, preset?}, a cover
-    {action: open | close | stop} or {position: 0-100}; on an entity the admin lets the page control. Returns the
-    entity's state right after."""
+    """Editors and admins. What an entity is set to beyond on and off (the popups, a wall display's panels): a
+    thermostat's temperature, mode, fan, preset, swing and humidity; a cover's position and tilt; a light's brightness,
+    white, color and effect; a player's volume, source and sound; a fan's or an air purifier's speed, preset and
+    swing; a humidifier, a vacuum, a select, a number, a water heater (the keys: homeassistant.set_entity). On an
+    entity the admin lets the page control (on the card or on a wall display), each checked against what the entity offers.
+    Returns the entity's state right after."""
     return await run_in_threadpool(_ha, ha.set_entity, entity_id, await json_body(request))
 
 
@@ -138,6 +204,13 @@ async def ha_act(entity_id: str, action: str, request: Request):
     """Editors and admins. toggle | on | off: switch an entity the admin lets the page control (Settings › Home
     Assistant). Returns the entity's state right after. 403 for any other entity, and for a viewer."""
     return await run_in_threadpool(_ha, ha.act, entity_id, action)
+
+
+@router.get("/api/ha/{entity_id}/picture", dependencies=[access.signed_in])
+async def ha_picture(entity_id: str):
+    """What a media player shows of what it plays (the address its `media.picture` names)."""
+    data, ctype = await run_in_threadpool(_ha, ha.picture, entity_id)
+    return Response(data, media_type=ctype, headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/api/ha/search", dependencies=[access.admin])

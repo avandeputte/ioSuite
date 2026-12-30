@@ -92,7 +92,7 @@ def name_for(pattern: str, ts, name: str, used: set, ext: str = None) -> str:
     """A file name by pattern, unique within `used` (which it updates)."""
     base, own_ext = os.path.splitext(name)
     ext = ext or own_ext
-    when = _dt.datetime.utcfromtimestamp(ts) if ts else None  # the index keeps the time as taken, stored as UTC
+    when = _dt.datetime.fromtimestamp(ts, _dt.timezone.utc) if ts else None  # the index keeps the time as taken, stored as UTC
     if pattern == "date" and when:
         stem = when.strftime("%Y-%m-%d_%H%M%S")
     elif pattern == "date-name" and when:

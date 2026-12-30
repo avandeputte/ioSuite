@@ -6,7 +6,7 @@ import re
 
 def test_status_shape(client):
     s = client.get("/api/status").json()
-    for k in ("version", "app", "editing", "dbWrite", "analysis", "jobs", "pendingEdits"):
+    for k in ("version", "app", "editing", "analysis", "jobs"):
         assert k in s, k
     assert s["jobs"]["running"] is None or isinstance(s["jobs"]["running"], str)
 
@@ -50,7 +50,7 @@ def test_filters_narrow_results(client, lib):
 
 def test_text_search(client, lib):
     m = client.get("/api/meta").json()
-    person = next(t for t in m["tags"] if t.get("person") and t["full"] != "People")
+    person = next(t for t in m["tags"] if t.get("person"))
     r = client.get("/api/photos", params={"q": person["name"]})
     d = r.json()
     assert r.status_code == 200 and isinstance(d["count"], int)  # may be zero when the name is not on any kept photo, but must not error
@@ -178,6 +178,7 @@ def _quick_counts(client):
         want = {k: client.get(f"/api/photos?{base}&{q}").json()["count"] for k, q in (
             ("blurry", "blurry=1"), ("sharpest", "sharpest=1"), ("hastext", "hastext=1"), ("bursts", "bursts=1"),
             ("dark", "exposure=dark"), ("bright", "exposure=bright"), ("rejects", "rejects=1"), ("looks", "looks=top"), ("eyes", "eyes=closed"),
+            ("undated", "dated=0"),  # off the timeline, so counted over the whole library when nothing is filtered
             *((f"reject_{w}", f"reject={w}") for w in ("blur", "eyes", "burst", "exposure")))}
         assert f["extras"] == want, (base, f["extras"], want)
         if not base:

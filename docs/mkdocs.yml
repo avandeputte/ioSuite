@@ -5,7 +5,7 @@ site_description: Self-hosted photos, notes, calendar, tasks, recipes, an invent
 repo_url: https://github.com/avandeputte/iosuite
 repo_name: GitHub
 edit_uri: ""
-copyright: © Alex Van de Putte · the ioThing apps are GPL-3.0-or-later
+copyright: © Alex Van de Putte · the ioThing apps are AGPL-3.0-or-later
 
 theme:
   name: material
@@ -94,6 +94,7 @@ nav:
       - Demo data: start/demo.md
   - The apps:
       - ioStart start page: apps/iostart.md
+      - E-ink panels (Tesserae): apps/tesserae.md
       - ioPix: apps/iopix.md
       - ioNote: apps/ionote.md
       - ioCalendar: apps/iocalendar.md
@@ -120,4 +121,4 @@ nav:
       - Databases: reference/databases.md
   - Privacy:
       - ioStart Bookmarks extension: privacy/iostart-bookmarks.md
-      - iPhone and iPad apps: privacy/iphone-apps.md
+      - Apple apps: privacy/iphone-apps.md

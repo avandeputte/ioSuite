@@ -67,8 +67,8 @@ later adds its own at its first start too, until `iosuite demo --off`, which sto
 The demo data is added once per app, and it is meant for a suite that starts with it: the easiest way out is to start
 over (on Docker, with an empty data folder). Deleting the four accounts under Settings › People › People removes
 each one's own data in every app, but what the family shares (the Family calendar and lists, the household's
-accounts, the things, the family recipes) stays, as it would for a real person. ioPix adds demo photos only when it
-keeps its own library, in a folder `Calloway family (demo)` of the photos folder: a digiKam library is never added to.
+accounts, the things, the family recipes) stays, as it would for a real person. ioPix puts its demo photos
+in a folder `Calloway family (demo)` of the photos folder.
 
 ## Where it lives
 

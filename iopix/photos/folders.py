@@ -1,16 +1,12 @@
-"""digiKam folders: creating one, and putting new files into one.
+"""The library's folders: creating one, and putting new files into one.
 
-A digiKam folder ("album" in its own vocabulary) is a directory under an album root plus a
-row in Albums. digiKam's own New Album (AlbumManager::createPAlbum) makes the directory and
-calls addAlbum(albumRoot, relativePath, caption, date, collection); this does the same, in a
-guarded transaction with a backup first, like every other write to digiKam's database here.
+A folder is a directory under one of the library's folders on disk plus its row (the library folder it is
+under, its path, caption, date and category). Creating one makes the directory and the row in one guarded
+transaction.
 
-An upload copies the file into the folder and adds the Images row with modificationDate
-NULL, plus the basic ImageInformation exiftool can read (date, size, orientation, format) so
-the viewer shows the photo at once. A null modificationDate is digiKam's own signal for "do a
-full scan of this file" (CollectionScanner::scanFileNormal), so on its next run digiKam
-reads the metadata and fills every table exactly as it does for its own imports, keeping
-the id. Nothing else is guessed on digiKam's behalf.
+An upload copies the file into the folder and adds the photo's row with no file time, holding what exiftool
+reads at once (date, size, orientation, format) so the photo shows straight away; scanner.complete then fills
+the rest from the file's metadata, keeping the id.
 """
 import json
 import os
@@ -19,10 +15,10 @@ import subprocess
 import time
 from pathlib import Path
 
-from iopix import config
-from iopix.digikam import dbsync, dkdb
+from iopix import config, libraries
+from iopix.library import db as libdb, personal, writes
 from iopix.photos import edits, history, scanner
-from iopix.digikam.dbsync import SyncError
+from iopix.library.db import LibraryError
 
 IMAGE_EXT = {"jpg", "jpeg", "png", "gif", "tif", "tiff", "webp", "heic", "heif", "avif", "bmp", "jp2", "psd",
              "dng", "cr2", "cr3", "nef", "nrw", "arw", "raf", "orf", "rw2", "pef", "srw", "x3f"}
@@ -33,33 +29,88 @@ MAX_UPLOAD = 2 * 1024 ** 3
 
 
 def album_of(con, album_id: int) -> dict:
-    r = con.execute("SELECT id, albumRoot, relativePath FROM Albums WHERE id = ?", (album_id,)).fetchone()
+    r = con.execute("SELECT id, root_id, path FROM pix_folders WHERE id = ?", (album_id,)).fetchone()
     if not r:
-        raise SyncError("That folder no longer exists in digiKam.")
-    roots = dkdb.root_paths(con)
+        raise LibraryError("That folder no longer exists.")
+    roots = libdb.root_paths(con)
     if r[1] not in roots:
-        raise SyncError("The album root of that folder is not mounted here (Settings › Album roots).")
+        raise LibraryError("The library folder this one is under is not on this server (Settings › Library › Library folders).")
     rel = r[2]
     return {"id": r[0], "root": r[1], "rel": rel, "dir": Path(roots[r[1]]) / rel.strip("/")}
+
+
+# ---- the library's folders on the server
+def _root_dir(path) -> str:
+    p = str(path or "").strip()
+    if not p or not os.path.isabs(p):
+        raise LibraryError("Give the folder's full path on the server, such as /srv/photos")
+    p = os.path.normpath(p)
+    if not os.path.isdir(p):
+        raise LibraryError(f"There is no folder {p} on this server")
+    return p
+
+
+def _family_root(con, root_id: int):
+    """These are the family library's folders: a person's own library has the one folder it was started in."""
+    if not con.execute("SELECT 1 FROM pix_roots WHERE id = ? AND owner_id = 0", (int(root_id),)).fetchone():
+        raise LibraryError("That library folder no longer exists.")
+
+
+def add_root(path, label: str = "") -> dict:
+    """One more folder on the server for the family's library to hold photos in; the file scanner then reads what is in it."""
+    path = _root_dir(path)
+    with libraries.use(libraries.FAMILY), writes.write_transaction() as con:
+        personal.apart(con, path)
+        rid = con.execute("INSERT INTO pix_roots (path, label) VALUES (?, ?)", (path, str(label or "").strip()[:255] or os.path.basename(path) or "Photos")).lastrowid
+        con.execute("INSERT INTO pix_folders (root_id, path, date) VALUES (?, '/', ?)", (rid, time.strftime("%Y-%m-%d")))
+    return {"id": rid, "path": path}
+
+
+def set_root(root_id: int, path=None, label=None) -> dict:
+    """Where a library folder is on the server (after it was moved or mounted elsewhere), or what it is called."""
+    with libraries.use(libraries.FAMILY), writes.write_transaction() as con:
+        _family_root(con, root_id)
+        if path is not None:
+            path = _root_dir(path)
+            personal.apart(con, path, but=int(root_id))
+            con.execute("UPDATE pix_roots SET path = ? WHERE id = ?", (path, int(root_id)))
+        if label is not None:
+            con.execute("UPDATE pix_roots SET label = ? WHERE id = ?", (str(label).strip()[:255] or None, int(root_id)))
+    return {"id": int(root_id)}
+
+
+def remove_root(root_id: int) -> dict:
+    """Take a library folder off the list: only one that holds no photo, in the library or in its trash, and never
+    the last one. Nothing on disk is touched."""
+    with libraries.use(libraries.FAMILY), writes.write_transaction() as con:
+        _family_root(con, root_id)
+        if con.execute("SELECT count(*) FROM pix_roots WHERE owner_id = 0").fetchone()[0] < 2:
+            raise LibraryError("The library needs at least one folder.")
+        if con.execute("SELECT 1 FROM pix_photos p JOIN pix_folders f ON f.id = p.folder_id WHERE f.root_id = ? LIMIT 1", (int(root_id),)).fetchone() \
+                or con.execute("SELECT 1 FROM pix_trash WHERE root_id = ? LIMIT 1", (int(root_id),)).fetchone():
+            raise LibraryError("That library folder still holds photos; move them to another folder or delete them first.")
+        con.execute("DELETE FROM pix_folders WHERE root_id = ?", (int(root_id),))
+        con.execute("DELETE FROM pix_roots WHERE id = ?", (int(root_id),))
+    return {"removed": int(root_id)}
 
 
 def clean_name(name: str, what: str) -> str:
     name = (name or "").strip()
     if not name or name in (".", "..") or "/" in name or "\\" in name or name.startswith(".") or len(name) > 200 \
             or any(ord(c) < 32 for c in name):
-        raise SyncError(f"That is not a usable {what} name.")
+        raise LibraryError(f"That is not a usable {what} name.")
     return name
 
 
 def list_all() -> list:
-    """Every folder digiKam knows, empty ones included (the index drops those), as a tree."""
-    with dkdb.reader() as con:
-        roots = {r[0]: r[1] for r in con.execute("SELECT id, label FROM AlbumRoots")}
+    """Every folder of the current library, empty ones included (the index drops those), as a tree."""
+    with libdb.reader() as con:
+        roots = {r[0]: r[1] for r in con.execute("SELECT id, label FROM pix_roots WHERE owner_id = ?", (libraries.current.get(),))}
         single = len(roots) == 1
-        rows = con.execute("SELECT id, albumRoot, relativePath, caption, date, collection, icon FROM Albums ORDER BY albumRoot, relativePath").fetchall()
+        rows = con.execute("SELECT id, root_id, path, caption, date, category, cover_id FROM pix_folders ORDER BY root_id, path").fetchall()
     by_path = {(r[1], r[2]): r[0] for r in rows}
     out = []
-    for aid, root, rel, caption, adate, collection, icon in rows:
+    for aid, root, rel, caption, adate, category_, cover in rows:
         if root not in roots or config.is_system_folder(rel):  # a sync tool's or NAS's folder (config.SYSTEM_DIRS)
             continue
         if rel == "/":
@@ -68,57 +119,52 @@ def list_all() -> list:
             pid, name = by_path.get((root, rel.rsplit("/", 1)[0] or "/")), rel.rsplit("/", 1)[1]
         out.append({"id": aid, "pid": pid, "name": name, "root": root, "rel": rel,
                     "path": rel if single else f"/{roots[root]}{'' if rel == '/' else rel}",
-                    "caption": caption or "", "date": str(adate)[:10] if adate else "", "category": collection or "", "icon": icon})
+                    "caption": caption or "", "date": str(adate)[:10] if adate else "", "category": category_ or "", "icon": cover})
     return out
 
 
-def set_properties(album_id: int, props: dict, require_digikam_closed: bool = True) -> dict:
-    """digiKam's Album Properties: caption, date (YYYY-MM-DD), category (Albums.collection) and cover (Albums.icon,
-    an image id; None for automatic). Only the keys given change."""
+def set_properties(album_id: int, props: dict) -> dict:
+    """A folder's properties: caption, date (YYYY-MM-DD), category and cover (`icon`: a photo's id; None for
+    automatic). Only the keys given change."""
     import re as _re
-    with dkdb.reader() as con:
+    with libdb.reader() as con:
         album_of(con, album_id)
-        if props.get("icon") is not None and not con.execute("SELECT 1 FROM Images WHERE id = ? AND status = 1", (int(props["icon"]),)).fetchone():
-            raise SyncError("That photo is not in the library")
+        if props.get("icon") is not None and not con.execute("SELECT 1 FROM pix_photos WHERE id = ? AND status = 1", (int(props["icon"]),)).fetchone():
+            raise LibraryError("That photo is not in the library")
     sets, vals = [], []
     if "caption" in props:
         sets.append("caption = ?"); vals.append((props["caption"] or "").strip()[:2000] or None)
     if "date" in props:
         d = (props["date"] or "").strip()
         if d and not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
-            raise SyncError("The date must look like 2026-10-17")
+            raise LibraryError("The date must look like 2026-10-17")
         sets.append("date = ?"); vals.append(d or None)
     if "category" in props:
-        sets.append("collection = ?"); vals.append((props["category"] or "").strip()[:200] or None)
+        sets.append("category = ?"); vals.append((props["category"] or "").strip()[:200] or None)
     if "icon" in props:
-        sets.append("icon = ?"); vals.append(int(props["icon"]) if props["icon"] is not None else None)
+        sets.append("cover_id = ?"); vals.append(int(props["icon"]) if props["icon"] is not None else None)
     if not sets:
         return {"id": album_id}
-    db_path = dkdb.sqlite_path()
-    dbsync.preflight(db_path, require_digikam_closed, "folders")
-    with dbsync.write_transaction(db_path, require_digikam_closed) as con:
-        con.execute(f"UPDATE Albums SET {', '.join(sets)} WHERE id = ?", (*vals, album_id))
+    with writes.write_transaction() as con:
+        con.execute(f"UPDATE pix_folders SET {', '.join(sets)} WHERE id = ?", (*vals, album_id))
     return {"id": album_id, **{k: props[k] for k in ("caption", "date", "category", "icon") if k in props}}
 
 
-def create(parent_id: int, name: str, require_digikam_closed: bool = True) -> dict:
-    """mkdir under the parent folder and the Albums row digiKam's New Album would add."""
+def create(parent_id: int, name: str) -> dict:
+    """mkdir under the parent folder, and the folder's row."""
     name = clean_name(name, "folder")
-    with dkdb.reader() as con:
+    with libdb.reader() as con:
         parent = album_of(con, parent_id)
         rel = ("" if parent["rel"] == "/" else parent["rel"]) + "/" + name
-        if con.execute("SELECT 1 FROM Albums WHERE albumRoot = ? AND relativePath = ?", (parent["root"], rel)).fetchone():
-            raise SyncError("A folder with that name already exists there.")
-    db_path = dkdb.sqlite_path()
-    dbsync.preflight(db_path, require_digikam_closed, "folders")
+        if con.execute("SELECT 1 FROM pix_folders WHERE root_id = ? AND path = ?", (parent["root"], rel)).fetchone():
+            raise LibraryError("A folder with that name already exists there.")
     target = parent["dir"] / name
     try:
-        target.mkdir(exist_ok=True)  # the directory may already be there (made by hand); digiKam just did not know it yet
+        target.mkdir(exist_ok=True)  # the directory may already be there (made by hand); the library just did not know it yet
     except OSError as e:
-        raise SyncError(f"Could not create the folder on disk: {e}")
-    dkdb.backup(db_path)
-    with dbsync.write_transaction(db_path, require_digikam_closed) as con:
-        cur = con.execute("INSERT INTO Albums (albumRoot, relativePath, date, caption, collection) VALUES (?, ?, ?, NULL, NULL)",
+        raise LibraryError(f"Could not create the folder on disk: {e}")
+    with writes.write_transaction() as con:
+        cur = con.execute("INSERT INTO pix_folders (root_id, path, date) VALUES (?, ?, ?)",
                           (parent["root"], rel, time.strftime("%Y-%m-%d")))
         new_id = cur.lastrowid
     return {"id": new_id, "path": rel, "dir": str(target)}
@@ -129,7 +175,7 @@ def category(ext: str) -> int:
         return 1
     if ext in VIDEO_EXT:
         return 2
-    raise SyncError(f"Files of type .{ext} are not accepted (photos and videos only).")
+    raise LibraryError(f"Files of type .{ext} are not accepted (photos and videos only).")
 
 
 def free_name(d: Path, name: str) -> str:
@@ -140,7 +186,7 @@ def free_name(d: Path, name: str) -> str:
         cand = f"{stem} ({i}){ext}"
         if not (d / cand).exists():
             return cand
-    raise SyncError("Too many files with that name already.")
+    raise LibraryError("Too many files with that name already.")
 
 
 def probe(path: Path) -> dict:
@@ -168,29 +214,27 @@ def staged_entry(path: Path) -> tuple:
 
 
 def album_for_dir(directory: Path):
-    """The digiKam folder (Albums id) for a directory on disk, or None."""
-    with dkdb.reader() as con:
-        roots = dkdb.root_paths(con)
+    """The folder (its id) for a directory on disk, or None."""
+    with libdb.reader() as con:
+        roots = libdb.root_paths(con)
         d = str(directory).rstrip("/")
         for rid, rpath in roots.items():
             rp = str(rpath).rstrip("/")
             if d == rp or d.startswith(rp + "/"):
                 rel = "/" + d[len(rp):].strip("/") if d != rp else "/"
-                row = con.execute("SELECT id FROM Albums WHERE albumRoot = ? AND relativePath = ?", (rid, rel)).fetchone()
+                row = con.execute("SELECT id FROM pix_folders WHERE root_id = ? AND path = ?", (rid, rel)).fetchone()
                 if row:
                     return row[0]
         return None
 
 
-def upload(album_id: int, files: list, require_digikam_closed: bool = True) -> dict:
+def upload(album_id: int, files: list) -> dict:
     """files: [(name, bytes or an open binary file)]. Each goes into the folder (a taken name gets ' (2)'), then one
     transaction adds their rows; an open file is copied in chunks. Returns {added: [{id, name}], skipped: [{name, reason}]}."""
-    with dkdb.reader() as con:
+    with libdb.reader() as con:
         folder = album_of(con, album_id)
     if not folder["dir"].is_dir():
-        raise SyncError(f"The folder is not on disk here: {folder['dir']}")
-    db_path = dkdb.sqlite_path()
-    dbsync.preflight(db_path, require_digikam_closed, "the photo list")
+        raise LibraryError(f"The folder is not on disk here: {folder['dir']}")
     staged, skipped = [], []
     for name, data in files:
         try:
@@ -202,7 +246,7 @@ def upload(album_id: int, files: list, require_digikam_closed: bool = True) -> d
             else:
                 data.seek(0, os.SEEK_END); size = data.tell(); data.seek(0)
             if size > MAX_UPLOAD or not size:
-                raise SyncError("Empty file, or larger than 2 GB.")
+                raise LibraryError("Empty file, or larger than 2 GB.")
             final = free_name(folder["dir"], name)
             tmp = folder["dir"] / (".upload-" + final)
             if isinstance(data, (bytes, bytearray)):
@@ -213,40 +257,36 @@ def upload(album_id: int, files: list, require_digikam_closed: bool = True) -> d
             tmp.replace(folder["dir"] / final)
             path = folder["dir"] / final
             from iopix.photos import importer  # lazy: photos.importer -> photos.folders would be an import cycle
-            importer.make_sidecar(str(path))  # the file's own metadata in a sidecar, as digiKam would write one
+            importer.make_sidecar(str(path))  # the file's own metadata in a sidecar
             staged.append((final, cat, ext, path, probe(path)))  # exiftool runs here, not inside the write lock below
-        except (SyncError, OSError) as e:
+        except (LibraryError, OSError) as e:
             skipped.append({"name": name, "reason": str(e)})
     if not staged:
         return {"added": [], "skipped": skipped}
-    added = register(album_id, staged, require_digikam_closed)
-    scanner.complete([a["id"] for a in added], require_digikam_closed)  # camera, place, keywords, faces, digiKam's hash, as digiKam's scan would
+    added = register(album_id, staged)
+    scanner.complete([a["id"] for a in added])  # camera, place, keywords, faces, the fingerprint
     from iopix.photos import importer  # lazy: photos.importer -> photos.folders would be an import cycle
     importer.sidecars_from_db([a["id"] for a in added])
     history.record([{"photo_id": a["id"], "action": "added", "summary": f"Uploaded into {folder.get('rel') or folder['dir']} (sidecar created)", "path": str(folder["dir"] / a["name"])} for a in added])
     return {"added": added, "skipped": skipped}
 
 
-def register(album_id: int, staged: list, require_digikam_closed: bool = True, con=None) -> list:
-    """Files already in the folder on disk -> their Images and ImageInformation rows, as an upload makes them.
+def register(album_id: int, staged: list, con=None) -> list:
+    """Files already in the folder on disk -> their rows in the library, as an upload makes them.
     staged: [(file name, category, extension, path, probe info)]. With `con`, the rows go into the caller's own
     write transaction (which took the backup) instead of one of their own."""
     if con is not None:
         return register_rows(con, album_id, staged)
-    db_path = dkdb.sqlite_path()
-    dkdb.backup(db_path)
-    with dbsync.write_transaction(db_path, require_digikam_closed) as con:
+    with writes.write_transaction() as con:
         return register_rows(con, album_id, staged)
 
 
 def register_rows(con, album_id: int, staged: list) -> list:
     added = []
     for final, cat, ext, path, info in staged:
-        cur = con.execute("INSERT INTO Images (album, name, status, category, modificationDate, fileSize, uniqueHash) "
-                          "VALUES (?, ?, 1, ?, NULL, ?, NULL)", (album_id, final, cat, path.stat().st_size))
-        iid = cur.lastrowid
         fmt = FORMATS.get(ext, ("RAW-" + ext.upper()) if ext in IMAGE_EXT else ext.upper())
-        con.execute("INSERT INTO ImageInformation (imageid, rating, creationDate, digitizationDate, orientation, width, height, format, colorDepth, colorModel) "
-                    "VALUES (?, -1, ?, ?, ?, ?, ?, ?, 8, 1)", (iid, info["when"], info["when"], info["orientation"], info["w"], info["h"], fmt))
-        added.append({"id": iid, "name": final})
+        cur = con.execute("INSERT INTO pix_photos (folder_id, name, status, category, file_size, taken_at, orientation, width, height, format) "
+                          "VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?)",
+                          (album_id, final, cat, path.stat().st_size, info["when"], info["orientation"], info["w"], info["h"], fmt))
+        added.append({"id": cur.lastrowid, "name": final})
     return added

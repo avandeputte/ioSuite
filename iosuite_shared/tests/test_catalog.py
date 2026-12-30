@@ -40,8 +40,13 @@ def test_what_each_app_serves_to_devices():
     assert not any(doors.page_paths(k) for k in catalog.APPS)  # no page below a sync path: nothing is sent on to the pages
     assert doors.home_only_paths("iocalendar") == ("/.well-known/", "/ics/") and doors.home_only_paths("iocontact") == ("/.well-known/",)
     # of /api/, the calls the native apps make: the apps that have one, and no other
-    assert {k for k, m in catalog.APPS.items() if m.get("devices")} == {"iopix", "ionote", "iohealth", "iostart", "iorecipe", "iomoney"}
-    assert catalog.APPS["iohealth"]["devices"] == ["POST,DELETE /api/auth/device"]
+    assert {k for k, m in catalog.APPS.items() if m.get("devices")} == {"iopix", "ionote", "iohealth", "iostart", "iorecipe", "iomoney",
+                                                                         "iodocs", "iothings"}
+    # ioHealth's app shows what the web app shows: it reads the figures, and writes what a person keeps themselves
+    assert doors.device_call("iohealth", "/api/series") and doors.device_call("iohealth", "/api/workouts/AB-12")
+    assert doors.device_call("iohealth", "/api/settings", "PUT") and doors.device_call("iohealth", "/api/medicines/7/doses", "POST")
+    assert doors.device_call("iohealth", "/api/medicines/7", "PATCH") and not doors.device_call("iohealth", "/api/medicines", "DELETE")
+    assert doors.device_call("iohealth", "/api/emergency", "PUT") and not doors.device_call("iohealth", "/api/server")
     # the start page: its sign-in, and the feed reader of its iPhone app (with the feeds' site icons)
     assert all(c in ("POST,DELETE /api/auth/device", "GET /api/bookmarks/site-icon") or c.split(" ")[1].startswith("/api/news") for c in catalog.APPS["iostart"]["devices"])
     assert doors.device_call("iostart", "/api/news/items/7") and doors.device_call("iostart", "/api/news/read", "POST")
@@ -61,6 +66,19 @@ def test_what_each_app_serves_to_devices():
                          ("/api/transactions/bulk", "POST"), ("/api/rules", "GET"), ("/api/monarch", "GET"), ("/api/monarch/sync", "POST"),
                          ("/api/settings", "GET"), ("/api/accounts/3/import", "POST"), ("/api/people", "GET"), ("/api/changes/undo", "POST")):
         assert not doors.device_call("iomoney", path, method), path
+    # ioDocs' iPhone app: the documents and their scans, read and renewed; not the expiring list, the links or the settings
+    assert doors.device_call("iodocs", "/api/documents/4/files/9/read", "POST") and doors.device_call("iodocs", "/api/documents/4/renew", "POST")
+    assert doors.device_call("iodocs", "/api/documents/4/files/9") and doors.device_call("iodocs", "/api/documents/4", "DELETE")
+    for path, method in (("/api/expiring", "GET"), ("/api/documents/4/files/9/text", "GET"), ("/api/settings", "GET"), ("/api/changes/undo", "POST"),
+                         ("/api/documents/4/links", "GET"), ("/api/people", "GET")):
+        assert not doors.device_call("iodocs", path, method), path
+    # ioThings' iPhone app: the things, their files, places, upkeep and log; no import, export or labels kept
+    assert doors.device_call("iothings", "/api/items/4/files", "POST") and doors.device_call("iothings", "/api/upkeep/3/done", "POST")
+    assert doors.device_call("iothings", "/api/locations", "POST") and doors.device_call("iothings", "/api/maintenance/5", "DELETE")
+    for path, method in (("/api/import/homebox", "POST"), ("/api/import/homebox-server", "POST"), ("/api/export.csv", "GET"), ("/api/export-pdf", "POST"),
+                         ("/api/labels", "POST"), ("/api/labels/2", "DELETE"), ("/api/locations/2", "DELETE"), ("/api/items/4/duplicate", "POST"),
+                         ("/api/upkeep/lists", "GET"), ("/api/things-settings", "GET")):
+        assert not doors.device_call("iothings", path, method), path
 
 
 def test_validate_refuses_a_home_only_path_outside_the_sync_paths():

@@ -155,4 +155,4 @@ MariaDB (a Docker container, or the server `IOSUITE_TEST_DB` names) and use in-m
 
 ## License
 
-GPL-3.0-or-later (the GNU General Public License, version 3 or later), see [LICENSE](../LICENSE).
+AGPL-3.0-or-later (the GNU Affero General Public License, version 3 or later), see [LICENSE](../LICENSE).

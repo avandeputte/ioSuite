@@ -1,5 +1,6 @@
 """Metadata quality: dates that cannot be right (before 1901, in the future, a clock's starting point)."""
 import time
+from helpers import undo_edits
 
 
 def _listed(client, pid):
@@ -23,7 +24,7 @@ def test_implausible_dates_are_listed_and_cleared(client, lib):
         assert client.get("/api/quality").json()["baddate"]["count"] == q["count"] - 1
         client.post("/api/quality/accept", json={"photos": [pid], "check": "baddate", "on": False})
     finally:
-        client.post("/api/edit/revert", json={"ids": [pid]})
+        undo_edits(client, [pid])
     for _ in range(60):
         if _listed(client, pid) is None:
             break

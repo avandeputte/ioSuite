@@ -98,13 +98,13 @@ A copy of the program opens three ports, so that each kind of traffic can have f
 | Port | Who comes in | Signed in with |
 | --- | --- | --- |
 | `PORT` (80) | people, in a browser: the pages and what the pages ask for | the session cookie, a passkey, the proxy's sign-in |
-| `SYNC_PORT` (8443) | phones and native apps, and nothing else: CalDAV and CardDAV, calendar feeds, bookmark sync and the iPhone widgets, ioHealth's uploads, and of each app's API the calls its native apps make (ioPix, ioNote, ioStart, ioRecipe, ioMoney), with ioPix's pictures and videos. No page, no reference of the API, nothing of an app without a native app | an app password or a token; cookies are not read here. A native app or the browser extension gets its app password here with the name and password typed in it (`/api/auth/device`) |
+| `SYNC_PORT` (8443) | phones and native apps, and nothing else: CalDAV and CardDAV, calendar feeds, bookmark sync and the iPhone widgets, ioHealth's uploads, and of each app's API the calls its native apps make (ioPix, ioNote, ioStart, ioRecipe, ioMoney, ioDocs, ioThings), with ioPix's pictures and videos. No page, no reference of the API, nothing of an app without a native app | an app password or a token; cookies are not read here. A native app or the browser extension gets its app password here with the name and password typed in it (`/api/auth/device`) |
 | `MCP_PORT` (8444) | AI assistants (MCP) | an app password |
 
 The app is chosen the same way on all three: by its own host name (`calendar.example.com`) or by its folder at the
 suite's address (`home.example.com/calendar/`); both work at the same time. The pages' port answers what the other
 two serve as well (a CalDAV address or `/mcp` asked there), so one port is enough for a whole server; the other two
-serve their own and refuse the rest. An e-ink screen, the wall display or a script is given the pages' address: an
+serve their own and refuse the rest. The wall display or a script is given the pages' address: an
 app password is taken for an app's `/api/` there. ioContact's LDAP directory keeps its own port (3890).
 
 What the port for devices serves of an app's API is a list in the app's manifest (`devices` in `<app>/app.json`):
@@ -138,7 +138,7 @@ here. The whole suite's:
 | `OCR_LANGUAGES` | the languages that text is in (`eng+nld+fra`), each needing its `tesseract-ocr-<lang>` package; empty: every language installed, English first |
 
 Every app has `PUBLIC_URL`, `SYNC_URL` and `MCP_URL` of its own (an address of its own beside its folder:
-`https://calendar.example.com`), `DATA_DIR` and `DB_NAME`, and then what only it needs: the photos folder, digiKam
+`https://calendar.example.com`), `DATA_DIR` and `DB_NAME`, and then what only it needs: the photos folder
 and the models for ioPix, the LDAP port for ioContact, the backup folder for ioBackup, the household's currency for
 ioMoney, the public holidays for ioCalendar. The screen lists them with what each is for.
 
@@ -192,8 +192,7 @@ the suite runs on several servers, each job belongs to the server that runs its 
 there: the screen is the same whether the apps share a server or not.
 
 The looks that happen every few seconds are jobs of the same runner: a kitchen timer that ended, a backup that was
-asked for or is due, ioPix's index and its scan of the photo folders, the feeds, the e-ink screens that are pushed
-to. Such a look that finds nothing to do asks the database for little or nothing, and its line on the screen is
+asked for or is due, ioPix's index and its scan of the photo folders, the feeds. Such a look that finds nothing to do asks the database for little or nothing, and its line on the screen is
 written once a minute rather than at every look; what is asked for in a page (a backup, a scan) starts at once. A
 server that nobody uses asks the database server about two questions a second, for all of its apps together.
 

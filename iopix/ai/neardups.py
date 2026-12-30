@@ -1,5 +1,5 @@
 """Near-duplicate photos: resized, re-saved, re-edited copies and burst neighbours that the
-byte-identical check on the Duplicates page cannot see. Found with the content-search
+fingerprint check on the Duplicates page cannot see. Found with the content-search
 embeddings already in the viewer database: every photo against every other, in blocks, pairs
 above a similarity threshold kept. Runs as a background job and the pairs are stored in the
 viewer database with the embedding generation they were computed for, so the page can say
@@ -16,7 +16,7 @@ except ImportError:  # numpy comes with the search/objects extras; without it th
 from iopix.data import index, state, appdb
 from iopix import config, jobs
 from iopix.ai.semantic import enabled, semantic
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import in_chunks
 from iosuite_shared import admin as suite_admin
 from iosuite_shared.errors import Invalid
 
@@ -58,6 +58,9 @@ def _job(gen: int, level: str):
     with eng.lock:
         ids, vecs = eng.ids, eng.vecs  # no copy: the engine replaces these arrays, it never writes into them
     n = len(ids)
+    # the embeddings are every library's photos; a photo is only ever compared with the others of its own library
+    whose = {pid: lib for lib, (pid,) in index.everywhere("SELECT id FROM photos")}
+    libs = np.asarray([whose.get(int(i), -1) for i in ids], dtype=np.int64)
     progress.update(running=True, done=0, total=n, error=None)  # the generation was taken at submit time
     total = 0
     try:
@@ -77,6 +80,9 @@ def _job(gen: int, level: str):
                     i = s + r
                     row = sims[r]
                     row[: i + 1] = -1  # each pair once (j > i), never a photo with itself
+                    row[libs != libs[i]] = -1
+                    if libs[i] < 0:  # no longer in any library
+                        continue
                     js = np.nonzero(row >= threshold)[0]
                     if len(js) > PER_PHOTO:
                         js = js[np.argsort(-row[js])[:PER_PHOTO]]
@@ -103,6 +109,8 @@ def groups(limit: int = 300) -> list:
     """Connected components of the stored pairs, each with its photos (index facts) and the strongest score."""
     with appdb.reader() as con:
         pairs = [tuple(r) for r in con.execute("SELECT photo_id, similar_photo_id, score FROM pix_ai_similar_photos")]
+    here = index.photo_ids()  # the pairs are kept for every library together: these are this library's
+    pairs = [p for p in pairs if p[0] in here and p[1] in here]
     if not pairs:
         return []
     parent = {}

@@ -1,45 +1,53 @@
 """Face quality: a person's face stored twice a few pixels apart is found and cleaned up (one kept, sidecar
 rewritten from the database, file date recorded, change log written); separate regions and broken rectangles
 are only reported; the viewer itself refuses to make such a duplicate."""
-import re
-import sqlite3
 import time
 
 import pytest
 
-from helpers import need_tool
-from iopix.digikam import dkdb
+from helpers import need_tool, library
+from iopix.library import db as libdb
 from iopix.photos import edits
 from iopix.faces import facemgr, facequality
 from iopix.data import index
 
 
 def _regions(db, pid, tag):
-    con = sqlite3.connect(db)
+    """The boxes of this person's named faces on the photo."""
+    con = library(db)
     try:
-        return [r[0] for r in con.execute("SELECT value FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND property = 'tagRegion'", (pid, tag))]
+        return [tuple(r) for r in con.execute("SELECT x, y, w, h FROM pix_faces WHERE photo_id = ? AND person_id = ? AND state = 'confirmed'", (pid, tag))]
     finally:
         con.close()
+
+
+def _named(con, pid):
+    """(person's tag id, (x, y, w, h)) of the photo's first named face."""
+    r = con.execute("SELECT person_id, x, y, w, h FROM pix_faces WHERE photo_id = ? AND state = 'confirmed' ORDER BY id LIMIT 1", (pid,)).fetchone()
+    return r[0], tuple(r[1:])
+
+
+def _face(con, pid, person, box, state="confirmed"):
+    return con.execute("INSERT INTO pix_faces (photo_id, person_id, x, y, w, h, state) VALUES (?,?,?,?,?,?,?)", (pid, person, *box, state)).lastrowid
 
 
 def test_near_duplicates_are_found_and_removed(client, lib):
     need_tool("exiftool", edits.available())
     pid = lib["with_faces"][1]
-    con = sqlite3.connect(lib["db"])
-    tag, val = con.execute("SELECT tagid, value FROM ImageTagProperties WHERE imageid = ? AND property = 'tagRegion' LIMIT 1", (pid,)).fetchone()
-    x, y, w, h = map(int, re.search(r'x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"', val).groups())
-    dup = f'<rect x="{x + 1}" y="{y}" width="{w}" height="{h}"/>'
-    far = f'<rect x="{x + 3 * w}" y="{y}" width="{w}" height="{h}"/>'
-    con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", (pid, tag, "tagRegion", dup))
-    con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", (pid, tag, "tagRegion", far))
+    con = library(lib)
+    tag, val = _named(con, pid)
+    x, y, w, h = val
+    dup, far = (x + 1, y, w, h), (x + 3 * w, y, w, h)
+    dup_id = _face(con, pid, tag, dup)
+    _face(con, pid, tag, far)
     con.commit(); con.close()
     s = facequality.scan()
-    assert any(n["photo"] == pid and n["tag"] == tag and n["drop"] == [dup] and n["apart"] == 1 for n in s["near"]), s["near"][:3]
+    assert any(n["photo"] == pid and n["tag"] == tag and n["drop"] == [dup_id] and n["apart"] == 1 for n in s["near"]), s["near"][:3]
     assert any(x_["photo"] == pid for x_ in s["separate"]), "the region three widths away is a separate one: reported only"
     # the viewer will not make one itself
-    with pytest.raises(dkdb.SyncError, match="already has a face there"):
-        facemgr.apply({"op": "add", "image": pid, "rect": [x, y + 2, w, h], "tag": tag}, require_digikam_closed=False)
-    n = facequality.fix_near_duplicates(require_digikam_closed=False)
+    with pytest.raises(libdb.LibraryError, match="already has a face there"):
+        facemgr.apply({"op": "add", "image": pid, "rect": [x, y + 2, w, h], "tag": tag})
+    n = facequality.fix_near_duplicates()
     assert n >= 1
     for _ in range(200):
         if not facequality.progress["running"]:
@@ -47,19 +55,19 @@ def test_near_duplicates_are_found_and_removed(client, lib):
         time.sleep(0.1)
     p = facequality.progress
     assert p["error"] is None and p["removed"] >= 1, p
-    left = _regions(lib["db"], pid, tag)
+    left = _regions(lib, pid, tag)
     assert val in left and dup not in left and far in left, left
     assert not [n for n in facequality.scan()["near"] if n["photo"] == pid]
-    # the sidecar says what the database says, and digiKam's file date follows it
+    # the sidecar says what the library says, and the row's file date follows it
     ic = index.open_index(); path = ic.execute("SELECT path FROM photos WHERE id = ?", (pid,)).fetchone()[0]; ic.close()
     side = open(path + ".xmp", encoding="utf-8").read()
     assert side.count("mwg-rs:Name") or side.count("<mwg-rs:Name>"), "regions written"
-    con = sqlite3.connect(lib["db"]); md = con.execute("SELECT modificationDate FROM Images WHERE id = ?", (pid,)).fetchone()[0]; con.close()
-    assert md == dkdb.file_stamp(path)[0]
+    con = library(lib); md = con.execute("SELECT file_time FROM pix_photos WHERE id = ?", (pid,)).fetchone()[0]; con.close()
+    assert md == libdb.file_stamp(path)[0]
     h_ = client.get(f"/api/history?photo={pid}").json()
     assert any("Duplicate face regions removed" in e["summary"] and "sidecar" in e["restore"] for e in h_["entries"]), h_
-    con = sqlite3.connect(lib["db"])
-    con.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND value = ?", (pid, tag, far)); con.commit(); con.close()
+    con = library(lib)
+    con.execute("DELETE FROM pix_faces WHERE photo_id = ? AND person_id = ? AND x = ?", (pid, tag, far[0])); con.commit(); con.close()
 
 
 def test_report_endpoint_is_for_admins_and_lists_counts(client, lib):
@@ -79,19 +87,17 @@ def test_image_files_with_the_duplicates_are_rewritten_too(client, lib):
     if not cand:
         pytest.skip("no JPEG with faces in the fixture")
     pid = cand[0]
-    con = sqlite3.connect(lib["db"])
-    tag, val = con.execute("SELECT tagid, value FROM ImageTagProperties WHERE imageid = ? AND property = 'tagRegion' LIMIT 1", (pid,)).fetchone()
-    x, y, w, h = map(int, re.search(r'x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"', val).groups())
-    dup = f'<rect x="{x}" y="{y + 1}" width="{w}" height="{h}"/>'
-    con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", (pid, tag, "tagRegion", dup))
+    con = library(lib)
+    tag, (x, y, w, h) = _named(con, pid)
+    _face(con, pid, tag, (x, y + 1, w, h))
     con.commit(); con.close()
     ic = index.open_index(); path = ic.execute("SELECT path FROM photos WHERE id = ?", (pid,)).fetchone()[0]; ic.close()
     if not edits.can_write_file(path):
         pytest.skip("not a JPEG")
-    assert facemgr.write_regions_many([pid], files=True, sidecars=False)[pid] == "written"  # the file now carries the pair, as digiKam wrote it
+    assert facemgr.write_regions_many([pid], files=True, sidecars=False)[pid] == "written"  # the file now carries the pair
     mwg, mp = facequality._file_regions([path])[path]
     assert facequality._has_duplicates(mwg, mp)
-    assert facequality.fix_near_duplicates(require_digikam_closed=False) >= 1
+    assert facequality.fix_near_duplicates() >= 1
     for _ in range(200):
         if not facequality.progress["running"]:
             break
@@ -118,23 +124,23 @@ def test_image_files_with_the_duplicates_are_rewritten_too(client, lib):
 
 def test_boxes_outside_the_photo_are_trimmed_and_empty_ones_removed(client, lib):
     pid = lib["with_faces"][5] if len(lib["with_faces"]) > 5 else lib["with_faces"][-1]
-    con = sqlite3.connect(lib["db"])
-    tag = con.execute("SELECT tagid FROM ImageTagProperties WHERE imageid = ? AND property = 'tagRegion' LIMIT 1", (pid,)).fetchone()[0]
-    w, h, o = con.execute("SELECT width, height, orientation FROM ImageInformation WHERE imageid = ?", (pid,)).fetchone()
+    con = library(lib)
+    tag = _named(con, pid)[0]
+    w, h, o = con.execute("SELECT width, height, orientation FROM pix_photos WHERE id = ?", (pid,)).fetchone()
     W, H = (h, w) if (o or 1) in (5, 6, 7, 8) else (w, h)
-    out = f'<rect x="{W - 40}" y="10" width="100" height="80"/>'
-    con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", (pid, tag, "tagRegion", out))
+    out = (W - 40, 10, 100, 80)
+    _face(con, pid, tag, out)
     con.commit(); con.close()
     q = client.get("/api/quality").json()
     assert any(x["photo"] == pid and x["fix"] == "fit" for x in q["invalid"]["items"]), q["invalid"]
     r = client.post("/api/quality/fit", json={"photos": [pid]})
     assert r.status_code == 200 and r.json()["fitted"] >= 1, r.text
-    left = _regions(lib["db"], pid, tag)
-    assert out not in left and f'<rect x="{W - 40}" y="10" width="40" height="80"/>' in left, left
+    left = _regions(lib, pid, tag)
+    assert out not in left and (W - 40, 10, 40, 80) in left, left
     e = client.get(f"/api/history?photo={pid}&limit=1").json()["entries"][0]
     assert "undo" in e["restore"], "trimmed through the normal face change: undo is there"
-    con = sqlite3.connect(lib["db"])
-    con.execute("DELETE FROM ImageTagProperties WHERE imageid = ? AND tagid = ? AND value = ?", (pid, tag, f'<rect x="{W - 40}" y="10" width="40" height="80"/>'))
+    con = library(lib)
+    con.execute("DELETE FROM pix_faces WHERE photo_id = ? AND person_id = ? AND x = ? AND w = 40", (pid, tag, W - 40))
     con.commit(); con.close()
 
 
@@ -142,10 +148,9 @@ def test_photos_with_only_unnamed_faces_can_be_accepted_or_ignored(client, lib):
     q = client.get("/api/quality").json()["unnamed"]
     assert {"count", "items", "accepted", "faces"} <= set(q)
     # make one: a photo whose faces are all unknown
-    con = sqlite3.connect(lib["db"])
-    unknown = con.execute("SELECT tagid FROM TagProperties WHERE property = 'unknownPerson'").fetchone()[0]
+    con = library(lib)
     pid = next(i for i in lib["ids"][20:] if i not in lib["with_faces"])
-    con.execute("INSERT INTO ImageTagProperties (imageid, tagid, property, value) VALUES (?,?,?,?)", (pid, unknown, "autodetectedFace", '<rect x="20" y="20" width="60" height="60"/>'))
+    _face(con, pid, None, (20, 20, 60, 60), "unknown")
     con.commit(); con.close()
     q = client.get("/api/quality").json()["unnamed"]
     assert any(x["photo"] == pid and x["faces"] == 1 for x in q["items"]), q
@@ -158,8 +163,8 @@ def test_photos_with_only_unnamed_faces_can_be_accepted_or_ignored(client, lib):
     r = client.post("/api/quality/ignore", json={"photos": [pid]}).json()
     assert r["ignored"] == 1, r
     assert not any(x["photo"] == pid for x in client.get("/api/quality").json()["unnamed"]["items"]), "an ignored face does not count"
-    con = sqlite3.connect(lib["db"])
-    con.execute("DELETE FROM ImageTagProperties WHERE imageid = ?", (pid,)); con.commit(); con.close()
+    con = library(lib)
+    con.execute("DELETE FROM pix_faces WHERE photo_id = ?", (pid,)); con.commit(); con.close()
 
 
 def test_people_without_any_face_or_tag_are_listed_and_can_be_accepted(client, lib):
@@ -171,9 +176,9 @@ def test_people_without_any_face_or_tag_are_listed_and_can_be_accepted(client, l
     pid = ic.execute("SELECT p.id FROM photos p WHERE p.video = 0 "
                      "AND NOT EXISTS (SELECT 1 FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id = p.id AND t.person = 1) LIMIT 1").fetchone()[0]
     ic.close()
-    dk = sqlite3.connect(lib["db"])  # the fixture's photos all carry some face region: take this one's away for the test
-    saved = dk.execute("SELECT imageid, tagid, property, value FROM ImageTagProperties WHERE imageid = ?", (pid,)).fetchall()
-    dk.execute("DELETE FROM ImageTagProperties WHERE imageid = ?", (pid,)); dk.commit(); dk.close()
+    dk = library(lib)  # the fixture's photos all carry some face region: take this one's away for the test
+    saved = dk.execute("SELECT id, photo_id, person_id, x, y, w, h, state FROM pix_faces WHERE photo_id = ?", (pid,)).fetchall()
+    dk.execute("DELETE FROM pix_faces WHERE photo_id = ?", (pid,)); dk.commit(); dk.close()
     with appdb.write_lock:
         con = appdb.connect()
         con.executemany("INSERT INTO pix_ai_objects (photo_id, cls, score, x, y, w, h) VALUES (?,?,?,?,?,?,?)", [(pid, "person", 0.9, 0.1, 0.1, 0.2, 0.4), (pid, "person", 0.8, 0.5, 0.1, 0.2, 0.4)])
@@ -188,7 +193,7 @@ def test_people_without_any_face_or_tag_are_listed_and_can_be_accepted(client, l
     assert any(x["photo"] == pid for x in client.get("/api/quality").json()["untagged"]["items"])
     with appdb.write_lock:
         con = appdb.connect(); con.execute("DELETE FROM pix_ai_objects WHERE photo_id = ?", (pid,)); con.commit(); con.close()
-    dk = sqlite3.connect(lib["db"]); dk.executemany("INSERT INTO ImageTagProperties VALUES (?,?,?,?)", saved); dk.commit(); dk.close()
+    dk = library(lib); dk.executemany("INSERT INTO pix_faces (id, photo_id, person_id, x, y, w, h, state) VALUES (?,?,?,?,?,?,?,?)", saved); dk.commit(); dk.close()
     index.build()
 
 

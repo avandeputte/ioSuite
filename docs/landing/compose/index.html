@@ -153,8 +153,12 @@
           </div>
         </fieldset>
 
-        <fieldset class="cstep" data-if="apps.iopix|apps.iocontact|apps.iobackup">
+        <fieldset class="cstep" data-if="apps.iostart|apps.iopix|apps.iocontact|apps.iobackup">
           <legend><span class="chip">5</span> The apps' own questions</legend>
+          <div class="appq" data-if="apps.iostart">
+            <h3><img src="/img/iostart.svg" alt="" width="24" height="24"> ioStart</h3>
+            <label class="check"><input type="checkbox" data-k="iostart.eink"><span>Run Tesserae for e-ink panels <small>(a server for e-ink dashboards, with the suite's widgets; about 1 GB, fetched at the first start; it answers on port 8765)</small></span></label>
+          </div>
           <div class="appq" data-if="apps.iopix">
             <h3><img src="/img/iopix.svg" alt="" width="24" height="24"> ioPix</h3>
             <label class="field"><span>The folder with the photos, on this server</span><input type="text" data-k="iopix.photos" placeholder="/srv/photos" spellcheck="false" autocapitalize="off"><small>ioPix reads the photos there and keeps small sidecar files beside them. It never moves or deletes a photo by itself.</small></label>
@@ -228,7 +232,7 @@
         <a href="/docs/run/reverse-proxy/">Reverse proxy and HTTPS</a>
         <a href="https://github.com/avandeputte/iosuite" rel="noopener">ioSuite on GitHub</a>
       </div>
-      <p>Free and open source software, licensed under the GNU GPL v3 or later. An independent project. Docker, MariaDB, MySQL, Caddy and Cloudflare are trademarks of their owners.</p>
+      <p>Free and open source software, licensed under the GNU AGPL v3 or later. An independent project. Docker, MariaDB, MySQL, Caddy and Cloudflare are trademarks of their owners.</p>
     </div>
   </footer>
 </main>

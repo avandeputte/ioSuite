@@ -16,7 +16,7 @@ import tempfile
 import time
 
 from iopix import config
-from iopix.digikam.dkdb import in_chunks
+from iopix.library.db import in_chunks
 from iopix.photos import edits
 from iopix.data import index, appdb
 

@@ -3,7 +3,8 @@ one of the account's daily goals (Settings › Goals, "at least") up to it, once
 turned notifications on.
 
 Only goals whose numbers mean the same in every unit system are looked at (steps, minutes, kilocalories, hours and
-the activity rings): a goal is kept in the units the web app shows, which the server does not know.
+the activity rings): a goal is kept in the unit the metric is recorded in, and the message would otherwise show it
+in that unit rather than in the person's Units setting (miles or kilometres…).
 
 And on Monday, at the person's morning time (Settings › Account › Notifications), the weekly summary: last week's
 steps, sleep and workouts next to the week before (weekly(), run every minute by the app).

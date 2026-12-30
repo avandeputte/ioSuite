@@ -150,7 +150,7 @@ def test_iocalendar_week_ahead(client, apps_answer):
     ]}
     d = client.get("/api/widgets/iocalendar?kind=week&tz=Europe/Brussels").json()
     assert [x["date"] for x in d["days"]] == [tomorrow.isoformat(), day3.isoformat()] and d["more"] == 0
-    assert d["days"][0]["items"] == [{"title": "Off", "start": tomorrow.isoformat(), "end": tomorrow.isoformat(), "allDay": True, "location": None, "color": None}]
+    assert d["days"][0]["items"] == [{"title": "Off", "start": tomorrow.isoformat(), "end": tomorrow.isoformat(), "allDay": True, "location": None, "color": None, "calendarId": 2}]
     assert d["days"][1]["items"][0]["color"] == "#963522" and d["days"][1]["items"][0]["location"] == "Town"
     params = next(p for _, path, p, _ in asked if path == "/api/occurrences")
     assert params["start"].startswith(f"{tomorrow}T00:00:00") and params["end"].startswith((tomorrow + dt.timedelta(days=7)).isoformat())

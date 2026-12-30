@@ -1,4 +1,4 @@
-import { COMMON_TYPES, DAY, PALETTE, cssVar, csvButton, csvNum, daysAgo, downloadCSV, empty, fmtDate, fmtDateTime, fmtLocal, fmtNum, goalFor, h, isoDate, loading, pages, prettyUnit, resetPage, scaleFor, setParams, showError, today, typeDec, typeLabel, typeList } from './core.js';
+import { COMMON_TYPES, DAY, PALETTE, cssVar, csvButton, csvNum, daysAgo, downloadCSV, empty, fmtDate, fmtDateTime, fmtLocal, fmtNum, goalFor, h, isoDate, loading, pages, resetPage, setParams, shown, showError, today, typeDec, typeLabel, typeList } from './core.js';
 import { api, pageTitle } from './shell.js';
 import { card, chart, seg, slopePerDay, zoomGroup, zoomToolbar } from './charts.js';
 
@@ -108,16 +108,16 @@ pages.metrics = async (main, _, params) => {
     const group = zoomGroup({ home, onView: v => refresh(v) });
     const defs = state.types.map((t, i) => ({ t, i, color: PALETTE[i % PALETTE.length], band: state.band && !types[t].cumulative }));
     const unitOf = d => loaded.results[d.i].unit;
-    const k = d => scaleFor(unitOf(d));
+    const sh = d => shown(unitOf(d));
     const isBars = d => loaded.results[d.i].cumulative;
     // Data arrays for a metric: [xs, value, (max, min)].
     const dataFor = d => {
-      const pts = loaded.results[d.i].points, kk = k(d);
-      const cols = [pts.map(p => p.t), pts.map(p => p.v * kk)];
-      if (d.band) cols.push(pts.map(p => (p.max ?? p.v) * kk), pts.map(p => (p.min ?? p.v) * kk));
+      const pts = loaded.results[d.i].points, { v } = sh(d);
+      const cols = [pts.map(p => p.t), pts.map(p => v(p.v))];
+      if (d.band) cols.push(pts.map(p => v(p.max ?? p.v)), pts.map(p => v(p.min ?? p.v)));
       if (!shift || !loaded.cmp) return cols;
       const cp = loaded.cmp[d.i].points;
-      return uPlot.join([cols, [cp.map(p => p.t + shift), cp.map(p => p.v * kk)]]);
+      return uPlot.join([cols, [cp.map(p => p.t + shift), cp.map(p => v(p.v))]]);
     };
     const hooks = { setScale: [(u, key) => { if (key === 'x') group.scaled(u); }] };
     const subtitles = [];
@@ -130,7 +130,7 @@ pages.metrics = async (main, _, params) => {
       out.append(card(`${defs.map(d => typeLabel(d.t)).join(' · ')}`, el, h('p', { class: 'small muted' }, 'Each unit has its own axis.')));
       const joined = defs.length > 1 ? uPlot.join(defs.map(d => dataFor(d).slice(0, 2))) : dataFor(defs[0]).slice(0, 2);
       overlayChart = chart(el, { xs: joined[0], height: 420, hooks, zoom: false, series: defs.map((d, j) => ({
-        label: typeLabel(d.t), color: d.color, unit: prettyUnit(unitOf(d)), dec: typeDec(d.t, unitOf(d)), scale: prettyUnit(unitOf(d)) || d.t, values: joined[j + 1],
+        label: typeLabel(d.t), color: d.color, unit: sh(d).unit, dec: typeDec(d.t, unitOf(d)), scale: sh(d).unit || d.t, values: joined[j + 1],
         points: false, fill: isBars(d) ? d.color + '22' : undefined,
       })) });
       group.attach(overlayChart);
@@ -140,7 +140,7 @@ pages.metrics = async (main, _, params) => {
         const sub = h('span', { class: 'muted small' });
         subtitles.push([d, sub]);
         out.append(card(null, h('div', { class: 'row spread' }, h('h2', { style: { color: d.color } }, typeLabel(d.t)), sub), el));
-        const cols = dataFor(d), dec = typeDec(d.t, unitOf(d)), unit = prettyUnit(unitOf(d));
+        const cols = dataFor(d), dec = typeDec(d.t, unitOf(d)), unit = sh(d).unit;
         const series = [{ label: typeLabel(d.t), color: d.color, unit, dec, values: cols[1], bars: isBars(d), points: !isBars(d) && cols[0].length < 90 }];
         let bands;
         if (d.band) {
@@ -149,7 +149,7 @@ pages.metrics = async (main, _, params) => {
           bands = [{ series: [2, 3], fill: d.color + '1f' }];
         }
         if (shift) series.push({ label: cmpLabel, color: d.color + 'aa', width: 1.5, dash: [6, 4], unit, dec, values: cols[cols.length - 1] });
-        const goal = goalFor(d.t);
+        const goal = goalFor(d.t, sh(d));
         const goalHook = goal ? { draw: [u => { const y = u.valToPos(+goal.value, 'y', true); if (y < u.bbox.top || y > u.bbox.top + u.bbox.height) return;
           const ctx = u.ctx; ctx.save(); ctx.strokeStyle = cssVar('--ok'); ctx.lineWidth = 1.5 * devicePixelRatio; ctx.setLineDash([6 * devicePixelRatio, 4 * devicePixelRatio]);
           ctx.beginPath(); ctx.moveTo(u.bbox.left, y); ctx.lineTo(u.bbox.left + u.bbox.width, y); ctx.stroke(); ctx.restore(); }] } : {};
@@ -167,7 +167,7 @@ pages.metrics = async (main, _, params) => {
       viewLabel.textContent = `${fmt(a)} – ${fmt(b - 1)} · ${BUCKET_WORDS[r0?.bucket] || ''}`;
       for (const [d, sub] of subtitles) {
         const r = loaded.results[d.i];
-        sub.textContent = `${prettyUnit(r.unit) || 'count'} · ${BUCKET_WORDS[r.bucket]}${r.bucket === 'raw' ? '' : r.cumulative ? ' totals' : ' averages'}`;
+        sub.textContent = `${sh(d).unit || 'count'} · ${BUCKET_WORDS[r.bucket]}${r.bucket === 'raw' ? '' : r.cumulative ? ' totals' : ' averages'}`;
       }
       renderSummary(a, b);
     }
@@ -206,14 +206,14 @@ pages.metrics = async (main, _, params) => {
     function renderSummary(a, b) {
       const tb = h('tbody');
       for (const d of defs) {
-        const r = loaded.results[d.i], kk = k(d), dec = typeDec(d.t, r.unit);
-        const pts = r.points.filter(p => p.t >= a && p.t < b), vals = pts.map(p => p.v * kk);
+        const r = loaded.results[d.i], { v, unit } = sh(d), dec = typeDec(d.t, r.unit);
+        const pts = r.points.filter(p => p.t >= a && p.t < b), vals = pts.map(p => v(p.v));
         if (!vals.length) { tb.append(h('tr', {}, h('td', {}, typeLabel(d.t)), h('td', { colspan: 6, class: 'muted' }, 'no data in view'))); continue; }
         const avg = vals.reduce((x, y) => x + y, 0) / vals.length;
-        const mn = Math.min(...pts.map(p => (p.min ?? p.v) * kk)), mx = Math.max(...pts.map(p => (p.max ?? p.v) * kk));
+        const mn = Math.min(...pts.map(p => v(p.min ?? p.v))), mx = Math.max(...pts.map(p => v(p.max ?? p.v)));
         const slope = (b - a) >= 14 * DAY ? slopePerDay(pts.map((p, i) => [p.t, vals[i]])) : null;
         tb.append(h('tr', {}, h('td', {}, h('span', { class: 'dot', style: { background: d.color, display: 'inline-block', width: '9px', height: '9px', borderRadius: '50%', marginRight: '6px' } }), typeLabel(d.t)),
-          h('td', { class: 'r num' }, fmtNum(avg, dec), ' ', prettyUnit(r.unit)), h('td', { class: 'r num' }, fmtNum(mn, dec)), h('td', { class: 'r num' }, fmtNum(mx, dec)),
+          h('td', { class: 'r num' }, fmtNum(avg, dec), ' ', unit), h('td', { class: 'r num' }, fmtNum(mn, dec)), h('td', { class: 'r num' }, fmtNum(mx, dec)),
           h('td', { class: 'r num' }, r.cumulative && r.bucket !== 'raw' ? fmtNum(vals.reduce((x, y) => x + y, 0), dec) : '—'),
           h('td', { class: 'r num' }, fmtNum(vals[vals.length - 1], dec)),
           h('td', { class: 'r num' }, slope == null ? '—' : (slope > 0 ? '+' : '') + fmtNum(slope * 30, dec + 1) + ' / 30 days'),
@@ -225,7 +225,7 @@ pages.metrics = async (main, _, params) => {
     }
     // The comparison period's average for what is in view, and the change to now.
     function cmpCell(d, a, b, avg, dec) {
-      const vals = (loaded.cmp?.[d.i]?.points || []).filter(p => p.t + shift >= a && p.t + shift < b).map(p => p.v * k(d));
+      const vals = (loaded.cmp?.[d.i]?.points || []).filter(p => p.t + shift >= a && p.t + shift < b).map(p => sh(d).v(p.v));
       if (!vals.length) return '—';
       const was = vals.reduce((x, y) => x + y, 0) / vals.length;
       const ch = was ? (avg - was) / Math.abs(was) * 100 : null;
@@ -235,8 +235,8 @@ pages.metrics = async (main, _, params) => {
       const [a, b] = group.view();
       const rows = [];
       for (const d of defs) {
-        const r = loaded.results[d.i], kk = k(d);
-        for (const p of r.points) if (p.t >= a && p.t < b) rows.push([fmtLocal(p.t), d.t, csvNum(p.v * kk), csvNum(p.min == null ? null : p.min * kk), csvNum(p.max == null ? null : p.max * kk), p.n ?? '', prettyUnit(r.unit), r.bucket]);
+        const r = loaded.results[d.i], { v, unit } = sh(d);
+        for (const p of r.points) if (p.t >= a && p.t < b) rows.push([fmtLocal(p.t), d.t, csvNum(v(p.v)), csvNum(v(p.min)), csvNum(v(p.max)), p.n ?? '', unit, r.bucket]);
       }
       downloadCSV(`iohealth-${state.types.join('-')}-${isoDate(new Date(a * 1000))}-${isoDate(new Date((b - 1) * 1000))}`, ['time', 'metric', 'value', 'min', 'max', 'samples', 'unit', 'bucket'], rows);
     }

@@ -27,6 +27,7 @@ const CASES = {
   "the default: every app, MariaDB, plain HTTP": [answers(), (y, s) => {
     check("the three ports are published", (y.match(/^ {6}- "[\d.:]+"/gm) || []).join() === '      - "80:80",      - "8443:8443",      - "8444:8444"');
     check("one container runs the apps", has(y, 'APPS: "' + C.APPS.filter(a => s.apps[a.key]).map(a => a.key).join(",") + '"') && !/^  iopix:/m.test(y));
+    check("no Tesserae is fetched or run unless asked", has(y, '- "--set=iostart.TESSERAE=0"'));
     check("the databases are made", has(y, '- "--db-admin=root"'));
     check("the admin's password is quoted with $ doubled", has(y, 'ADMIN_PASSWORD: "It\'s $$ecret \\"1\\""'));
     check("no address is stored when none was given", !y.includes("--set=suite."));
@@ -48,8 +49,9 @@ const CASES = {
   "with demo data": [answers({demo: true}), y => {
     check("the setup adds the demo", y.includes('      - "--proxies="\n      - "--demo"\n      - "--"\n'));
   }],
-  "everything, with the admin tools": [answers({apps: {iodns: true, iobackup: true}, iobackup: {folder: "/srv/backups"}, iocontact: {ldap: true}}), y => {
+  "everything, with the admin tools": [answers({apps: {iodns: true, iobackup: true}, iostart: {eink: true}, iobackup: {folder: "/srv/backups"}, iocontact: {ldap: true}}), y => {
     check("ldap is published", y.includes('- "389:3890"'));
+    check("Tesserae's port is published, and it is left on", y.includes('- "8765:8765"') && !y.includes("iostart.TESSERAE"));
     check("the backups folder is mounted", y.includes('- "/srv/backups:/backups"'));
     check("the backups folder given is not made in the data folder", !y.includes("/opt/iosuite/backups"));
     check("every app is in the container", has(y, 'APPS: "' + C.APPS.map(a => a.key).join(",") + '"'));

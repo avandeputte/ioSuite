@@ -21,6 +21,28 @@ from websockets.sync.client import connect as _ws_connect
 log = logging.getLogger("iostart.ha_feed")
 
 
+def ask(url: str, token: str, types: list[str], timeout: float = 20) -> list:
+    """What only Home Assistant's websocket answers (its registries: the areas, which device and area an entity is
+    in): each command of `types` asked on a short connection of its own, their results in the same order."""
+    ws_url = ("wss://" if url.startswith("https://") else "ws://") + url.split("://", 1)[-1] + "/api/websocket"
+    with _ws_connect(ws_url, open_timeout=10, close_timeout=3, max_size=64 * 1024 * 1024) as ws:
+        if json.loads(ws.recv(timeout=10)).get("type") != "auth_required":
+            raise Invalid("unexpected greeting")
+        ws.send(json.dumps({"type": "auth", "access_token": token}))
+        if json.loads(ws.recv(timeout=10)).get("type") != "auth_ok":
+            raise Invalid("Home Assistant refused the token")
+        for i, t in enumerate(types, 1):
+            ws.send(json.dumps({"id": i, "type": t}))
+        got, end = {}, time.time() + timeout
+        while len(got) < len(types):
+            msg = json.loads(ws.recv(timeout=max(0.1, end - time.time())))
+            if msg.get("type") == "result" and isinstance(msg.get("id"), int) and 1 <= msg["id"] <= len(types):
+                if not msg.get("success"):
+                    raise Invalid(f"{types[msg['id'] - 1]}: {(msg.get('error') or {}).get('message') or 'refused'}")
+                got[msg["id"]] = msg.get("result")
+        return [got[i] for i in range(1, len(types) + 1)]
+
+
 class Feed:
     def __init__(self, ha):
         self.ha = ha                   # app.homeassistant (the settings, the cache)

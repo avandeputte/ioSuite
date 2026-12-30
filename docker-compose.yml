@@ -53,6 +53,7 @@ services:
       - "8443:8443"                      # phones, native apps and devices: CalDAV, CardDAV, bookmark sync, ioHealth, widgets
       - "8444:8444"                      # MCP clients
       - "389:3890"                       # ioContact's LDAP directory for mail apps (read-only); drop it when not needed
+      - "8765:8765"                      # Tesserae, which the start page fetches and runs: its own pages, and where its e-ink panels ask; drop it when not needed
     volumes:
       - ${DATA:-/opt/iosuite}/data:/data                 # what the apps write on their own, and the log (the container runs as uid 1000)
       - ${PHOTOS:-/path/to/photos}:/library/photos       # CHANGE ME: the folder with the photos (read/write: sidecar files beside them)
@@ -67,7 +68,6 @@ services:
       - stack
       - --db-admin=root
       - --set=iopix.PHOTOS_ROOT=/library/photos
-      - --set=iopix.DIGIKAM_CHECK=none              # a container cannot see whether digiKam is open
       # - --set=suite.PUBLIC_URL=https://home.example.com     # behind a reverse proxy: where the suite is
       # - --set=suite.COOKIE_DOMAIN=example.com               # one sign-in for every name under it
       # - --proxies=172.16.0.0/12                             # the addresses the reverse proxy connects from

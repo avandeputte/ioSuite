@@ -12,7 +12,7 @@ import pytest
 from iopix.ai import analysis, looks, models, moments
 from iopix.data import index, query, appdb
 
-MODELS = Path("/private/tmp/claude-501/-Users-alex-Pictures/cd6ab508-dd1f-4df1-999c-d6fe0a83fe5c/scratchpad/models")
+MODELS = Path(os.environ.get("IOPIX_TEST_MODELS") or "/nowhere")  # IOPIX_TEST_MODELS: the folder to take them from
 np = pytest.importorskip("numpy")
 
 
@@ -58,9 +58,9 @@ def test_the_best_frame_of_a_burst_avoids_closed_eyes():
     out = moments.find_bursts(rows)
     assert out[2][:2] == (1, 1)
     assert out[1] == (1, 0, 1) and out[3] == (1, 0, 1)  # both clearly worse: closed eyes, and blur
-    # rows from before photo quality (seven fields) still work, on sharpness alone
-    old = moments.find_bursts([r[:7] for r in rows])
-    assert old[1][1] == 1 and set(old[1]) <= {0, 1}
+    # photos nothing has judged yet: on sharpness alone
+    bare = moments.find_bursts([(*r[:7], None, None, None, None) for r in rows])
+    assert bare[1][1] == 1 and set(bare[1]) <= {0, 1}
 
 
 def test_likely_rejects_carry_their_reasons():

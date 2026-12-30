@@ -1,4 +1,4 @@
-"""What ioPix hangs on the suite's sign-in (iosuite_shared.app: hooks.setup): the digiKam person an account is linked
+"""What ioPix hangs on the suite's sign-in (iosuite_shared.app: hooks.setup): the person an account is linked
 to, which is the face badge on the sign-in screen. It is kept as the "person" value of the account's iopix data.
 """
 from iosuite_shared import users as shared
@@ -22,7 +22,7 @@ def decorate(u):
 
 
 def person_tag(tag_id) -> bool:
-    """Is this a person tag in the index (a tag under People with digiKam's person property)?"""
+    """Is this a person tag in the index (a tag under People with the person property)?"""
     if not tag_id:
         return True
     from iopix.runtime import db
@@ -35,7 +35,7 @@ def person_tag(tag_id) -> bool:
 
 
 def set_person(user_id: int, tag_id):
-    """Link the account to a digiKam person tag (None unlinks). The caller checks the tag is a person."""
+    """Link the account to a person's tag (None unlinks). The caller checks the tag is a person."""
     shared.set_value(user_id, APP, "person", int(tag_id) if tag_id else None)
     shared.invalidate()
 

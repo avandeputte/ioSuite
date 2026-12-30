@@ -38,7 +38,7 @@ import time
 
 from iosuite_shared import helper
 
-from iopix import config, jobs, memwatch
+from iopix import config, jobs, libraries, memwatch
 
 log = logging.getLogger("iopix.jobproc")
 IN_WORKER = os.environ.get("IOPIX_JOB_WORKER") == "1"  # this is the job process itself
@@ -144,14 +144,22 @@ def call(fn, args: tuple, on_message=None):
         log.error("job %s failed in the job process: %s\n%s", key or fn.__qualname__, text, tb)
         return jobs.RemoteError(text)
 
+    if not helper.child.sendable(fn):
+        raise TypeError(f"{fn.__module__}.{fn.__qualname__}: only a module-level function can go to the job process")
     try:
-        return HEAVY.call(fn, args, before_send=begin, on_message=lambda m: _heard(mine, m, on_message),
+        return HEAVY.call(_for_library, (libraries.current.get(), fn, args), before_send=begin, on_message=lambda m: _heard(mine, m, on_message),
                           lost_as=lambda why, own: jobs.WorkerLost(why, strike=own), failed_as=failed)
     except jobs.WorkerLost as lost:
         _lost(mine, key, fn.__qualname__, lost)
         raise
     finally:
         _call = None
+
+
+def _for_library(library: int, fn, args: tuple):
+    """In the job process: the call is for the library its caller was working for."""
+    with libraries.use(library):
+        return fn(*args)
 
 
 def emit(msg):

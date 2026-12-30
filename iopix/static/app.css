@@ -9,8 +9,8 @@
   --r-xs: 4px; --r-s: 8px; --r-m: 12px; --r-l: 16px; --r-pill: 999px;
   /* type scale: 11, 12, 13, 14 (base), 16, 18, 22 */
   --fs-xs: 11px; --fs-s: 12px; --fs-m: 13px; --fs-base: 14px; --fs-l: 16px; --fs-xl: 18px; --fs-xxl: 22px;
-  /* layers, lowest first: bars over content, panels over bars, the lightbox over the page, banners, dialogs, map parts, menus, toasts, the reload note */
-  --z-bar: 20; --z-selbar: 25; --z-panel: 30; --z-lightbox: 100; --z-banner: 120; --z-modal: 150; --z-map: 500; --z-tray: 900; --z-menu: 1000; --z-toast: 2000; --z-top: 3000;
+  /* layers, lowest first: bars over content, panels over bars, the lightbox over the page, dialogs, map parts, menus, toasts, the reload note */
+  --z-bar: 20; --z-selbar: 25; --z-panel: 30; --z-lightbox: 100; --z-modal: 150; --z-map: 500; --z-tray: 900; --z-menu: 1000; --z-toast: 2000; --z-top: 3000;
   --bg: #ffffff; --bg2: #f1f3f4; --bg3: #e8eaed; --fg: #202124; --fg2: #5f6368; --line: #dadce0;
   --brand: #4a5aa0; --brand-deep: #3b4a8c; --brand-ink: #3b4a8c;
   /* the name ioPix in two colours (as on the icon): "io" in the sun's gold, "Pix" in the sky's indigo; the gold is a shade deeper on white to stay readable */
@@ -146,7 +146,10 @@ body.side-docked { --nav: var(--side); }
 .navgap { flex: none; height: 14px; }
 .navsec { flex: none; padding: 0 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); }
 .navmanage { display: flex; flex-direction: column; gap: 2px; }
-body.noadmin #nav .navmanage { display: none; }
+body.noadmin:not(.mine) #nav .navmanage, body.noadmin #nav a[data-v="tools"] { display: none; }  /* in a library of one's own its owner manages it; Tools is the server's */
+#nav a[data-v="offers"] { --hue: var(--c-indigo); }
+#nav a .nb { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--accent); color: #fff; font-size: var(--fs-s); font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+#nav a .nb:empty { display: none; }
 #nav a[data-v="events"] { --hue: var(--c-green); }
 #nav .navmore { display: none; }
 .navfoot { margin-top: auto; padding-top: 14px; display: flex; flex-direction: column; gap: 2px; }
@@ -178,12 +181,25 @@ body.filters-open #main { right: 340px; }
 .gbar { position: sticky; top: 0; z-index: 4; height: 48px; padding-left: 8px; display: flex; align-items: center; gap: 12px; color: var(--fg2); background: var(--bg); }  /* stays at the top while the grid scrolls: Select all is always at hand */
 .gbar .count { color: var(--fg); font-size: var(--fs-base); }
 .gbar .sp { flex: 1; }
+/* the words stay on one line; on a crowded bar (a search, with Download and Save search, on a laptop) the dates go */
+.gbar { container-type: inline-size; }
+.gbar .count, .gbar .count + span, .gbar .selall, .gbar .selnone, .gbar .pillbtn { white-space: nowrap; flex: none; }
+@container (max-width: 1100px) { .gbar:has(.dlbtn) .count + span { display: none; } }
 .gbar select, .modal select, .dateedit select, #selbar select { background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-s); height: 32px; padding: 0 6px; }
 #selbar select { height: 30px; }
 .modal select { margin-left: 6px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-s); overflow: hidden; }
 .seg button { width: 30px; height: 30px; color: var(--fg2); font-size: var(--fs-s); }
 .seg button.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+/* the Family / Mine switch of the top bar: which library every page shows */
+#libswitch { flex: none; display: inline-flex; }
+.libseg { border-radius: var(--r-pill); }
+.libseg button { width: auto; height: 34px; padding: 0 14px 0 10px; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-m); }
+.libseg button .ic { width: 18px; height: 18px; }
+.empty .emptysub { max-width: 520px; margin: 8px auto 14px; font-size: var(--fs-m); }
+.ownmark { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--fg2); } .ownmark .ic { width: 13px; height: 13px; }
+.offerbig { display: block; max-width: 100%; max-height: 62vh; margin: 0 auto 10px; border-radius: var(--r-m); }
+.cards.offers .card { cursor: default; } .cards.offers .cv { cursor: zoom-in; }
 /* the tabs of Settings: words on a line, the open one underlined (nothing else on the page looks like this; the buttons are pills) */
 .stabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 14px 0 10px; border-bottom: 1px solid var(--line); }
 .stabs .pillbtn { height: 40px; padding: 0 12px; border: 0; border-radius: 0; background: none; color: var(--fg2); font-weight: 500; position: relative; }
@@ -306,7 +322,8 @@ a.stat:hover { transform: translateY(-2px); box-shadow: 0 6px 18px color-mix(in 
 .lb-frame video { background: #000; }
 .lb-top { position: absolute; top: 0; left: 0; right: 0; height: 64px; display: flex; align-items: center; gap: 4px; padding: 0 12px; background: linear-gradient(rgba(0,0,0,.55), transparent); z-index: 3; transition: opacity .25s; }
 .lb-top .sp { flex: 1; }
-.lb-top .ttl { position: absolute; left: 50%; transform: translateX(-50%); max-width: 38%; text-align: center; font-size: var(--fs-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 6px #000; pointer-events: none; }
+/* centred over the picture, and never under the buttons: no wider than the room the eleven of them leave on either side (none on a narrow stage, where the info panel says the same) */
+.lb-top .ttl { position: absolute; left: 50%; transform: translateX(-50%); max-width: clamp(0px, calc(100% - 1000px), 38%); text-align: center; font-size: var(--fs-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 6px #000; pointer-events: none; }
 .sharemenu { min-width: 260px; }
 .sharemenu .fmi { display: block; color: inherit; }
 .sharemenu .fmi .muted { color: var(--fg2); }
@@ -426,6 +443,7 @@ body.locked #main, body.locked #nav, body.locked #filters { visibility: hidden; 
 .btnrow { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
 .wfull { width: 100%; }
 .dupitem .sb { font-size: var(--fs-s); }
+.dupitem .keep { display: block; margin-top: 2px; text-align: left; }
 
 /* ---- editing */
 .erow { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
@@ -490,6 +508,7 @@ body.filters-open #crumbbar { right: 340px; }
 .mtable .mprog .bar i { display: block; height: 100%; background: var(--accent); }
 .mtable .macts { white-space: nowrap; text-align: right; }
 .mtable .mrerun { display: inline-block; margin-top: 4px; font-size: var(--fs-s); }
+.mtable .mauto { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: var(--fs-s); cursor: pointer; }
 .mtable .mheld { font-size: var(--fs-s); margin-top: 3px; }
 .mmem { font-size: var(--fs-m); margin-bottom: 8px; }
 .mtable .warn, .mmem .warn { color: var(--warn); }
@@ -635,16 +654,6 @@ body.nobadges .cbadges, body.nobadges .fbadge { display: none; }
 #filterbtn { height: 34px; padding: 0 12px 0 10px; border-radius: var(--r-m); font-size: var(--fs-m); }
 #filterbtn .ic { width: 20px; height: 20px; }
 #selbar .pillbtn { height: 34px; }
-
-/* the cards (digiKam's state, a new version to load) stack in one corner, bottom right, each as tall as its words need */
-#banners { position: fixed; right: 16px; bottom: 16px; z-index: var(--z-banner); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 520px; }
-#dkbanner { display: flex; gap: 12px; align-items: center; max-width: 100%; box-sizing: border-box; padding: 12px 10px 12px 14px;
-  background: var(--bg); border-radius: var(--r-l); box-shadow: var(--shadow); border: 1px solid color-mix(in srgb, var(--brand) 35%, transparent); font-size: var(--fs-m); }
-#dkbanner .ic-wrap { width: 34px; height: 34px; border-radius: var(--r-m); flex: none; display: inline-flex; align-items: center; justify-content: center; color: #fff;
-  background: var(--brand-deep); }
-#dkbanner .ic-wrap .ic { width: 20px; height: 20px; }
-#dkbanner .muted { font-size: var(--fs-s); margin-top: 2px; white-space: normal; }
-#dkbanner .pillbtn { height: 32px; }
 
 /* metadata consistency: the summary tiles are the filter; everything in one column */
 .cpage .ctools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 16px 0 4px; }
@@ -850,6 +859,8 @@ button.lnk:hover { text-decoration: underline; }
   #suitebtn:not([hidden]) { display: inline-flex; margin: 0; }  /* the sidebar is the bottom bar here: the logo that opens the other apps is in the top bar */
   #filterbtn span:last-child { display: none; }
   #filterbtn { padding: 0 8px; border: 0; }
+  .libseg button { padding: 0 10px; } .libseg button span:last-child { display: none; }  /* the two icons: the search keeps its room */
+  #nav a[data-v="offers"] { display: none; }  /* under More */
   #nav { top: auto; bottom: 0; left: 0; right: 0; width: auto; height: 56px; flex-direction: row; justify-content: flex-start; overflow-x: auto; padding: 0; gap: 0;
     border-top: 1px solid var(--line); border-right: 0; background: var(--bg); transform: none; visibility: visible; transition: none; box-shadow: none; z-index: 10; }
   #nav a { width: auto; min-width: 62px; flex: 1; border-radius: 0; height: auto; flex-direction: column; gap: 2px; padding: 8px 0 6px; font-size: var(--fs-s); color: var(--fg2); }
@@ -894,11 +905,6 @@ button.lnk:hover { text-decoration: underline; }
   .gbar .dlbtn span:last-child { display: none; }
   .gbar select { max-width: 120px; }
   #scrub .ribbon { width: 10px; } #scrub .pos { font-size: var(--fs-xs); padding: 0 5px; } #scrub .bubble .bth img { width: 44px; height: 44px; }
-  /* the cards wrap on phones: icon, words and the close on the first row, the buttons on their own row below */
-  #banners { left: 8px; right: 8px; bottom: calc(64px + env(safe-area-inset-bottom)); max-width: none; align-items: stretch; }
-  #dkbanner { flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 12px; }
-  #dkbanner > div { flex: 1 1 200px; min-width: 0; }
-  #dkbanner .pillbtn { order: 1; }
   #topbar { padding: env(safe-area-inset-top) 8px 0 8px; height: calc(var(--topbar) + env(safe-area-inset-top)); }
   #selbar { padding: env(safe-area-inset-top) 6px 0 6px; height: calc(var(--topbar) + env(safe-area-inset-top)); overflow-x: auto; scrollbar-width: none; }
   #selbar .pillbtn > span:not(.ic), #selbar .lnk { display: none; }  /* icons only: every action stays on screen */
@@ -967,7 +973,7 @@ button.lnk:hover { text-decoration: underline; }
 html.inapp #nav, html.inapp #sidebtn, html.inapp #menubtn, html.inapp #navscrim, html.inapp #suitebtn { display: none !important; }
 html.inapp body, html.inapp body.side-docked { --nav: 0px; }
 html.inapp #main, html.inapp #filters, html.inapp .cbulk { bottom: 0; }
-html.inapp #scrub { bottom: 8px; } html.inapp #toast, html.inapp #reloadnote { bottom: 16px; } html.inapp #banners { bottom: 16px; }
+html.inapp #scrub { bottom: 8px; } html.inapp #toast, html.inapp #reloadnote { bottom: 16px; }
 
 /* chapter thumbnails under a video (videos.py) */
 .lb-chapters { position: absolute; left: 0; right: 0; bottom: 64px; z-index: 5; display: flex; gap: 6px; justify-content: center; padding: 6px 10px; overflow-x: auto; pointer-events: auto; }

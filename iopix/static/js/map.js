@@ -91,7 +91,7 @@ export async function showMap(fp) {
     .on('dragend', (ev) => moveMarker(ev.target, dd, i));
   group.addLayers(d.id.map((id, i) => marker(d, i)));
   M.group = group;
-  // the library changed (an edit here, digiKam, a background job): new markers, same view, tray and pin untouched
+  // the library changed (an edit here, a scan, a background job): new markers, same view, tray and pin untouched
   M.update = async () => {
     if (token !== M.token || S.route.view !== 'map') return;
     let nd; try { nd = await api('api/map?' + fp.toString()); } catch { return; }
@@ -133,7 +133,7 @@ export async function showMap(fp) {
     bar.append(h('span', { class: 'pillbtn', style: 'cursor:default' }, `Trail: ${t.id.length} photos, ${fmtDist(km * 1000)}, ${dfTime.format(date(t.ts[0]))} to ${dfTime.format(date(t.ts[t.ts.length - 1]))}`));
     map.fitBounds(L.latLngBounds(pts).pad(0.15));
   }).catch(() => {});
-  if (S.CAN_MANAGE) bar.append(h('button', { class: 'pillbtn' + (M.placing ? ' on' : ''), title: 'Put photos without a location on the map: select them in the tray, then click the map or drag them onto it. Markers can then be dragged to a better spot.',
+  if (S.EDITING) bar.append(h('button', { class: 'pillbtn' + (M.placing ? ' on' : ''), title: 'Put photos without a location on the map: select them in the tray, then click the map or drag them onto it. Markers can then be dragged to a better spot.',
     onclick: () => { M.placing = !M.placing; showMap(fp); } }, icon('place'), M.placing ? 'Done placing' : 'Place photos'));
   bar.append(h('span', { class: 'pillbtn mcount', style: 'cursor:default' }, `${nf.format(d.id.length)} with location`),
     h('button', { class: 'pillbtn', onclick: () => {
@@ -141,7 +141,7 @@ export async function showMap(fp) {
       applyFilter((p) => p.set('bbox', [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map((x) => x.toFixed(4)).join(',')), 'photos');
     } }, icon('photo'), 'Show photos in this area'));
   if (!M.placing) bar.prepend(mapSearch(map));  // (placing has the same search in its tray)
-  if (M.placing && S.CAN_MANAGE) placeTray(map, fp, el);
+  if (M.placing && S.EDITING) placeTray(map, fp, el);
   syncLightbox();
 }
 /** Find a place on the map: a town, landmark or address (the server's place search, offline towns too); the map goes
