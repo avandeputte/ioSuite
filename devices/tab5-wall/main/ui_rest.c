@@ -94,6 +94,7 @@ static void set_dark(bool on)
 {
     if (on == dark) return;
     dark = on;
+    if (on) lv_obj_move_foreground(night);   /* whatever the wall's screen got since */
     kit_show(night, on);
     if (on) say_time();
 }
@@ -165,8 +166,10 @@ void ui_rest_init(lv_obj_t *scr)
     f_temp = kit_label(wx, font_text(36), TEXT, "");
     f_caption = kit_label(right, font_text(24), DIM, "");
 
-    /* the night's clock: over everything, black under it */
-    night = lv_obj_create(lv_layer_top());
+    /* The night's clock: black, over all of the wall's screen and a part of it. On the layer that is over every
+     * screen LVGL would draw the whole wall under it first, at every minute: only a part of the screen itself that
+     * is square and not see-through keeps what is under it from being drawn. */
+    night = lv_obj_create(scr);
     lv_obj_remove_style_all(night);
     lv_obj_set_size(night, WALL_W, WALL_H);
     lv_obj_set_style_bg_color(night, lv_color_black(), 0);

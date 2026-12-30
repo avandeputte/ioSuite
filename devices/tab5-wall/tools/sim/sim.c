@@ -841,16 +841,13 @@ int main(int argc, char **argv)
     S.night_to = 11;
     run(32000);
     shot("night");
-    lv_obj_t *face = NULL;
-    for (int m = 0; m < 10 && !face; m++) {
-        char at[8];
-        snprintf(at, sizeof at, "10:0%d", m);
-        face = find_text(at, 0);
-    }
-    if (!face || !lv_obj_is_visible(face)) printf("!!! no clock at night\n");
+    /* the wall's own clock says the same under it: the night's is the second of the two */
+    char at[8] = "";
+    for (int m = 0; m < 10 && !find_text(at, 0); m++) snprintf(at, sizeof at, "10:0%d", m);
+    if (!find_text(at, 1)) printf("!!! no clock at night\n");
     tap(WALL_W / 2, WALL_H / 2);
     run(400);
-    if (face && lv_obj_is_visible(face)) printf("!!! a touch does not end the night's clock\n");
+    if (find_text(at, 1)) printf("!!! a touch does not end the night's clock\n");
     S.night_from = S.night_to = 0;
     run(1200);
     reset();
