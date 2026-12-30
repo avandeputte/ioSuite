@@ -49,7 +49,6 @@ static int chunk;                /* samples the wake word takes at a time */
 static int16_t *raw, *mono;      /* a chunk as read (both microphones) and as one */
 static int16_t *question;        /* what is recorded after the wake word */
 static volatile bool ask_now, ready;
-static volatile int level, heard;   /* the microphone now (percent of full), times the wake word was heard */
 static char state[64] = "Off";
 static int ambient = 100;        /* the room when nobody speaks, as read_chunk says loud: kept while listening */
 
@@ -75,9 +74,7 @@ static int read_chunk(int n)
         mono[i] = (int16_t)v;
         sum += (uint64_t)(v * v);
     }
-    int rms = (int)sqrtf((float)(sum / (uint64_t)n));
-    level = rms * 100 / 32768;
-    return rms;
+    return (int)sqrtf((float)(sum / (uint64_t)n));
 }
 
 /* how much of the short memory inside each step of the start takes: said in the log */
@@ -293,7 +290,6 @@ static void voice_task(void *arg)
         if (!VOICE_ON && !ask_now) {
             if (!ready) strlcpy(state, VOICE_STOPPED ? "Off: the display stopped when the microphone last started" : "Off", sizeof state);
             else strlcpy(state, "Off", sizeof state);
-            level = 0;
             vTaskDelay(pdMS_TO_TICKS(300));
             continue;
         }
@@ -317,7 +313,6 @@ static void voice_task(void *arg)
             }
             if (!VOICE_ON) continue;
             if (wn->detect(wn_model, mono) != WAKENET_DETECTED) continue;
-            heard++;
             ESP_LOGI(TAG_WALL, "voice: heard the wake word%s", alarm_ringing() ? " over what rings" : "");
         }
         /* what rings keeps quiet while the question is heard ("stop", "snooze"), and rings on when it was not for it */
@@ -352,8 +347,7 @@ void voice_ask(void) { ask_now = true; }
 
 void voice_text(char *out, size_t n)
 {
-    if (ready && VOICE_ON) snprintf(out, n, "%s · microphone %d%% · heard “Jarvis” %d time%s", state, level, heard, heard == 1 ? "" : "s");
-    else snprintf(out, n, "%s", state);
+    snprintf(out, n, "%s", state);
 }
 
 #else

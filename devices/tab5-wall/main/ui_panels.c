@@ -624,7 +624,7 @@ void ui_ringing(bool on, const char *what)
 
 /* ------------------------------------------------------------------ settings */
 
-static lv_obj_t *ota_lbl, *frames_lbl, *voice_lbl;
+static lv_obj_t *ota_lbl, *voice_lbl;
 static lv_timer_t *ota_timer;
 
 static void on_clock24(lv_event_t *e)
@@ -692,9 +692,6 @@ static void ota_tick(lv_timer_t *t)
     }
     /* only what changed: a text set again is laid out and drawn again, and the column with it */
     kit_set_text(ota_lbl, ota_text());
-    char took[120];
-    ui_frames_text(took, sizeof took);
-    kit_set_text(frames_lbl, took);
     if (voice_lbl) {
         char v[160];
         voice_text(v, sizeof v);
@@ -718,14 +715,9 @@ static void on_ask(lv_event_t *e)
     voice_ask();
 }
 
-static void on_measure(lv_event_t *e)
-{
-    bench_start(300);
-}
-
 static void on_settings_closed(lv_event_t *e)
 {
-    ota_lbl = frames_lbl = voice_lbl = NULL;
+    ota_lbl = voice_lbl = NULL;
 }
 
 /* a view's chip: lit while it is swiped to */
@@ -795,7 +787,6 @@ void ui_show_settings(void)
 {
     lv_obj_t *c = kit_panel("Settings", P(1180), P(680));
     lv_obj_add_event_cb(c, on_settings_closed, LV_EVENT_DELETE, NULL);
-    ui_frames_reset(0);  /* the Screen line counts from here: opening this, and what is scrolled in it */
     char t[200];
 
     lv_obj_t *r = setting(c, "Signed in");
@@ -870,10 +861,6 @@ void ui_show_settings(void)
     snprintf(t, sizeof t, "%s (the start page's)", FEED->zone[0] ? FEED->zone : "not known yet");
     kit_label(r, font_text(26), DIM, t);
 
-    r = setting(c, "Power");
-    power_text(t, sizeof t);
-    kit_label(r, font_text(26), DIM, t);
-
     /* "Jarvis", on a board whose microphone this build knows (voice.c) */
     if (voice_built()) {
         r = setting(c, "Listen for “Jarvis”");
@@ -883,20 +870,6 @@ void ui_show_settings(void)
         voice_lbl = kit_label(c, font_text(24), DIM, t);
         lv_obj_set_size(voice_lbl, lv_pct(100), lv_font_get_line_height(font_text(24)));   /* changes every second: a fixed size */
         line(c, 22, DIM, "Say “Jarvis” or “hey Jarvis”, wait for the beep, then ask Home Assistant. The wake word is heard on this display; only the question after it goes to the start page. Ask now does the same without the wake word.");
-    }
-
-    /* how long the screen takes to draw, measured here: the one way to know on a board nobody has a probe on */
-    r = setting(c, "Screen");
-    kit_button(r, bench_running() ? "Measuring…" : "Measure", on_measure, NULL, false);
-    ui_frames_text(t, sizeof t);
-    frames_lbl = kit_label(c, font_text(24), DIM, t);
-    lv_obj_set_size(frames_lbl, lv_pct(100), lv_font_get_line_height(font_text(24)));   /* changes every second: a fixed size */
-    line(c, 22, DIM, "Since Settings opened. Measure scrolls, drags and swipes by itself for half a minute, then says here what each frame took.");
-    /* not while it measures: Settings is opened over and over then, and laying out what the scenes before said (30 ms
-     * for every thousand letters of it) would be counted into the scenes after */
-    if (bench_result()[0] && !bench_running()) {
-        lv_obj_t *res = line(c, 22, DIM, bench_result());
-        if (bench_fresh()) lv_obj_scroll_to_view_recursive(res, LV_ANIM_OFF);   /* just measured: this is what is asked for */
     }
 
     r = setting(c, "Firmware");

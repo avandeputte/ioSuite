@@ -406,8 +406,6 @@ extern volatile uint8_t ui_phase;
 void ui_frames_reset(uint32_t from_px);
 void ui_frames_get(ui_frames_t *out);
 void ui_frames_beside(uint32_t us, uint32_t px);   /* from the task that sends a turned screen's frames */
-/** For Settings: "12 large redraws · 31 ms each (22 drawing, 9 sending) · the slowest 80 ms". */
-void ui_frames_text(char *out, size_t n);
 
 /* time and text, as the person reads them */
 void fmt_time(char *out, size_t n, time_t t);           /* "6:00 PM" / "18:00" */
@@ -486,8 +484,6 @@ void power_tick(void);           /* every ten seconds */
 bool power_on_battery(int *pct);
 /** USB power is filling the battery (the level then shows with a charge mark). */
 bool power_charging(void);
-/** The readings as they are, for Settings: "7.62 V, -410 mA (out of the battery)". */
-void power_text(char *out, size_t n);
 
 /* ------------------------------------------------------------------ ota.c */
 
@@ -508,11 +504,9 @@ bool send_beside(void);   /* it does so (false: the task could not be started, o
 /* ------------------------------------------------------------------ bench.c */
 
 /** Measures the screen on the board: scrolls Settings, drags, swipes and changes the photo by itself, after_ms from
- *  now and on a task of its own, and says in the log and in bench_result() what the frames of each took. */
+ *  now and on a task of its own, and says in the log what the frames of each took. */
 void bench_start(int after_ms);
 bool bench_running(void);
-const char *bench_result(void);   /* a line per scene; "" before the first run */
-bool bench_fresh(void);           /* a run has ended since this was last asked */
 
 /* ------------------------------------------------------------------ boot.c */
 

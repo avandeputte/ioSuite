@@ -66,12 +66,7 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
   shows the photo by itself, with a small clock, the weather and the year it was taken. A touch brings the wall
   back. Not while a timer runs or the house has something to say.
 - **On its battery** (Tab5): how full it is, beside the date, while the battery is in use (with a charge mark
-  while USB power fills it). Settings › Power shows the readings as they are. The Waveshare board has nothing that
-  measures its battery.
-- **How quick it draws** is on the device: Settings › Screen counts the large redraws (a scroll, a panel, a
-  photo) since Settings was opened and says how long they took, each and the slowest, and how much of that was
-  drawing and how much sending what was drawn to the panel. **Measure** there scrolls Settings, drags a slider,
-  swipes to a view and changes the photo by itself for half a minute and then lists what the frames of each took.
+  while USB power fills it). The Waveshare board has nothing that measures its battery.
 - **Updates itself** at 3 AM from the release `wall-latest` (Settings turns that off). A firmware that does not
   run for a minute is rolled back.
 
@@ -142,7 +137,7 @@ never updates itself; `WALL_VERSION=1.2 idf.py build` gives it a version.
 | `main/power.c` | the battery's level (the Tab5's INA226) |
 | `main/wall_blend.h` | see-through drawing: the loops LVGL uses in place of its own |
 | `main/send.c` | a turned screen's frames, turned and put on the panel by a task of their own |
-| `main/bench.c` | the screen measured on the board: Settings › Screen › Measure, and by itself on a pull request's build |
+| `main/bench.c` | the screen measured on the board, by itself on a pull request's build |
 | `main/ota.c` | updates from the release `wall-latest` (each board its own file) |
 | `main/icons.c` | the weather icons, made by `tools/make_icons.py` |
 | `main/fonts/` | Inter (SIL Open Font License, `OFL.txt`) |
@@ -232,12 +227,12 @@ own see-through drawing in place of `wall_blend.h`, and once with everything und
 when any of them differs. `SIM_LOG=1` shows the firmware's
 own log lines.
 
-On the board, `main/bench.c` does the same touches with a finger that is not there and times every frame: Settings ›
-Screen › Measure, and its lines are in the log as well (`bench: Settings scrolled: 150 frames of 61%, …`). It
+On the board, `main/bench.c` does the same touches with a finger that is not there and times every frame; its lines
+are in the log (`bench: Settings scrolled: 150 frames of 61%, …`). It
 opens Settings with and without the wall drawn under it, and
 scrolls Settings three times over: as it is, with every row drawn each time, and with the screen turned around. A pull
-request's build (version `pr…`) runs it by itself half a minute after it starts, so a board on a cable is measured
-by restarting it and reading its log. Such a build also says where the time went: a timer notes two thousand times a
+request's build (version `pr…`) runs it by itself half a minute after it starts, and no other build does: a board on
+a cable is measured by restarting it and reading its log. Such a build also says where the time went: a timer notes two thousand times a
 second where the screen's task is, the places follow each scene's line as `bench: where:` lines, and
 `tools/where.py serial.log iowall-….sym` names the functions (the `.sym` file is in the run's artifact, beside the
 `.bin`). Each place says what the task was at: laying out, a panel's rows, drawing, sending or between frames (where

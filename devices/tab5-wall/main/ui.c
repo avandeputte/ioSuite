@@ -1083,14 +1083,3 @@ void ui_frames_beside(uint32_t us, uint32_t px)
     if (px >= frames.from) frames.sum.beside += us;
 }
 
-void ui_frames_text(char *out, size_t n)
-{
-    const ui_frames_t *f = &frames.sum;
-    if (!f->n) {
-        strlcpy(out, "Nothing large drawn yet", n);
-        return;
-    }
-    unsigned all = (f->all / f->n + 500) / 1000, sending = (f->sending / f->n + 500) / 1000;
-    snprintf(out, n, "%u large redraws · %u ms each (%u drawing, %u sending) · the slowest %u ms", (unsigned)f->n, all,
-             all > sending ? all - sending : 0, sending, (unsigned)((f->worst + 500) / 1000));
-}

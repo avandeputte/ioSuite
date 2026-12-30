@@ -1,10 +1,10 @@
 /* The screen measured on the board itself: a finger that is not there scrolls Settings, drags a slider, swipes to a
  * view and back and asks for the next photo, and each of these is timed frame by frame (ui_frames_*). The result is
- * written to the log, a line per scene, and kept for Settings to show. This is how a change to the drawing is told
- * to be faster on the board and not only on a PC (tools/sim counts the work, never the board's time).
+ * written to the log, a line per scene. This is how a change to the drawing is told to be faster on the board and
+ * not only on a PC (tools/sim counts the work, never the board's time).
  *
- * Started from Settings › "Measure the screen", and by itself half a minute after the start on a pull request's
- * build (version "pr…"), so that a board on a cable is measured by restarting it. */
+ * It runs by itself half a minute after the start on a pull request's build (version "pr…"), and on no other: a
+ * board on a cable is measured by restarting it and reading its log. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,9 +26,7 @@ static const char *TAG = "bench";
 static lv_indev_t *finger;          /* the finger that is not there */
 static volatile int at_x, at_y;
 static volatile bool down;
-static volatile bool running, fresh;
-#define RESULT_MAX 30000
-static char *result;   /* what the last measuring said, a line per scene: in the PSRAM, the memory inside is short */
+static volatile bool running;
 
 /* LVGL turns a touch's point with the screen (lv_indev.c): the finger is put where that ends at at_x, at_y */
 static void finger_read(lv_indev_t *i, lv_indev_data_t *d)
@@ -670,9 +668,6 @@ static void from_here(int percent)
 static void note(const char *line)
 {
     ESP_LOGI(TAG, "%s", line);
-    if (!result) return;
-    size_t used = strlen(result);
-    snprintf(result + used, RESULT_MAX - used, "%s%s", used ? "\n" : "", line);
 }
 
 /* how fast the memory the screen is drawn in is by itself: a screen of pixels copied within the PSRAM, as a photo is
@@ -762,8 +757,6 @@ static void run(void *arg)
         vTaskDelete(NULL);
         return;
     }
-    if (!result) result = heap_caps_malloc(RESULT_MAX, MALLOC_CAP_SPIRAM);
-    if (result) result[0] = 0;
     char head[200];
     snprintf(head, sizeof head, "%s %s, %s%s, memory free: %u K inside, %u K outside", BOARD_NAME, wall_version(),
              S.flip ? "turned around" : "as mounted", send_beside() ? "" : " (turned frames sent the board package's way)",
@@ -924,17 +917,15 @@ static void run(void *arg)
     }
 #endif
 
-    /* Settings once more, as it is left open for the result to be read: by now a view's parts are kept and the
-     * memory inside is at its shortest */
+    /* Settings once more: by now a view's parts are kept and the memory inside is at its shortest */
     on_ui(settings_again);
     wait_ms(1000);
     mem_say("at the end");
     probe_say("at the end");
     heap_caps_free(far);
     far = NULL;
-    fresh = true;
-    running = false;   /* before Settings is put together again: it shows the result only when the measuring is over */
-    on_ui(settings_again);
+    on_ui(home);   /* the wall is left as it was found */
+    running = false;
     ESP_LOGI(TAG, "done");
     vTaskDelete(NULL);
 }
@@ -951,14 +942,3 @@ bool bench_running(void)
     return running;
 }
 
-bool bench_fresh(void)
-{
-    bool was = fresh;
-    fresh = false;
-    return was;
-}
-
-const char *bench_result(void)
-{
-    return result ? result : "";
-}
