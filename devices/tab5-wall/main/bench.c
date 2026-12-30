@@ -592,7 +592,12 @@ static void rest_off(void *arg) { ui_rest_try(0); }
 static void from_here(int percent);
 static void say(const char *what);
 
-static void next_view(void *arg) { ui_views_swipe(1); }
+static void next_view(void *arg)
+{
+    int64_t t0 = esp_timer_get_time();
+    ui_views_swipe(1);
+    made_us = (uint32_t)(esp_timer_get_time() - t0);
+}
 
 static lv_obj_t *scrolls(lv_obj_t *o)
 {

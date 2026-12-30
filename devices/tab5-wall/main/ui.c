@@ -74,6 +74,8 @@ static const lv_font_t *font_of(int kind, int px)
     f->get_glyph_dsc = glyph_dsc;
     if (nfonts < (int)(sizeof fonts / sizeof fonts[0])) {
         fonts[nfonts++] = (font_slot_t){kind, px, f};
+    } else {
+        ESP_LOGE(TAG_WALL, "more sizes of letters than are kept: %d px is made anew each time", px);
     }
     return f;
 }
