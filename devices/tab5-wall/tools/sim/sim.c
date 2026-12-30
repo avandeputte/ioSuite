@@ -128,10 +128,12 @@ BaseType_t xQueueReceive(QueueHandle_t q, void *item, TickType_t t) { return pdF
 /* settings.c */
 wall_settings_t S;
 uint32_t VIEWS_OFF;
+uint32_t ALARM_DAY[ALARMS];
 int sim_saves;
 void settings_load(void) {}
 void settings_save(void) { sim_saves++; }
 void settings_save_views(void) { sim_saves++; }
+void settings_save_days(void) { sim_saves++; }
 void settings_forget_sign_in(void) {}
 void settings_reset(void) {}
 
@@ -188,6 +190,7 @@ static char *slurp(const char *name, size_t *len)
 int sim_requests;
 const char *sim_feed_file = "feed.json";
 const char *sim_home_file = "ha-display.json";
+const char *sim_timers_file;   /* the family's timers; NULL: a start page that has none to tell of */
 api_resp_t api_request_auth(const char *method, const char *path, const char *body, size_t max, const char *base, const char *authorization)
 {
     api_resp_t r = {0};
@@ -202,6 +205,7 @@ api_resp_t api_request_auth(const char *method, const char *path, const char *bo
         if (q) *q = 0;
         strcat(name, ".json");
     }
+    else if (!strcmp(path, "/api/timers") && !strcmp(method, "GET") && sim_timers_file) strcpy(name, sim_timers_file);
     /* the house: what this display shows (the same after it is chosen anew), the rooms, one room */
     else if (!strcmp(path, "/api/ha/display")) strcpy(name, sim_home_file);
     else if (!strcmp(path, "/api/ha/rooms")) strcpy(name, "ha-rooms.json");
@@ -557,9 +561,46 @@ int main(int argc, char **argv)
     run(5000);
     report("Timers open with one running, 5 s");
     shot("timers");
+    /* one of the family's, started elsewhere: listed here within seconds, and gone when it is stopped there */
+    sim_timers_file = "timers.json";
+    run(11000);
+    shot("timers-family");
+    if (!TIMER[1].on || TIMER[1].id != 7) printf("!!! the family's timer is not listed\n");
+    timer_more(1, 60);
+    run(300);
+    sim_timers_file = "timers-none.json";
+    run(9000);
+    if (TIMER[1].on) printf("!!! a timer stopped elsewhere still runs here\n");
+    if (!TIMER[0].on) printf("!!! this display's own timer went with it\n");
+    sim_timers_file = NULL;
     kit_close_panel();
     timer_cancel(0);
     run(1200);
+    /* by voice: what was heard after "Jarvis", and what the display did of it (the clock stands at a Monday morning) */
+    {
+        static const struct { const char *heard, *said; } SAID[] = {
+            {"Set a timer for ten minutes for the pasta.", "A timer of 10 minutes for pasta"},
+            {"cancel the timer", "The timer is cancelled"},
+            {"Stop the timer.", "No timer is running"},
+            {"Set an alarm for 6:45 a.m. on weekdays", "An alarm for 6:45 AM on weekdays"},
+            {"set a swim alarm for 7 pm on Friday", "An alarm for 7:00 PM on Friday, swim"},
+            {"what alarms are set", "Alarms: 7:00 AM on weekdays, 6:45 AM on weekdays, 7:00 PM on Friday"},
+            {"cancel the alarm", "Which one? Say its time: 7:00 AM on weekdays, 6:45 AM on weekdays, 7:00 PM on Friday"},
+            {"cancel the 6 45 alarm", "The 6:45 AM alarm is cancelled"},
+            {"cancel the seven pm alarm", "The 7:00 PM alarm is cancelled"},
+            {"turn on the kitchen light", NULL},
+        };
+        for (size_t i = 0; i < sizeof SAID / sizeof SAID[0]; i++) {
+            char said[400];
+            bool here = alarm_by_voice(SAID[i].heard, said, sizeof said);
+            if (here != (SAID[i].said != NULL) || (here && strcmp(said, SAID[i].said))) printf("!!! \"%s\": %s\n", SAID[i].heard, here ? said : "not for the display");
+        }
+        ui_open_alarms();
+        run(300);
+        shot("alarms-by-voice");
+        kit_close_panel();
+        run(200);
+    }
     reset();
     ui_open_add();
     run(300);

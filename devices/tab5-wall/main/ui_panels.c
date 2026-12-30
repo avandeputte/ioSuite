@@ -327,8 +327,10 @@ void ui_open_add(void)
 
 static lv_obj_t *timer_list;
 static lv_obj_t *timer_left[TIMERS];   /* the time left of each timer listed; NULL: not listed */
+static char timers_listed[TIMERS * 48];   /* which are listed and what is said of each, but for the time left */
 
 static void draw_timer_list(void);
+static void timers_tick(lv_timer_t *t);
 
 static void timer_text(char *out, size_t n, int i)
 {
@@ -351,6 +353,24 @@ static void on_timer_cancel(lv_event_t *e)
     draw_timer_list();
 }
 
+static void on_timer_more(lv_event_t *e)
+{
+    timer_more((int)(intptr_t)lv_event_get_user_data(e), 60);
+    timers_tick(NULL);
+}
+
+/* the timers listed and what is said of each: the list is made anew when this is another */
+static void timers_said(char *out, size_t n)
+{
+    out[0] = 0;
+    for (int i = 0; i < TIMERS; i++) {
+        if (!TIMER[i].on) continue;
+        char part[48];
+        snprintf(part, sizeof part, "%d %s %s|", i, TIMER[i].label, TIMER[i].by);
+        strlcat(out, part, n);
+    }
+}
+
 static void draw_timer_list(void)
 {
     if (!timer_list) return;
@@ -365,10 +385,18 @@ static void draw_timer_list(void)
         timer_text(t, sizeof t, i);
         lv_obj_t *l = timer_left[i] = kit_label(r, font_bold(40), TEXT, t);
         lv_obj_set_size(l, P(220), lv_font_get_line_height(font_bold(40)));   /* a size of its own: a new second moves nothing else */
-        kit_label(r, font_text(26), DIM, "");
+        /* what it is for, and who started it when that was elsewhere */
+        char what[48];
+        snprintf(what, sizeof what, "%s%s%s", TIMER[i].label, TIMER[i].label[0] && TIMER[i].by[0] ? " · " : "", TIMER[i].by);
+        lv_obj_t *w = kit_label(r, font_text(26), DIM, what);
+        lv_label_set_long_mode(w, LV_LABEL_LONG_DOT);
+        lv_obj_set_height(w, lv_font_get_line_height(font_text(26)));
+        lv_obj_set_flex_grow(w, 1);
+        kit_button(r, "+1 min", on_timer_more, (void *)(intptr_t)i, false);
         kit_button(r, "Cancel", on_timer_cancel, (void *)(intptr_t)i, false);
     }
-    if (!any) line(timer_list, 28, DIM, "No timer running. Tap a time to start one.");
+    if (!any) line(timer_list, 28, DIM, "No timer running. Tap a time to start one. The family's timers run on every start page and wall.");
+    timers_said(timers_listed, sizeof timers_listed);
 }
 
 static lv_timer_t *timer_refresh;
@@ -376,16 +404,16 @@ static lv_timer_t *timer_refresh;
 static void timers_tick(lv_timer_t *t)
 {
     if (!kit_panel_open() || !timer_list) {
-        lv_timer_delete(t);
+        if (timer_refresh) lv_timer_delete(timer_refresh);
         timer_refresh = NULL;
         return;
     }
-    /* the same timers as listed: only their times; one that ended: the list anew */
-    for (int i = 0; i < TIMERS; i++) {
-        if (TIMER[i].on != (timer_left[i] != NULL)) {
-            draw_timer_list();
-            return;
-        }
+    /* the same timers as listed: only their times; one that ended, or one started elsewhere: the list anew */
+    char now[sizeof timers_listed];
+    timers_said(now, sizeof now);
+    if (strcmp(now, timers_listed)) {
+        draw_timer_list();
+        return;
     }
     for (int i = 0; i < TIMERS; i++) {
         if (!timer_left[i]) continue;
@@ -422,10 +450,19 @@ void ui_open_timers(void)
 
 /* ------------------------------------------------------------------ alarms */
 
+/* an alarm set by hand rings the next time its hour comes: the day one set by voice waited for is no longer its */
+static void any_day(int i)
+{
+    if (!ALARM_DAY[i]) return;
+    ALARM_DAY[i] = 0;
+    settings_save_days();
+}
+
 static void on_alarm_switch(lv_event_t *e)
 {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     S.alarms[i].on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    any_day(i);
     settings_save();
 }
 
@@ -436,7 +473,9 @@ static void on_alarm_time(lv_event_t *e)
     S.alarms[i].hour = sel / 12;
     S.alarms[i].minute = (sel % 12) * 5;
     S.alarms[i].on = true;
+    any_day(i);
     settings_save();
+    lv_dropdown_set_text(lv_event_get_target(e), NULL);   /* the time picked, where one set by voice was shown */
     lv_obj_add_state(lv_obj_get_child(lv_obj_get_parent(lv_event_get_target(e)), 0), LV_STATE_CHECKED);  /* its switch shows it on */
 }
 
@@ -445,6 +484,7 @@ static void on_alarm_day(lv_event_t *e)
     int v = (int)(intptr_t)lv_event_get_user_data(e);
     int i = v / 8, d = v % 8;
     S.alarms[i].days ^= (uint8_t)(1 << d);
+    any_day(i);
     settings_save();
     lv_obj_t *b = lv_event_get_target(e);
     lv_obj_set_style_bg_color(b, S.alarms[i].days & (1 << d) ? ACCENT : lv_color_hex(0x2a2c31), 0);
@@ -473,6 +513,11 @@ void ui_open_alarms(void)
         lv_obj_t *dd = lv_dropdown_create(r);
         lv_dropdown_set_options_static(dd, opts);
         lv_dropdown_set_selected(dd, a->hour * 12 + a->minute / 5);
+        if (a->minute % 5) {   /* set by voice to a minute the list does not have: shown as it is */
+            static char exact[ALARMS][16];
+            fmt_clock(exact[i], sizeof exact[i], a->hour, a->minute);
+            lv_dropdown_set_text(dd, exact[i]);
+        }
         lv_obj_set_width(dd, P(210));
         lv_obj_set_style_text_font(dd, font_bold(30), 0);
         lv_obj_set_style_text_font(lv_dropdown_get_list(dd), font_text(28), 0);
@@ -488,7 +533,18 @@ void ui_open_alarms(void)
             lv_obj_center(l);
             lv_obj_add_event_cb(b, on_alarm_day, LV_EVENT_CLICKED, (void *)(intptr_t)(i * 8 + d));
         }
-        kit_label(r, font_text(24), DIM, a->days ? "" : "once");
+        /* once, and on which day when that is not the next time its hour comes; what it is for */
+        char when[48] = "";
+        if (!a->days) {
+            strlcpy(when, "once", sizeof when);
+            if (a->on && ALARM_DAY[i]) {
+                time_t day = (time_t)ALARM_DAY[i] + 12 * 3600;
+                struct tm t;
+                localtime_r(&day, &t);
+                strftime(when, sizeof when, "once, %a", &t);
+            }
+        }
+        kit_label(r, font_text(24), DIM, when);
     }
     line(c, 24, DIM, "No day picked: the alarm rings once, the next time it comes. It rings on the speaker until you tap Stop or Snooze.");
 }
@@ -499,6 +555,7 @@ static lv_obj_t *ring;
 
 static void on_stop(lv_event_t *e) { alarm_stop(); }
 static void on_snooze(lv_event_t *e) { alarm_snooze(); }
+static void on_more(lv_event_t *e) { alarm_more(); }
 
 void ui_ringing(bool on, const char *what)
 {
@@ -528,8 +585,10 @@ void ui_ringing(bool on, const char *what)
     lv_obj_set_size(r, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(r, P(30), 0);
-    bool alarm = what && strncmp(what, "Timer", 5) != 0;
-    if (alarm) {
+    if (alarm_ring_timer()) {
+        lv_obj_t *b = kit_button(r, "+1 min", on_more, NULL, false);
+        lv_obj_set_size(b, P(360), P(120));
+    } else {
         char t[32];
         snprintf(t, sizeof t, "Snooze %d min", S.snooze_min);
         lv_obj_t *b = kit_button(r, t, on_snooze, NULL, false);

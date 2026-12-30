@@ -174,7 +174,7 @@ static size_t record(void)
         }
         if (spoke > 150 && quiet > QUIET_MS) break;
         if (!spoke && total > NOTHING_MS) break;
-        if (alarm_ringing()) return 0;
+        if (alarm_ringing() && !alarm_held()) return 0;   /* a ring begins: the question is dropped */
     }
     ESP_LOGI(TAG_WALL, "voice: a question of %d ms, %d of it a voice; the room %d, a voice above %d, loudest %d", total, spoke, ambient, loud, peak);
     return spoke > 150 ? n : 0;
@@ -256,10 +256,11 @@ static bool converse(char *conversation, size_t cn)
         api_free(&r);
         return false;
     }
-    char said[400] = "", audio[160] = "";
+    char said[400] = "", audio[160] = "", words[240] = "", here[400];
     bool more = false;
     cJSON *root = cJSON_ParseWithLength(r.body, r.len);
     if (root) {
+        jtext(root, "heard", words, sizeof words);
         jtext(root, "said", said, sizeof said);
         jtext(root, "audio", audio, sizeof audio);
         jtext(root, "conversation", conversation, cn);
@@ -267,6 +268,18 @@ static bool converse(char *conversation, size_t cn)
         cJSON_Delete(root);
     }
     api_free(&r);
+    ESP_LOGI(TAG_WALL, "voice: the words heard: \"%s\"", words);
+    /* "set a timer for ten minutes", "an alarm for seven", "stop": the family's timers and this display's alarms are
+       not Home Assistant's, which says so of the timers. Understood here from what it heard, and its answer is left. */
+    ui_lock();
+    bool mine = words[0] && alarm_by_voice(words, here, sizeof here);
+    ui_unlock();
+    if (mine) {
+        ESP_LOGI(TAG_WALL, "voice: answered here: %s", here);
+        say(here, 4000 + (int)strlen(here) * 70);
+        sound_beep(100);
+        return false;
+    }
     /* on the screen for as long as it takes to read, and at least as long as it is said */
     say(said[0] ? said : "Done.", 4000 + (int)strlen(said) * 70);
     if (audio[0]) play_answer(audio);
@@ -295,18 +308,26 @@ static void voice_task(void *arg)
             strlcpy(state, "Listening", sizeof state);
             int rms = read_chunk(chunk);
             /* the room: down to a quiet moment at once, up to a louder room slowly (a word is not the room) */
-            if (rms < ambient) ambient = (ambient * 3 + rms) / 4;
-            else ambient += (rms - ambient + 199) / 200;
-            if (alarm_ringing() || !VOICE_ON) continue;
+            if (alarm_ringing()) {
+                /* what rings is not the room */
+            } else if (rms < ambient) {
+                ambient = (ambient * 3 + rms) / 4;
+            } else {
+                ambient += (rms - ambient + 199) / 200;
+            }
+            if (!VOICE_ON) continue;
             if (wn->detect(wn_model, mono) != WAKENET_DETECTED) continue;
             heard++;
-            ESP_LOGI(TAG_WALL, "voice: heard the wake word");
+            ESP_LOGI(TAG_WALL, "voice: heard the wake word%s", alarm_ringing() ? " over what rings" : "");
         }
+        /* what rings keeps quiet while the question is heard ("stop", "snooze"), and rings on when it was not for it */
+        if (alarm_ringing()) alarm_hold(true);
         /* asked whatever the start page said it can: its own answer says why not, when it cannot.
            The wake word's memory is left as it is after one: its clean() falls over in this model. */
         char conversation[80] = "";
         for (int turn = 0; turn < TURNS && converse(conversation, sizeof conversation); turn++) {
         }
+        alarm_hold(false);
     }
 }
 

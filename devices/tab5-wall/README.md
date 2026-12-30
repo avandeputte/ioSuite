@@ -29,13 +29,21 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
 - **Touch:** tap an event for its details, tick a task done, tap a Home Assistant tile to switch it, tap the
   background for the next photo and the bar, whose Favorite makes the photo a favorite in ioPix. Add a task or an event with the
   on-screen keyboard.
-- **Timers and an alarm clock** on the board's speaker (four of each; alarms by weekday or once, snooze).
+- **Timers and an alarm clock** on the board's speaker (four of each; alarms by weekday or once, snooze). The
+  timers are the family's (the start page's kitchen timers, `/api/timers`): one started here counts down on every
+  start page and wall, one started elsewhere is here within seconds with who started it, and Stop where it rings
+  dismisses it everywhere. With no start page to take it, a timer is this display's alone.
 - **“Hey Jarvis”** on the Waveshare 7B (not on a revision 3 chip, not yet on the Tab5): say “Jarvis”, wait for the
   beep, and ask Home Assistant; the answer shows on the screen and is said on the speaker (one has to be plugged
   into the board's speaker header). The wake word is heard on the device, by Espressif's WakeNet; only the question
   after it is sent, to the start page, which passes it to Home Assistant's assistant (the start page's Settings ›
   Home page › Ask Home Assistant). Off until switched on in the display's Settings, where Ask now does the same
-  without the wake word and a line shows what the microphone hears.
+  without the wake word and a line shows what the microphone hears. Timers and alarms are understood on the display
+  from the words Home Assistant heard, since they are not Home Assistant's: "set a timer for ten minutes for the
+  pasta", "cancel the timer", "set an alarm for 6:45 a.m. on weekdays", "wake me up at seven tomorrow", "what
+  alarms are set", "cancel the seven o'clock alarm". What rings is stopped the same way: "Jarvis" is listened for
+  between its beeps, the ring keeps quiet for the question, and "stop" ends it ("snooze": a timer gets a minute
+  more, an alarm rings again later).
 - **The time** comes from the network: the time server the router's DHCP names, the internet's, the router itself,
   and the start page's feed until one of them answers. So after a power cut the clock is right, and alarms ring,
   as soon as the Wi-Fi and the start page are back, with or without the internet. The board keeps no time while it has no power.
@@ -108,7 +116,8 @@ never updates itself; `WALL_VERSION=1.2 idf.py build` gives it a version.
 | `main/ui_home.c`, `ui_home_thing.c`, `ui_home_choose.c` | the house's view (`/api/ha/display`): its tiles, one thing whole, and what the display shows chosen |
 | `main/home_icons.c` | the tiles' icons (Material Icons, Apache 2.0: `main/fonts/MaterialIcons-LICENSE.txt`), made by `tools/make_home_icons.py` |
 | `main/ui.c`, `ui_wall.c`, `ui_setup.c`, `ui_panels.c` | the screens (LVGL), laid out for 1280 × 720; `P()` brings each size to the board's screen |
-| `main/alarm.c` | timers, alarms, the sound |
+| `main/alarm.c` | timers (the family's, `/api/timers`), alarms, the sound, and what is asked of them by voice |
+| `main/words.c` | timers and alarms in the words heard: how long, for when, on which days (`tools/words_test.c` checks it on a PC) |
 | `main/voice.c` | “Jarvis”: the microphone, the wake word (its model packed into the app by `main/CMakeLists.txt`), the question sent and the answer played |
 | `main/power.c` | the battery's level (the Tab5's INA226) |
 | `main/wall_blend.h` | see-through drawing: the loops LVGL uses in place of its own |

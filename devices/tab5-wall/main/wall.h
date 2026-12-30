@@ -77,6 +77,10 @@ void settings_save_views(void);
 /** Listening for "Jarvis" (voice.c): 0 off, 1 on, 2 on and just starting. Kept beside the rest, as the views are. A 2
  *  read back at a start means the display stopped while the microphone was starting: it is then off, and says so. */
 extern uint8_t VOICE_ON;
+/** The day an alarm that rings once waits for, when that is not the next time its hour comes ("on Friday at seven",
+ *  by voice): the start of that day, seconds since 1970; 0: none. Kept beside the rest, as the views are. */
+extern uint32_t ALARM_DAY[ALARMS];
+void settings_save_days(void);
 extern bool VOICE_STOPPED;
 void settings_save_voice(void);
 
@@ -359,21 +363,42 @@ lv_color_t color_hex(uint32_t rgb);
 
 #define TIMERS 4
 
+/* A timer that runs. The timers are the family's (the start page's /api/timers): one started here counts down on
+ * every start page and wall, and one started there is here; with no start page to take it, a timer is this
+ * display's alone. */
 typedef struct {
     bool on;
     int64_t ends_ms;       /* esp_timer time it rings */
     int total_s;
     char label[24];
+    long id;               /* the start page's; 0: this display's alone, or not taken there yet */
+    char by[16];           /* who started it, when it was someone elsewhere */
+    int64_t put_ms;        /* esp_timer time it was started or changed here */
 } wall_timer_t;
 
 extern wall_timer_t TIMER[TIMERS];
 void alarm_start(void);
 void alarm_tick(void);           /* every second, holding the UI lock */
 int timer_add(int seconds, const char *label);
-void timer_cancel(int i);
+void timer_cancel(int i);        /* stopped, on every screen */
+void timer_more(int i, int seconds);
+bool timer_any(void);            /* one runs */
+/** The timer that runs is stopped, the soonest when there are several: by voice ("cancel the timer"). False: none. */
+bool timer_cancel_first(void);
 bool alarm_ringing(void);
+bool alarm_ring_timer(void);     /* what rings is a timer, not an alarm */
 void alarm_stop(void);
 void alarm_snooze(void);
+void alarm_more(void);           /* the timer that rings gets a minute more */
+/** What rings keeps quiet while the display listens ("Jarvis, stop" is to be heard), and rings on after. */
+void alarm_hold(bool on);
+bool alarm_held(void);
+/** An alarm by voice, in a place that is free (one that rings once and is off): its place, or -1 when none is.
+ *  in_days: for one that rings once, the day it rings counted from today. */
+int alarm_add(int hour, int minute, int days, int in_days, const char *label);
+/** What was heard after "Jarvis", when it is about a timer or an alarm (words.c): done here, and `said` is the
+ *  answer to show. False: the words are about something else, and Home Assistant's answer stands. Holding the UI lock. */
+bool alarm_by_voice(const char *heard, char *said, size_t n);
 /** The next alarm that is on: its time, or 0. */
 time_t alarm_next(void);
 void sound_beep(int ms);
