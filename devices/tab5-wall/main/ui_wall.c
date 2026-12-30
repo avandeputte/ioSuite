@@ -131,7 +131,10 @@ static void backdrop(void)
         if (is && lv_image_get_src(img[img_top]) != is) lv_image_set_src(img[img_top], is);
     }
     kit_show(dim, viewing && !far);
-    kit_far(far ? &far_mean[img_top] : NULL);
+    /* what a view's cards are drawn over; left as it was while no view shows, for telling the cards costs their
+     * views a laying out */
+    if (far) kit_far(&far_mean[img_top]);
+    else if (viewing) kit_far(NULL);
 }
 
 static void paint_sky(void)
