@@ -427,16 +427,29 @@ void feed_set_photo_favorite(bool on)
     }
 }
 
-static bool photo_setup(void)
+/* The JPEG engine is made when the board starts, not with the first photo. Its two lists for the chip's copying
+ * must be in the chip's own memory, and they are asked for in a way the part of it set aside for drivers does not
+ * answer (MALLOC_CAP_DEFAULT with MALLOC_CAP_DMA): once the screens' parts have filled the rest, there is no engine
+ * and no photo until the next start (seen on the 7B: "no memory for jpeg decode rxlink"). */
+static bool photo_engine(void)
 {
     if (jpeg) return true;
     jpeg_decode_engine_cfg_t ec = {.intr_priority = 0, .timeout_ms = 2000};
     if (jpeg_new_decoder_engine(&ec, &jpeg) != ESP_OK) {
+        jpeg = NULL;
         ESP_LOGE(TAG_WALL, "no JPEG engine");
         return false;
     }
+    return true;
+}
+
+static bool photo_setup(void)
+{
+    if (!photo_engine()) return false;
+    if (frame[1]) return true;
     jpeg_decode_memory_alloc_cfg_t oc = {.buffer_direction = JPEG_DEC_ALLOC_OUTPUT_BUFFER};
     for (int i = 0; i < 2; i++) {
+        if (frame[i]) continue;
         /* the engine works in 16-pixel blocks: room for the screen rounded up to them (600 rows: 608) */
         frame[i] = jpeg_alloc_decoder_mem(((WALL_W + 15) & ~15) * ((WALL_H + 15) & ~15) * 2, &oc, &frame_size);
         if (!frame[i]) {
@@ -640,6 +653,7 @@ void feed_init(void)
     FEED->every = 60;
     jobs = xQueueCreate(8, sizeof(job_t));
     xTaskCreatePinnedToCore(job_loop, "taps", 8192, NULL, 4, NULL, 1);
+    photo_engine();   /* while the chip's own memory has room for it */
 }
 
 void feed_start(void)

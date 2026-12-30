@@ -54,18 +54,24 @@ api_resp_t api_post_data(const char *path, const void *data, size_t len, const c
 }
 
 /* A connection to the start page is kept for the next call. Opening one is most of what a call costs: over https
- * the chip agrees on keys with the server, which is a second or so of its own time for every call. A light answers
- * a tap that much later, and the screen is slower meanwhile, for the tasks share the memory's speed. A task that
- * calls keeps its own connection, so no call waits behind another task's; the few that are kept go to whoever
- * called last. What the server has closed meanwhile shows when the next call gets no answer at all on it: that call
- * is made once more on a new connection. */
+ * the chip agrees on keys with the server, which is two seconds of its own time for every call (measured on the 7B:
+ * 2.0 to 2.4 s on a new connection, 10 to 150 ms on a kept one). A light answers a tap that much later, and the
+ * screen is slower meanwhile, for the tasks share the memory's speed. A task that calls keeps its own connection,
+ * so no call waits behind another task's; the few that are kept go to whoever called last. What the server has
+ * closed meanwhile shows when the next call gets no answer at all on it: that call is made once more on a new
+ * connection.
+ *
+ * A client is kept only with its connection open and its last answer read to the end. After anything else it is
+ * thrown away whole and the next call makes a new one, as every call did before: a client that has failed is never
+ * connected again. (A build that did, and took up the TLS session it had saved, wrote over the heap on the 7B at
+ * the first connection a server had closed.) */
 #define KEPT 4
 typedef struct {
     TaskHandle_t task;
     esp_http_client_handle_t h;
     char server[sizeof S.server];
     char type[48];      /* the answer's Content-Type, as it comes in */
-    bool open;          /* the last call left the connection open, its answer read to the end */
+    bool open;          /* the client is there, connected, its last answer read to the end */
     bool busy;
     int64_t used;
 } kept_t;
@@ -122,6 +128,43 @@ static void kept_give(kept_t *k, kept_t *mine)
     k->busy = false;
 }
 
+/* the client this call goes out on: the kept one, its connection open, or a new one; with the call's own headers */
+static esp_http_client_handle_t client_for(kept_t *k, const char *server, const char *url, esp_http_client_method_t m,
+                                           int timeout_ms, const char *authorization, const char *ctype)
+{
+    if (k->h && (!k->open || strcmp(k->server, server))) kept_drop(k);   /* nothing of another address either */
+    if (!k->h) {
+        esp_http_client_config_t c = {
+            .url = url,
+            .method = m,
+            .timeout_ms = timeout_ms,
+            .buffer_size = 4096,
+            .buffer_size_tx = 2048,
+            .crt_bundle_attach = esp_crt_bundle_attach,
+            .max_redirection_count = 3,
+            .user_agent = "ioWall " BOARD_NAME,
+            .keep_alive_enable = true,
+            .keep_alive_idle = 30,
+            .event_handler = on_http,
+            .user_data = k,
+        };
+        k->h = esp_http_client_init(&c);
+        k->open = false;
+        if (!k->h) return NULL;
+        strlcpy(k->server, server, sizeof k->server);
+    } else {
+        esp_http_client_set_url(k->h, url);
+        esp_http_client_set_method(k->h, m);
+        esp_http_client_set_timeout_ms(k->h, timeout_ms);
+    }
+    if (authorization) esp_http_client_set_header(k->h, "Authorization", authorization);
+    else esp_http_client_delete_header(k->h, "Authorization");
+    esp_http_client_set_header(k->h, "Accept", "application/json, image/jpeg, audio/wav");
+    if (ctype) esp_http_client_set_header(k->h, "Content-Type", ctype);
+    else esp_http_client_delete_header(k->h, "Content-Type");
+    return k->h;
+}
+
 static api_resp_t request(const char *method, const char *path, const void *body, int blen, const char *ctype,
                           size_t max, const char *base, const char *authorization, int timeout_ms)
 {
@@ -143,58 +186,27 @@ static api_resp_t request(const char *method, const char *path, const void *body
     bool post = !strcmp(method, "POST");
     esp_http_client_method_t m = post ? HTTP_METHOD_POST : !strcmp(method, "PUT") ? HTTP_METHOD_PUT : !strcmp(method, "DELETE") ? HTTP_METHOD_DELETE : HTTP_METHOD_GET;
     kept_t own, *k = kept_take(&own);
-    if (k->h && strcmp(k->server, server)) kept_drop(k);   /* another address: nothing of the old one */
-    if (!k->h) {
-        esp_http_client_config_t c = {
-            .url = url,
-            .method = m,
-            .timeout_ms = timeout_ms,
-            .buffer_size = 4096,
-            .buffer_size_tx = 2048,
-            .crt_bundle_attach = esp_crt_bundle_attach,
-            .max_redirection_count = 3,
-            .user_agent = "ioWall " BOARD_NAME,
-            .keep_alive_enable = true,
-            .keep_alive_idle = 30,
-            .event_handler = on_http,
-            .user_data = k,
-#if CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS
-            .save_client_session = true,   /* and a new connection to the same server agrees on keys the short way */
-#endif
-        };
-        k->h = esp_http_client_init(&c);
-        k->open = false;
-        strlcpy(k->server, server, sizeof k->server);
-    } else {
-        esp_http_client_set_url(k->h, url);
-        esp_http_client_set_method(k->h, m);
-        esp_http_client_set_timeout_ms(k->h, timeout_ms);
-    }
-    esp_http_client_handle_t h = k->h;
-    if (!h) {
-        r.status = -1;
-        strlcpy(r.why, "Out of memory", sizeof r.why);
-        kept_give(k, &own);
-        return r;
-    }
     char auth[200];
-    if (authorization) {
-        esp_http_client_set_header(h, "Authorization", authorization);
-    } else if (!base && S.token[0]) {
+    const char *as = authorization;
+    if (!as && !base && S.token[0]) {
         snprintf(auth, sizeof auth, "Bearer %s", S.token);
-        esp_http_client_set_header(h, "Authorization", auth);
-    } else {
-        esp_http_client_delete_header(h, "Authorization");
+        as = auth;
     }
-    esp_http_client_set_header(h, "Accept", "application/json, image/jpeg, audio/wav");
-    if (body) esp_http_client_set_header(h, "Content-Type", ctype);
-    else esp_http_client_delete_header(h, "Content-Type");
 
     /* the request out and the answer's first lines in; once more, on a new connection, when a kept one was dead */
+    esp_http_client_handle_t h;
     int64_t clen = -1;
-    bool kept_one = k->open;
+    bool kept_one = false;
     for (int go = 0;; go++) {
+        h = client_for(k, server, url, m, timeout_ms, as, body ? ctype : NULL);
+        if (!h) {
+            r.status = -1;
+            strlcpy(r.why, "Out of memory", sizeof r.why);
+            kept_give(k, &own);
+            return r;
+        }
         bool was_open = k->open;
+        if (go == 0) kept_one = was_open;
         const char *failed = NULL;
         bool late = false;   /* the server was reached and did not answer in time: asking again would ask twice */
         k->type[0] = 0;
@@ -218,9 +230,10 @@ static api_resp_t request(const char *method, const char *path, const void *body
             }
         }
         if (!failed) break;
-        esp_http_client_close(h);
+        kept_drop(k);
         if (was_open && !late && go == 0) {
             r.why[0] = 0;
+            r.status = 0;
             continue;
         }
         r.status = -1;
@@ -228,8 +241,10 @@ static api_resp_t request(const char *method, const char *path, const void *body
         kept_give(k, &own);
         return r;
     }
+    bool hopped = false;   /* the connection is to wherever the start page sent us: not one to keep */
     /* a redirect on a GET: follow it (esp_http_client_open does not by itself) */
     for (int hop = 0; hop < 3 && (r.status == 301 || r.status == 302 || r.status == 303 || r.status == 307 || r.status == 308) && !post; hop++) {
+        hopped = true;
         esp_http_client_set_redirection(h);
         esp_http_client_close(h);
         k->type[0] = 0;
@@ -244,7 +259,7 @@ static api_resp_t request(const char *method, const char *path, const void *body
     if (!r.body) {
         r.status = -1;
         strlcpy(r.why, "Out of memory", sizeof r.why);
-        esp_http_client_close(h);
+        kept_drop(k);
         kept_give(k, &own);
         return r;
     }
@@ -277,8 +292,8 @@ static api_resp_t request(const char *method, const char *path, const void *body
         }
     }
     r.body[r.len] = 0;
-    if (whole && r.status > 0 && r.status < 300) k->open = true;
-    else esp_http_client_close(h);
+    if (whole && !hopped && r.status > 0 && r.status < 300) k->open = true;
+    else kept_drop(k);
     if (!strncmp(wall_version(), "pr", 2)) {
         /* a build that measures itself says what each call took */
         char what[48];
