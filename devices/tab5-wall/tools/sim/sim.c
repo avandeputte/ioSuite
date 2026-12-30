@@ -778,11 +778,11 @@ int main(int argc, char **argv)
         if (i == 0) {
             /* the calendar: a day tapped, the month after and the one after that, a day of the month before it,
                an event opened, one added for a day of the month, and back to the weeks from this one */
-            int cw = (WALL_W - 2 * P(48) - P(336) - P(22)) / 7, top = P(150) + P(24), ch = (WALL_H - P(150) - P(56) - P(24)) / 5;
+            int cw = (WALL_W - 2 * P(48)) / 7, top = P(150) + P(24), ch = (WALL_H - P(150) - P(56) - P(24)) / 5;
             tap(P(48) + 6 * cw + cw / 2, top + ch / 2);          /* Saturday the 28th */
             run(300);
             shot("month-day");
-            if (!find_text("Saturday, November 28", 0)) printf("!!! the day tapped is not the one in full\n");
+            if (!kit_panel_open() || !find_text("Saturday, November 28", 0)) printf("!!! the day tapped does not open\n");
             if (tap_text("Swim meet", 0, 0)) {
                 run(400);
                 shot("month-event");
@@ -801,7 +801,11 @@ int main(int argc, char **argv)
             ch = (WALL_H - P(150) - P(56) - P(24)) / 6;
             tap(P(48) + 4 * cw + cw / 2, top + ch / 2);          /* Thursday, December 31: the month before */
             run(400);
-            if (strcmp(ui_month_title(), "December 2026") || !find_text("New Year's Eve", 0)) printf("!!! a day of the month before does not turn to it\n");
+            if (strcmp(ui_month_title(), "December 2026")) printf("!!! a day of the month before does not turn to it\n");
+            ch = (WALL_H - P(150) - P(56) - P(24)) / 5;
+            tap(P(48) + 4 * cw + cw / 2, top + 4 * ch + ch / 2);   /* and there it opens */
+            run(400);
+            if (!find_text("New Year's Eve", 0)) printf("!!! the day does not say what is on it\n");
             if (tap_text("Add an event", 0, 0)) {
                 run(500);
                 shot("month-add");
@@ -815,7 +819,7 @@ int main(int argc, char **argv)
             shot("month-back");
             tap_text("Today", 0, 0);
             run(400);
-            if (!find_text("Monday, November 23", 0)) printf("!!! Today does not go back to today\n");
+            if (strcmp(ui_month_title(), "Nov 22 – Dec 26")) printf("!!! Today goes to %s\n", ui_month_title());
         }
     }
     report("a swipe back to the wall");

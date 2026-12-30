@@ -1,6 +1,5 @@
 /* The calendar by the week and the month: weeks of days with what is on each and whose it is (an initial in the
- * person's colour), the day tapped at the right with its events in full and what comes after it, and an event added
- * for that day. It opens on the five weeks from this one, since a wall is looked at for what is coming; the arrows
+ * person's colour), as wide as the view. A tap on a day opens it: its events in full, and an event added for it. It opens on the five weeks from this one, since a wall is looked at for what is coming; the arrows
  * beside its name turn to whole months. The days come from the start page's /api/wall/days, six weeks at a time.
  *
  * The weeks are one object that draws its own days (some forty of them, each with a number and up to three events):
@@ -20,10 +19,9 @@
 #define INK lv_color_hex(0x14181f)
 
 #define GRID_DAYS 42    /* six weeks: what is asked for at a time */
-#define DAY_CAP 16      /* as many events of a day as the list beside the weeks has */
+#define DAY_CAP 16      /* as many events of a day as it is opened with */
 #define LINES 3         /* and as many as a day of the weeks has room for, at most */
 #define FRESH_S 300     /* the weeks on screen are asked for again this often */
-#define NEXT_MOST 8     /* events coming up, under the day's own */
 
 /* six weeks of the calendar as the start page gave them */
 typedef struct {
@@ -74,7 +72,9 @@ static int today, picked;            /* days since 1970 */
 static int mon_y, mon_m;             /* the month on screen; mon_y 0: the five weeks from this one */
 static int g_start, g_weeks;         /* the weeks on screen: their first day, how many */
 static int cw, ch, hh, lines, pitch; /* a day's width and height, the weekdays' line, events a day and from one to the next */
-static lv_obj_t *root, *grid, *list, *bar, *today_btn;
+static lv_obj_t *root, *grid, *bar, *today_btn;
+static lv_obj_t *day_list;   /* the day opened: what its panel lists */
+static lv_obj_t *note;       /* over the weeks while the start page has not said what is on them */
 static char title[40];
 
 static const char *MON[] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
@@ -305,8 +305,7 @@ static void on_grid_draw(lv_event_t *e)
         if (c.x2 < layer->_clip_area.x1 || c.x1 > layer->_clip_area.x2 || c.y2 < layer->_clip_area.y1 || c.y1 > layer->_clip_area.y2) continue;
         const cell_t *cl = &CELL[i];
         int day = g_start + i;
-        if (day == picked) kit_draw_glass(layer, lv_color_white(), LV_OPA_30, P(12), c.x1, c.y1, lv_area_get_width(&c), lv_area_get_height(&c));
-        else kit_draw_glass(layer, lv_color_black(), cl->in ? 115 : 51, P(12), c.x1, c.y1, lv_area_get_width(&c), lv_area_get_height(&c));
+        kit_draw_glass(layer, lv_color_black(), cl->in ? 115 : 51, P(12), c.x1, c.y1, lv_area_get_width(&c), lv_area_get_height(&c));
         int x = c.x1 + CELL_PAD, y = c.y1 + P(3), w = lv_area_get_width(&c) - 2 * CELL_PAD;
         const lv_font_t *fn = cl->bold ? F_NUM_B : F_NUM;
         if (day == today) {
@@ -364,23 +363,22 @@ static void on_event(lv_event_t *e)
     ui_open_event(&OPEN);
 }
 
-/* an event of the day tapped, or one coming up with its day: what, when and where, and whose */
-static void event_row(const cJSON *o, const char *on)
+/* an event of the day opened: what, when and where, and whose */
+static void event_row(lv_obj_t *list, const cJSON *o)
 {
-    bool small = on != NULL;
     feed_event(o, &EV);
     lv_obj_t *r = box(list);
     lv_obj_set_width(r, lv_pct(100));
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(r, P(12), 0);
-    lv_obj_set_style_pad_ver(r, P(small ? 3 : 6), 0);
+    lv_obj_set_style_pad_column(r, P(14), 0);
+    lv_obj_set_style_pad_ver(r, P(6), 0);
     lv_obj_set_style_radius(r, P(12), 0);
     lv_obj_set_style_bg_color(r, lv_color_white(), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(r, LV_OPA_20, LV_STATE_PRESSED);
     lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(r, on_event, LV_EVENT_SHORT_CLICKED, (void *)o);
     lv_obj_t *b = box(r);
-    lv_obj_set_size(b, P(5), P(small ? 38 : 46));
+    lv_obj_set_size(b, P(5), P(52));
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(b, EV.has_color ? color_hex(EV.color) : ACCENT, 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
@@ -388,82 +386,59 @@ static void event_row(const cJSON *o, const char *on)
     lv_obj_t *c = box(r);
     lv_obj_set_flex_grow(c, 1);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(c, P(small ? 2 : 4), 0);
-    line(c, font_text(small ? 22 : 26), TEXT, EV.title);
+    lv_obj_set_style_pad_row(c, P(4), 0);
+    line(c, font_text(28), TEXT, EV.title);
     char when[160] = "", t[24];
-    if (small) strlcpy(when, on, sizeof when);
     if (EV.all_day) {
-        if (!small) strlcpy(when, "All day", sizeof when);
+        strlcpy(when, "All day", sizeof when);
     } else {
-        if (when[0]) strlcat(when, "  ·  ", sizeof when);
-        fmt_time(t, sizeof t, EV.s);
-        strlcat(when, t, sizeof when);
-        if (!small && EV.e > EV.s) {
+        fmt_time(when, sizeof when, EV.s);
+        if (EV.e > EV.s) {
             fmt_time(t, sizeof t, EV.e);
             strlcat(when, " – ", sizeof when);
             strlcat(when, t, sizeof when);
         }
     }
-    if (!small && EV.place[0]) {
-        if (when[0]) strlcat(when, "  ·  ", sizeof when);
+    if (EV.place[0]) {
+        strlcat(when, "  ·  ", sizeof when);
         strlcat(when, EV.place, sizeof when);
     }
-    if (when[0]) line(c, font_text(small ? 18 : 20), DIM, when);
-    kit_badges(c, &EV, small ? 14 : 16);
+    line(c, font_text(22), DIM, when);
+    kit_badges(c, &EV, 16);
 }
 
-static lv_obj_t *head_lbl, *date_lbl, *add_btn;
+static void on_add(lv_event_t *e) { ui_open_add_on(picked - today); }
+static void on_day_gone(lv_event_t *e) { day_list = NULL; }
 
-static void fill_list(void)
+/* The day tapped, opened: its events in full, each to open, and one more to add. Again when the start page has
+ * said something else of it, for its rows hold what the start page said before. */
+static void open_day(void)
 {
-    if (!list) return;
-    lv_obj_clean(list);
-    lv_obj_scroll_to_y(list, 0, LV_ANIM_OFF);
-    char key[40], head[48], full[64];
-    int y, m, d;
-    key_of(picked, key, sizeof key);
-    fmt_day_head(head, sizeof head, key);
-    day_of(picked, &y, &m, &d);
-    snprintf(full, sizeof full, "%s, %s %d", WDAY[wday_of(picked)], MON[m - 1], d);
-    kit_set_text(head_lbl, head);
-    kit_set_text(date_lbl, full);
-    kit_show(add_btn, FEED->can_add_event && picked >= today);
     span_t *s = span();
     int i = picked - s->start;
-    if (!s->j) {
-        lv_obj_t *l = kit_label(list, font_text(22), DIM, s->why[0] ? s->why : "Asking the start page…");
-        lv_obj_set_width(l, lv_pct(100));
-        return;
+    if (!s->j || i < 0 || i >= GRID_DAYS) return;
+    char title[64];
+    int y, m, d;
+    day_of(picked, &y, &m, &d);
+    snprintf(title, sizeof title, "%s, %s %d", WDAY[wday_of(picked)], MON[m - 1], d);
+    day_list = kit_panel(title, P(820), P(600));
+    lv_obj_add_event_cb(day_list, on_day_gone, LV_EVENT_DELETE, NULL);
+    lv_obj_set_style_pad_row(day_list, P(8), 0);
+    if (FEED->can_add_event && picked >= today) {
+        /* beside the cross, where it stays while the day's events scroll */
+        lv_obj_t *add = kit_button(lv_obj_get_child(kit_panel_card(), 0), "Add an event", on_add, NULL, false);
+        lv_obj_set_height(add, P(60));
+        lv_obj_align(add, LV_ALIGN_RIGHT_MID, -P(80), 0);
     }
-    if (i < 0 || i >= GRID_DAYS) return;
-    if (!s->n[i]) lv_obj_set_style_margin_top(line(list, font_text(24), DIM, picked == today ? "Nothing more today" : "Nothing on"), P(8), 0);
-    for (int k = 0; k < s->n[i]; k++) event_row(s->ev[i][k], NULL);
-    /* and what comes after it, each event once */
-    const cJSON *seen[DAY_CAP + NEXT_MOST];
-    int nseen = 0, next = 0;
-    for (int k = 0; k < s->n[i]; k++) seen[nseen++] = s->ev[i][k];
-    for (int at = i + 1; at < GRID_DAYS && next < NEXT_MOST; at++) {
-        for (int k = 0; k < s->n[at] && next < NEXT_MOST; k++) {
-            bool had = false;
-            for (int q = 0; q < nseen; q++) had |= seen[q] == s->ev[at][k];
-            if (had) continue;
-            seen[nseen++] = s->ev[at][k];
-            if (!next++) {
-                lv_obj_t *l = kit_label(list, font_bold(16), DIM, "COMING UP");
-                lv_obj_set_style_pad_top(l, P(14), 0);
-            }
-            key_of(s->start + at, key, sizeof key);
-            fmt_day_head(head, sizeof head, key);
-            event_row(s->ev[at][k], head);
-        }
-    }
+    if (!s->n[i]) line(day_list, font_text(26), DIM, picked == today ? "Nothing more today" : "Nothing on");
+    for (int k = 0; k < s->n[i]; k++) event_row(day_list, s->ev[i][k]);
 }
 
 /* ------------------------------------------------------------------ the whole */
 
 static void show_today_btn(void)
 {
-    if (today_btn) kit_show(today_btn, mon_y || picked != today);
+    if (today_btn) kit_show(today_btn, mon_y != 0);
 }
 
 static void on_grid_tap(lv_event_t *e)
@@ -477,7 +452,7 @@ static void on_grid_tap(lv_event_t *e)
     if (p.y < a.y1 + hh || p.x < a.x1) return;
     int col = (p.x - a.x1) / cw, row = (p.y - a.y1 - hh) / ch;
     if (col > 6 || row >= g_weeks) return;
-    int was = picked, y, m, d;
+    int y, m, d;
     picked = g_start + row * 7 + col;
     day_of(picked, &y, &m, &d);
     if (mon_y && (y != mon_y || m != mon_m)) {   /* a day of the month before or after: that month */
@@ -486,26 +461,16 @@ static void on_grid_tap(lv_event_t *e)
         ui_month_turned();
         return;
     }
-    lv_area_t c;
-    if (was >= g_start && was < g_start + g_weeks * 7) {
-        cell_area(&c, was - g_start);
-        lv_obj_invalidate_area(grid, &c);
-    }
-    cell_area(&c, picked - g_start);
-    lv_obj_invalidate_area(grid, &c);
-    fill_list();
-    show_today_btn();
+    open_day();
 }
 
-static void on_add(lv_event_t *e) { ui_open_add_on(picked - today); }
-
-static void on_root_gone(lv_event_t *e) { root = grid = list = head_lbl = date_lbl = add_btn = NULL; }
+static void on_root_gone(lv_event_t *e) { root = grid = note = NULL; }
 
 static void fill(void)
 {
     if (!root) return;
     lv_obj_clean(root);
-    grid = list = head_lbl = date_lbl = add_btn = NULL;
+    grid = note = NULL;
     show_today_btn();
     if (!clock_is_set()) {
         lv_obj_t *l = kit_label(root, font_text(30), DIM, "The clock is not set yet");
@@ -513,9 +478,9 @@ static void fill(void)
         return;
     }
     lv_obj_update_layout(root);
-    int W = lv_obj_get_width(root), H = lv_obj_get_height(root), sw = P(336), gw = W - sw - P(22);
+    int W = lv_obj_get_width(root), H = lv_obj_get_height(root);
     hh = lv_font_get_line_height(F_WD) + P(4);
-    cw = gw / 7;
+    cw = W / 7;
     ch = (H - hh) / g_weeks;
     /* as many events a day as its height has room for, their lines a little closer when that makes room for one more */
     int room = ch - 2 * CELL_GAP - P(3) - lv_font_get_line_height(F_NUM) - P(1) - P(2), ev_h = lv_font_get_line_height(F_EV);
@@ -530,30 +495,17 @@ static void fill(void)
     lv_obj_remove_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(grid, on_grid_draw, LV_EVENT_DRAW_MAIN, NULL);
     lv_obj_add_event_cb(grid, on_grid_tap, LV_EVENT_SHORT_CLICKED, NULL);
-    /* the day tapped, in full, and under it what comes after */
-    lv_obj_t *sheet = box(root);
-    lv_obj_set_size(sheet, sw, H);
-    lv_obj_set_pos(sheet, W - sw, 0);
-    lv_obj_set_style_radius(sheet, P(18), 0);
-    lv_obj_add_style(sheet, kit_glass(lv_color_black(), 115), 0);
-    lv_obj_set_style_pad_all(sheet, P(16), 0);
-    lv_obj_set_flex_flow(sheet, LV_FLEX_FLOW_COLUMN);
-    head_lbl = line(sheet, font_bold(32), TEXT, "");
-    date_lbl = line(sheet, font_text(20), DIM, "");
-    list = lv_obj_create(sheet);
-    lv_obj_remove_style_all(list);
-    lv_obj_set_width(list, lv_pct(100));
-    lv_obj_set_flex_grow(list, 1);
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(list, P(6), 0);
-    lv_obj_set_style_margin_top(list, P(10), 0);
-    lv_obj_set_scroll_dir(list, LV_DIR_VER);
-    lv_obj_remove_flag(list, LV_OBJ_FLAG_CLICKABLE);
-    add_btn = kit_button(sheet, "Add an event", on_add, NULL, false);
-    lv_obj_set_size(add_btn, lv_pct(100), P(60));
-    lv_obj_set_style_margin_top(add_btn, P(10), 0);
-    lv_obj_set_style_text_font(lv_obj_get_child(add_btn, 0), font_bold(22), 0);
-    fill_list();
+    /* until the start page has said what is on these weeks: that it is asked, or why it did not say */
+    span_t *s = span();
+    if (!s->j) {
+        note = kit_label(root, font_text(24), DIM, s->why[0] ? s->why : "Asking the start page…");
+        lv_obj_set_style_bg_color(note, lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(note, LV_OPA_70, 0);
+        lv_obj_set_style_radius(note, P(14), 0);
+        lv_obj_set_style_pad_hor(note, P(22), 0);
+        lv_obj_set_style_pad_ver(note, P(12), 0);
+        lv_obj_center(note);
+    }
 }
 
 static void ask(span_t *s);
@@ -677,11 +629,13 @@ static void fetch(void *arg)
                 if (grid && s == span()) {
                     lay_cells();
                     lv_obj_invalidate(grid);
-                    fill_list();
+                    if (note) lv_obj_delete(note);
+                    note = NULL;
                 }
+                if (day_list && s == span()) open_day();   /* its rows held the old answer */
             }
-        } else if (said && !s->j && list && s == span()) {
-            fill_list();
+        } else if (said && !s->j && root && s == span()) {
+            fill();
         }
     }
     ui_unlock();

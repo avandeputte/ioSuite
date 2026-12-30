@@ -19,8 +19,8 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
   three minutes goes back to the wall.
 - **The calendar:** the five weeks from this one, each day with what is on it and whose it is (an initial in the
   person's colour, the calendar's colour for an event of nobody's). The arrows beside its name turn to whole months,
-  Today comes back. A tap on a day shows it in full at the right, with what comes after it; a tap on an event opens
-  it, and Add an event adds one for that day (`/api/wall/days`, six weeks at a time).
+  Today comes back. A tap on a day opens it, with its events in full; a tap on an event opens it, and Add an event
+  adds one for that day (`/api/wall/days`, six weeks at a time).
 - **The weather:** now, with what it feels like, and the day's facts (high, low, wind, humidity, UV, air, sunrise,
   sunset); the next twelve hours as a line with the chance of rain under it; the coming days with how far each
   one's temperature goes within the week's; the warnings in force (`/api/weather`).
