@@ -10,6 +10,7 @@
 #include "src/draw/lv_draw_private.h"
 #include "src/draw/sw/blend/lv_draw_sw_blend_private.h"
 #include "wall.h"
+#include "ui_home.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -186,6 +187,7 @@ static char *slurp(const char *name, size_t *len)
 
 int sim_requests;
 const char *sim_feed_file = "feed.json";
+const char *sim_home_file = "ha-display.json";
 api_resp_t api_request_auth(const char *method, const char *path, const char *body, size_t max, const char *base, const char *authorization)
 {
     api_resp_t r = {0};
@@ -200,7 +202,17 @@ api_resp_t api_request_auth(const char *method, const char *path, const char *bo
         if (q) *q = 0;
         strcat(name, ".json");
     }
-    if (!strcmp(method, "POST")) { r.status = 200; r.body = strdup("{}"); r.len = 2; return r; }
+    /* the house: what this display shows (the same after it is chosen anew), the rooms, one room */
+    else if (!strcmp(path, "/api/ha/display")) strcpy(name, sim_home_file);
+    else if (!strcmp(path, "/api/ha/rooms")) strcpy(name, "ha-rooms.json");
+    else if (!strncmp(path, "/api/ha/rooms/", 14)) {
+        snprintf(name, sizeof name, "ha-room-%s", path + 14);
+        char *q = strchr(name, '?');
+        if (q) *q = 0;
+        strcat(name, ".json");
+    }
+    if (!strcmp(method, "PUT") && !strcmp(path, "/api/ha/display")) sim_home_file = "ha-display.json";
+    if (!strcmp(method, "POST") || !strcmp(path, "/api/ha/taps")) { r.status = 200; r.body = strdup("{}"); r.len = 2; return r; }
     r.body = name[0] ? slurp(name, &r.len) : NULL;
     r.status = r.body ? 200 : 404;
     if (!r.body) { r.body = strdup(""); strcpy(r.why, "The start page answered 404"); }
@@ -367,6 +379,48 @@ static void center(lv_obj_t *o, int *x, int *y)
     lv_obj_get_coords(o, &a);
     *x = (a.x1 + a.x2) / 2;
     *y = (a.y1 + a.y2) / 2;
+}
+
+/* the label that says this, in a panel before the screen under it; nth: the one after that many others */
+static lv_obj_t *find_text(const char *text, int nth)
+{
+    lv_obj_t *tops[2] = {kit_panel_open() ? kit_panel_layer() : lv_layer_top(), lv_screen_active()};
+    for (int t = 0; t < 2; t++) {
+        lv_obj_t *l;
+        for (int i = 0;; i++) {
+            int skip = i;
+            if (!(l = find_in(tops[t], &lv_label_class, &skip))) break;
+            if (!strcmp(lv_label_get_text(l), text) && nth-- == 0) return l;
+        }
+    }
+    return NULL;
+}
+
+/* a tap on it, or beside it by so much; said when there is no such label, for the script counts on it */
+static bool tap_text(const char *text, int nth, int dx)
+{
+    lv_obj_t *l = find_text(text, nth);
+    if (!l) {
+        printf("!!! no \"%s\" to tap\n", text);
+        return false;
+    }
+    int x, y;
+    center(l, &x, &y);
+    tap(x + dx, y);
+    return true;
+}
+
+/* the corner of a Home tile, where the rest of its thing opens: to the right of its name, at the tile's edge */
+static void tap_corner(const char *name)
+{
+    lv_obj_t *l = find_text(name, 0);
+    if (!l) {
+        printf("!!! no tile \"%s\"\n", name);
+        return;
+    }
+    lv_area_t a;
+    lv_obj_get_coords(l, &a);
+    tap(a.x1 - P(54) + P(285) - P(34), (a.y1 + a.y2) / 2);
 }
 
 static void new_photo(void)
@@ -540,28 +594,125 @@ int main(int argc, char **argv)
     reset();
     drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
     run(1500);
-    report("a swipe to the first view");
-    shot("view-calendar");
-    for (int i = 0; i < 5; i++) {
+    report("a swipe to the first view: the house");
+    shot("view-home");
+
+    /* the house: a light tapped, a tile's slider, a thing whole (a purifier, a thermostat, a light, a blind), and
+     * what the display shows chosen anew */
+    reset();
+    tap_text("Counter", 0, 0);
+    run(300);
+    report("a light tapped");
+    reset();
+    {
+        lv_obj_t *sl = find(&lv_slider_class, 0);
+        if (sl) {
+            lv_area_t a;
+            lv_obj_get_coords(sl, &a);
+            drag(a.x1 + (a.x2 - a.x1) * 7 / 10, (a.y1 + a.y2) / 2, a.x1 + (a.x2 - a.x1) / 4, (a.y1 + a.y2) / 2, 300);
+            run(300);
+            report("a light's brightness dragged");
+        }
+    }
+    shot("home-tapped");
+    reset();
+    drag(WALL_W / 2, WALL_H - P(160), WALL_W / 2, P(260), 300);
+    run(1200);
+    report("the house scrolled");
+    shot("home-scrolled");
+    drag(WALL_W / 2, P(260), WALL_W / 2, WALL_H - P(60), 300);
+    run(1200);
+    reset();
+    tap_corner("Purifier");
+    run(400);
+    report("a purifier opens");
+    shot("home-purifier");
+    drag(WALL_W / 2, WALL_H - P(160), WALL_W / 2, P(200), 300);
+    run(1000);
+    shot("home-purifier-scrolled");
+    kit_close_panel();
+    run(200);
+    reset();
+    tap_text("Thermostat", 0, 0);
+    run(400);
+    report("the thermostat opens");
+    shot("home-thermostat");
+    tap_text("+", 0, 0);
+    run(300);
+    tap_text("Cool", 0, 0);
+    run(300);
+    shot("home-thermostat-set");
+    kit_close_panel();
+    run(200);
+    tap_corner("Lamp");
+    run(400);
+    shot("home-light");
+    kit_close_panel();
+    run(200);
+    tap_corner("Blind");
+    run(400);
+    shot("home-blind");
+    kit_close_panel();
+    run(200);
+    reset();
+    tap_text("Choose", 0, 0);
+    run(400);
+    report("Choose opens");
+    shot("home-choose");
+    reset();
+    tap_text("Single things", 1, 0);
+    run(400);
+    report("a room's things");
+    shot("home-room");
+    tap_text("On this display", 2, 0);
+    run(300);
+    tap_text("A tap switches it", 0, 0);
+    run(300);
+    drag(WALL_W / 2, WALL_H - P(160), WALL_W / 2, P(200), 300);
+    run(1000);
+    shot("home-room-scrolled");
+    tap_text("All rooms", 0, 0);
+    run(400);
+    shot("home-choose-again");
+    tap_text("Single things", 3, 0);
+    run(400);
+    shot("home-no-room");
+    kit_close_panel();
+    run(200);
+    /* a display that shows nothing yet */
+    sim_home_file = "ha-display-empty.json";
+    ui_home_fetch(NULL);
+    run(300);
+    shot("home-empty");
+    sim_home_file = "ha-display.json";
+    ui_home_fetch(NULL);
+    run(300);
+
+    for (int i = 0; i < VIEWS && ui_views_showing(); i++) {
         reset();
         drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
         run(1500);
+        if (!ui_views_showing()) break;
         char name[40];
         snprintf(name, sizeof name, "a swipe to view %d", i + 2);
         report(name);
         snprintf(name, sizeof name, "view-%d", i + 2);
         shot(name);
     }
+    report("a swipe back to the wall");
+    shot("wall-again");
+    reset();
+    drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
+    run(1500);
+    drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
+    run(1500);
     reset();
     fetch_once();
     views_poll();
     run(300);
     report("a feed while a view shows");
-    reset();
-    drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
-    run(1500);
-    report("a swipe back to the wall");
-    shot("wall-again");
+    ui_views_home();
+    run(300);
 
     reset();
     new_photo();

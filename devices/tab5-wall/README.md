@@ -11,11 +11,21 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
   with their places ("6:00 PM Dinner @ Nan Xiang Dumpling") and the week's (a tap on Week), birthdays,
   today's tasks, Home Assistant tiles, and ioPix photos behind it all (or a sky, or black: the start page's wall
   setting).
-- **Views a swipe away:** swipe left or right on the wall for the calendar's coming days, today's tasks, the papers
-  to renew and the weather, each over the photo, darkened. Money and health are never on a wall display, not even as
-  views to turn on: whoever walks by reads a wall. They are the start page's TRMNL screens (`/api/trmnl/<screen>`), so a view is there when
+- **Views a swipe away:** swipe left or right on the wall for the house, the calendar's coming days, today's tasks,
+  the papers to renew and the weather, each over the photo, darkened. Money and health are never on a wall display, not even as
+  views to turn on: whoever walks by reads a wall. All but the house are the start page's TRMNL screens (`/api/trmnl/<screen>`), so a view is there when
   the person signed in may see its app. Settings on the device chooses which are swiped to; a view left alone for
   three minutes goes back to the wall.
+- **The house (Home):** the Home Assistant things chosen for this display, a tile each, under their rooms' names: a
+  tap switches a light, a switch or a fan and runs a scene; a light's tile has its brightness and a fan's its speed,
+  a thermostat's − and +, a blind's Open, Stop and Close. The corner of a tile opens the thing whole: a
+  thermostat's modes, presets, fan and range, a light's white and color, a blind's position and tilt, a purifier's
+  speed, modes and swing, a vacuum, and what else its device has in Home Assistant (a child lock, a filter). A media
+  player is a tile that says how it is, and no more. **Choose**, beside the view's name, picks what the display
+  shows: rooms whole, which are Home Assistant's own areas and go on following them, and single things from any
+  room or from none, so a display between two rooms has things of both. The start page keeps the choice for the
+  display (`/api/ha/display`), and switches only what an admin chose for a display; a lock or a blind only where the
+  admin, signed in on the display, lit "A tap switches it".
 - **Touch:** tap an event for its details, tick a task done, tap a Home Assistant tile to switch it, tap the
   background for the next photo and the bar, whose Favorite makes the photo a favorite in ioPix. Add a task or an event with the
   on-screen keyboard.
@@ -95,6 +105,8 @@ never updates itself; `WALL_VERSION=1.2 idf.py build` gives it a version.
 | `main/api.c` | HTTP to the start page with the device's app password |
 | `main/feed.c` | `/api/wall/feed` every minute, the photos (`/api/wall/photo/<id>.jpg`, the P4's JPEG decoder), taps |
 | `main/ui_views.c` | the views beside the wall (`/api/trmnl/<screen>`) and the swipe between them |
+| `main/ui_home.c`, `ui_home_thing.c`, `ui_home_choose.c` | the house's view (`/api/ha/display`): its tiles, one thing whole, and what the display shows chosen |
+| `main/home_icons.c` | the tiles' icons (Material Icons, Apache 2.0: `main/fonts/MaterialIcons-LICENSE.txt`), made by `tools/make_home_icons.py` |
 | `main/ui.c`, `ui_wall.c`, `ui_setup.c`, `ui_panels.c` | the screens (LVGL), laid out for 1280 × 720; `P()` brings each size to the board's screen |
 | `main/alarm.c` | timers, alarms, the sound |
 | `main/voice.c` | “Jarvis”: the microphone, the wake word (its model packed into the app by `main/CMakeLists.txt`), the question sent and the answer played |

@@ -197,7 +197,7 @@ this day, last night's sleep…).
   at the wall shows within a second; without the
   websocket (HA_FEED=0) the states come in one call kept five seconds.
 - **A wall display's own Home page**: a wall display (the [ioWall](https://github.com/avandeputte/iosuite-apps/tree/main/iowall)
-  tablet) has a Home page of its own (`/api/ha/display`, kept by the app password it signed in with): the rooms it
+  tablet, the [Tab5 and 7B displays](../devices/tab5-wall/)) has a Home page of its own (`/api/ha/display`, kept by the app password it signed in with): the rooms it
   shows whole, and single things from any other room or from none, so a display that hangs between two rooms has
   things of both. The rooms are Home Assistant's own areas, with what it has in each (`/api/ha/rooms`), so there is no
   second list to keep: a whole room shows what people use of its area (the lights, the thermostat, the players, the

@@ -1,6 +1,7 @@
-/* The views beside the wall, a swipe away: the calendar's week, today's tasks, the papers to renew and the weather.
- * Never money, never health: a wall is read by everyone who walks by, and those are nobody else's business. Each is
- * one of the start page's TRMNL screens (/api/trmnl/<screen>: the same data, already worded, as
+/* The views beside the wall, a swipe away: the house (Home Assistant's rooms and things as this display shows them,
+ * ui_home.c), the calendar's week, today's tasks, the papers to renew and the weather.
+ * Never money, never health: a wall is read by everyone who walks by, and those are nobody else's business. Each but
+ * the house is one of the start page's TRMNL screens (/api/trmnl/<screen>: the same data, already worded, as
  * the person the device is signed in as), drawn here over the wall's photo, darkened. Which ones there are is the
  * start page's answer (/api/trmnl: the apps this person may see); which of those are swiped to is chosen in Settings.
  *
@@ -12,6 +13,7 @@
 #include "esp_log.h"
 #include "wall.h"
 #include "icons.h"
+#include "ui_home.h"
 
 #define TEXT lv_color_white()
 #define DIM lv_color_hex(0xc3c7cf)
@@ -36,11 +38,16 @@ static void draw_tasks(const cJSON *d);
 static void draw_docs(const cJSON *d);
 static void draw_weather(const cJSON *d);
 
+/* in the order of their bits in VIEWS_OFF, which Settings keeps */
 static const kind_t KINDS[VIEWS] = {
     {"calendar", "Calendar", draw_calendar}, {"tasks", "Tasks", draw_tasks}, {"docs", "Documents", draw_docs}, {"weather", "Weather", draw_weather},
+    {"home", "Home", NULL},
 };
+#define V_HOME 4
+/* and in the order they are swiped to: the house is the first one beside the wall */
+static const int ORDER[VIEWS] = {V_HOME, 0, 1, 2, 3};
 
-static lv_obj_t *layer, *title, *clock_lbl, *date_lbl, *body, *dots;
+static lv_obj_t *layer, *title, *clock_lbl, *date_lbl, *body, *dots, *choose;
 static int cur = -1;             /* the view on screen; -1: the wall */
 static uint32_t avail;           /* the views the start page has for this person, a bit each */
 static bool listed;
@@ -347,8 +354,9 @@ static void draw_weather(const cJSON *d)
 static int pages(int out[VIEWS])
 {
     int n = 0;
-    for (int i = 0; i < VIEWS; i++) {
-        if ((avail >> i & 1) && !(VIEWS_OFF >> i & 1)) out[n++] = i;
+    for (int k = 0; k < VIEWS; k++) {
+        int i = ORDER[k];
+        if (ui_views_has(i) && !(VIEWS_OFF >> i & 1)) out[n++] = i;
     }
     return n;
 }
@@ -377,12 +385,33 @@ static void draw_clock(void)
     kit_set_text(clock_lbl, at);
 }
 
+/* beside the house's name: what this display shows of it is chosen there (ui_home_choose.c) */
+static void place_choose(void)
+{
+    kit_show(choose, cur == V_HOME);
+    if (cur != V_HOME) return;
+    lv_obj_update_layout(title);
+    lv_obj_align_to(choose, title, LV_ALIGN_OUT_RIGHT_BOTTOM, P(28), -P(22));
+}
+
+static void on_choose(lv_event_t *e) { ui_home_open_choose(); }
+
 static void draw(void)
 {
     if (cur < 0) return;
-    kit_set_text(title, KINDS[cur].name);
+    kit_set_text(title, cur == V_HOME ? ui_home_title() : KINDS[cur].name);
+    place_choose();
     draw_dots();
     draw_clock();
+    if (cur == V_HOME) {   /* its parts follow the house by themselves (ui_home.c), also while another view shows */
+        kit_set_text(date_lbl, "");
+        if (built != cur) {
+            lv_obj_clean(body);
+            built = cur;
+            ui_home_build(body);
+        }
+        return;
+    }
     const cJSON *d = data[cur];
     kit_set_text(date_lbl, d ? str(d, "date_short") : "");
     /* The view that was shown last, and the start page has said nothing new for it since: its parts are there as
@@ -400,7 +429,7 @@ static void draw(void)
 static void fetch(void *arg)
 {
     int k = (int)(intptr_t)arg;
-    if (k < 0 || k >= VIEWS || !S.token[0]) return;
+    if (k < 0 || k >= VIEWS || k == V_HOME || !S.token[0]) return;
     char path[160];
     snprintf(path, sizeof path, "/api/trmnl/%s?clock=%d%s%s", KINDS[k].key, S.clock24 ? 24 : 12, S.tz[0] ? "&tz=" : "", S.tz);
     api_resp_t r = api_request("GET", path, NULL, 32 * 1024, NULL);
@@ -448,7 +477,16 @@ static void show(int k)
     kit_show(layer, true);
     if (!was) ui_wall_viewing(true);
     draw();
-    if (!data[k] || time(NULL) - got_at[k] > 20) feed_run(fetch, (void *)(intptr_t)k);
+    if (k == V_HOME) ui_home_ask();
+    else if (!data[k] || time(NULL) - got_at[k] > 20) feed_run(fetch, (void *)(intptr_t)k);
+}
+
+/* the house's view is named after its room when this display has the things of one */
+void ui_views_named(void)
+{
+    if (!layer || cur != V_HOME) return;
+    kit_set_text(title, ui_home_title());
+    place_choose();
 }
 
 void ui_views_swipe(int dir)
@@ -489,12 +527,16 @@ void ui_views_reset(void)
     }
     listed = false;
     avail = 0;
+    if (built == V_HOME && body) lv_obj_clean(body);
     built = -1;
+    ui_home_reset();
 }
 
 void ui_views_tick(void)
 {
-    if (!layer || cur < 0) return;
+    if (!layer) return;
+    ui_home_tick(cur == V_HOME);
+    if (cur < 0) return;
     if (lv_display_get_inactive_time(NULL) > BACK_AFTER_MS && !kit_panel_open()) {
         show(-1);
         return;
@@ -506,7 +548,7 @@ void ui_views_tick(void)
 }
 
 const char *ui_views_name(int i) { return i >= 0 && i < VIEWS ? KINDS[i].name : ""; }
-bool ui_views_has(int i) { return i >= 0 && i < VIEWS && (avail >> i & 1); }
+bool ui_views_has(int i) { return i == V_HOME ? ui_home_has() : i >= 0 && i < VIEWS && (avail >> i & 1); }
 
 /* on the feed's task, after each feed: which views there are (now and then), and the one on screen once more */
 void views_poll(void)
@@ -516,8 +558,9 @@ void views_poll(void)
     ui_lock();
     bool ask = !listed || now - listed_at > 1800 || now < listed_at;
     int k = cur;
-    bool stale = k >= 0 && now - got_at[k] >= FRESH_S;
+    bool stale = k >= 0 && k != V_HOME && now - got_at[k] >= FRESH_S;
     ui_unlock();
+    ui_home_poll(!(VIEWS_OFF >> V_HOME & 1));
     if (ask) {
         api_resp_t r = api_request("GET", "/api/trmnl", NULL, 32 * 1024, NULL);
         cJSON *j = r.status == 200 ? cJSON_Parse(r.body) : NULL;
@@ -526,7 +569,7 @@ void views_poll(void)
             const cJSON *s;
             cJSON_ArrayForEach(s, list(j, "screens")) {
                 for (int i = 0; i < VIEWS; i++) {
-                    if (!strcmp(str(s, "key"), KINDS[i].key)) m |= 1u << i;
+                    if (i != V_HOME && !strcmp(str(s, "key"), KINDS[i].key)) m |= 1u << i;
                 }
             }
             cJSON_Delete(j);
@@ -553,6 +596,19 @@ void ui_views_init(lv_obj_t *parent)
     lv_obj_add_flag(layer, LV_OBJ_FLAG_HIDDEN);
     title = label(layer, font_light(92), TEXT, "");
     lv_obj_set_pos(title, P(48), P(18));
+    choose = lv_obj_create(layer);
+    lv_obj_remove_style_all(choose);
+    lv_obj_set_size(choose, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_radius(choose, P(14), 0);
+    lv_obj_set_style_bg_color(choose, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(choose, LV_OPA_40, 0);
+    lv_obj_set_style_bg_opa(choose, LV_OPA_70, LV_STATE_PRESSED);
+    lv_obj_set_style_pad_hor(choose, P(22), 0);
+    lv_obj_set_style_pad_ver(choose, P(12), 0);
+    lv_obj_set_ext_click_area(choose, P(10));
+    label(choose, font_text(24), TEXT, "Choose");
+    lv_obj_add_event_cb(choose, on_choose, LV_EVENT_SHORT_CLICKED, NULL);
+    lv_obj_add_flag(choose, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *tr = column(layer, 0);
     lv_obj_set_flex_align(tr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_align(tr, LV_ALIGN_TOP_RIGHT, -P(48), P(36));

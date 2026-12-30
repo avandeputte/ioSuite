@@ -5,10 +5,20 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "cJSON.h"
 #include "wall.h"
+
+/* What the start page answers is read into the PSRAM: a house's things as JSON are hundreds of small pieces, which
+ * would otherwise each take their place in the internal memory that the screen's own parts are quick in. */
+static void *json_alloc(size_t n)
+{
+    void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : heap_caps_malloc(n, MALLOC_CAP_DEFAULT);
+}
 
 void app_main(void)
 {
+    cJSON_InitHooks(&(cJSON_Hooks){.malloc_fn = json_alloc, .free_fn = heap_caps_free});
     boot_begin();
     settings_load();
     settings_start();
