@@ -200,8 +200,17 @@ that, and is worth keeping when a screen is added or changed:
   too. Such an area is cut into the part within the card and the strips around it before the frame is drawn.
 - **A weather icon is made once at the size it is shown at** (`kit_icon`): the 7B shows the icons at four fifths of
   the size they are drawn at, both boards show the hours' at half, and LVGL resized each at every redraw of it.
-- **A view shown again is not made again** while the start page has said nothing new for it: its parts are kept as
-  they were laid out, and only drawn.
+- **A view shown again is not made again** while the start page has said nothing new for it: each view keeps its
+  parts as they were laid out while another view or the wall shows, and they are only drawn. They are made anew when
+  the view comes on after ten minutes, so that "5 min ago" is never an hour old.
+- **A connection to the start page is kept between calls,** one for each task that calls. Over https a new
+  connection is two seconds of the chip agreeing on keys with the server, and the screen is slower meanwhile; on a
+  kept one a call takes 10 to 150 ms (measured on the 7B). A connection the server has closed shows at the next
+  call, which is then made once more on a new one.
+- **Behind a view the photo is darkened once,** on the photos' task, and kept beside the photo itself; a view's
+  cards over it are one colour, the one they would have over the photo's mean. A see-through black over the whole
+  screen and see-through cards over that were a pixel of the photo read, mixed and written for every pixel of
+  everything a view drew: 40 ms for a screen of it on the 7B, when one colour fills it in 9.
 - **A touch is on the screen.** The touch driver counts a mirrored edge as one pixel past the last, LVGL writes a
   warning to the log for every reading of such a point and goes on reading it after the finger is gone: measured on
   the board, writing those lines is three quarters of what the screen's task does until the next touch elsewhere.
