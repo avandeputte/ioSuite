@@ -56,10 +56,12 @@ api_resp_t api_post_data(const char *path, const void *data, size_t len, const c
 /* A connection to the start page is kept for the next call. Opening one is most of what a call costs: over https
  * the chip agrees on keys with the server, which is two seconds of its own time for every call (measured on the 7B:
  * 2.0 to 2.4 s on a new connection, 10 to 150 ms on a kept one). A light answers a tap that much later, and the
- * screen is slower meanwhile, for the tasks share the memory's speed. A task that calls keeps its own connection,
- * so no call waits behind another task's; the few that are kept go to whoever called last. What the server has
- * closed meanwhile shows when the next call gets no answer at all on it: that call is made once more on a new
- * connection.
+ * screen is slower meanwhile, for the tasks share the memory's speed. A call goes out on the kept connection used
+ * last that no other call is on, whichever task makes it: the timers are asked for every ten seconds, which keeps
+ * that one open at the server for the feed and the photo of every minute (a connection each task kept for itself
+ * was closed by the server between two feeds, measured on the 7B, and every feed agreed on keys again). Two calls
+ * at once are on two connections, so none waits behind another. What the server has closed meanwhile shows when
+ * the next call gets no answer at all on it: that call is made once more on a new connection.
  *
  * A client is kept only with its connection open and its last answer read to the end. After anything else it is
  * thrown away whole and the next call makes a new one, as every call did before: a client that has failed is never
@@ -67,7 +69,6 @@ api_resp_t api_post_data(const char *path, const void *data, size_t len, const c
  * the first connection a server had closed.) */
 #define KEPT 4
 typedef struct {
-    TaskHandle_t task;
     esp_http_client_handle_t h;
     char server[sizeof S.server];
     char type[48];      /* the answer's Content-Type, as it comes in */
@@ -87,27 +88,27 @@ static esp_err_t on_http(esp_http_client_event_t *e)
     return ESP_OK;
 }
 
-/* this task's place among the kept connections; one of its own (*mine: not kept after the call) when all are in use */
+/* a place among the kept connections: the one used last that is open and free, else one with nothing in it, else
+ * the one unused longest; one of the caller's own (*mine: not kept after the call) when all are in use */
 static kept_t *kept_take(kept_t *mine)
 {
-    TaskHandle_t me = xTaskGetCurrentTaskHandle();
-    kept_t *k = NULL, *oldest = NULL;
+    kept_t *k = NULL, *empty = NULL;
     portENTER_CRITICAL(&kept_lock);
-    for (int i = 0; i < KEPT && !k; i++) {
-        if (kept[i].task == me && !kept[i].busy) k = &kept[i];
-    }
-    for (int i = 0; i < KEPT && !k; i++) {
+    for (int i = 0; i < KEPT; i++) {
         if (kept[i].busy) continue;
-        if (!oldest || kept[i].used < oldest->used) oldest = &kept[i];
+        if (!kept[i].open) {
+            if (!empty || kept[i].used < empty->used) empty = &kept[i];
+        } else if (!k || kept[i].used > k->used) {
+            k = &kept[i];
+        }
     }
-    if (!k) k = oldest;
+    if (!k) k = empty;
     if (k) k->busy = true;
     portEXIT_CRITICAL(&kept_lock);
     if (!k) {
         memset(mine, 0, sizeof *mine);
         return mine;
     }
-    k->task = me;
     return k;
 }
 
@@ -124,8 +125,10 @@ static void kept_give(kept_t *k, kept_t *mine)
         kept_drop(k);
         return;
     }
+    portENTER_CRITICAL(&kept_lock);
     k->used = esp_timer_get_time();
     k->busy = false;
+    portEXIT_CRITICAL(&kept_lock);
 }
 
 /* the client this call goes out on: the kept one, its connection open, or a new one; with the call's own headers */
