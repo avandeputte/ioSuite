@@ -582,6 +582,22 @@ int main(int argc, char **argv)
         tap(x, y);
         run(400);
     }
+    /* a list that drops down (LVGL draws it through a see-through layer, for its round corners), and one of it picked */
+    lv_obj_t *dd = find(&lv_dropdown_class, 0);
+    if (dd) {
+        center(dd, &x, &y);
+        reset();
+        tap(x, y);
+        run(400);
+        report("the night's first hour dropped down");
+        shot("settings-dropdown");
+        tap(x, y + P(140));
+        run(400);
+        if (lv_dropdown_get_selected(dd) == 0) printf("!!! no hour picked from the list\n");
+        lv_dropdown_set_selected(dd, 0);
+        lv_obj_send_event(dd, LV_EVENT_VALUE_CHANGED, NULL);
+        run(200);
+    }
     /* the display's own photos: the kinds, the albums and the smart albums of ioPix, two albums picked and one put back */
     if (tap_text("Choose the albums", 0, 0)) {
         run(400);

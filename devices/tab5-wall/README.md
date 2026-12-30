@@ -114,6 +114,11 @@ The board is `WALL_BOARD` when the build folder is first made (`tab5` when it is
 package (`main/idf_component.yml`), its settings (`sdkconfig.<board>` on top of `sdkconfig.defaults`) and what
 `main/board.h` says of it: the screen's size, which way it turns, the name of its file in the release.
 
+Only what the screens use is built: `sdkconfig.defaults` leaves out LVGL's widgets that are never made (its theme
+would keep each of them in the firmware), the drawing of picture formats no screen has, and the half of TLS that
+answers calls. A widget or a format taken into use later is switched on there and in `tools/sim/stub/lv_conf.h`,
+which says the same for the simulator.
+
 The components come from Espressif's registry (`main/idf_component.yml`): the board's package (Espressif's for the
 Tab5, Waveshare's 1.0 for the 7B: the last that draws through esp_lvgl_port), LVGL 9.3, and ESP-Hosted 1.4 with
 esp_wifi_remote for the Wi-Fi on the board's ESP32-C6. A build made by hand is version `dev` and

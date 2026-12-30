@@ -25,12 +25,14 @@ mkdir -p "$SRC" out
 [ -d "$SRC/cJSON" ] || git clone -q --depth 1 --branch v1.7.18 https://github.com/DaveGamble/cJSON.git "$SRC/cJSON"
 LV=$SRC/lvgl
 DEFS="-DLV_CONF_INCLUDE_SIMPLE -I$HERE/stub"
-if [ ! -f "$SRC/lvgl.a" ]; then
+# the library is LVGL as stub/lv_conf.h sets it: built again when that file changes
+LIB=$SRC/lvgl-$(md5sum "$HERE/stub/lv_conf.h" | cut -c1-12).a
+if [ ! -f "$LIB" ]; then
     echo "building LVGL (once)…" >&2
-    rm -rf "$SRC/obj" && mkdir -p "$SRC/obj"
+    rm -rf "$SRC/obj" "$SRC"/lvgl*.a && mkdir -p "$SRC/obj"
     find "$LV/src" -name '*.c' | grep -v -E "/drivers/|/draw/(nxp|renesas|vg_lite|sdl|opengles|nema_gfx|espressif|dma2d)/" |
         xargs -P "$(nproc)" -I{} sh -c 'gcc -O2 -w -c "$1" -I"$2" -I"$2/src" $3 -o "$4/$(echo "$1" | md5sum | cut -c1-12).o"' _ {} "$LV" "$DEFS" "$SRC/obj"
-    ar rcs "$SRC/lvgl.a" "$SRC"/obj/*.o
+    ar rcs "$LIB" "$SRC"/obj/*.o
 fi
 B=$(mktemp -d)
 trap 'rm -rf "$B"' EXIT
@@ -43,12 +45,12 @@ gcc $CF -w -c "$SRC/cJSON/cJSON.c" -o "$B/cJSON.o" &
 wait
 # LVGL's see-through drawing with the firmware's own loops (main/wall_blend.h), as the board's build has it: the files
 # of LVGL that take them are compiled here, and stand in for those in lvgl.a
-gcc -o "$B/sim-lvgl" "$B"/*.o "$SRC/lvgl.a" -lm -Wl,--wrap=lv_draw_sw_blend
+gcc -o "$B/sim-lvgl" "$B"/*.o "$LIB" -lm -Wl,--wrap=lv_draw_sw_blend
 for f in "$LV"/src/draw/sw/blend/lv_draw_sw_blend_to_*.c "$LV/src/draw/sw/lv_draw_sw.c" "$LV/src/draw/sw/lv_draw_sw_img.c"; do
     gcc -O2 -w -c "$f" -I"$LV" -I"$LV/src" $DEFS -I"$MAIN" -DLV_USE_DRAW_SW_ASM=255 -DLV_DRAW_SW_ASM_CUSTOM_INCLUDE='"wall_blend.h"' -o "$B/$(basename "$f" .c).o" &
 done
 wait
-gcc -o "$B/sim" "$B"/*.o "$SRC/lvgl.a" -lm -Wl,--wrap=lv_draw_sw_blend
+gcc -o "$B/sim" "$B"/*.o "$LIB" -lm -Wl,--wrap=lv_draw_sw_blend
 if [ "$1" = check ]; then
     SIM_FRAMES=out/frames-kept.txt SIM_KEEP=1 "$B/sim" > /dev/null
     SIM_FRAMES=out/frames-drawn.txt SIM_KEEP=0 "$B/sim" > /dev/null
