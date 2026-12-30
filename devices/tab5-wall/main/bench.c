@@ -19,6 +19,7 @@
 #include "freertos/task.h"
 #include "lvgl_private.h"
 #include "wall.h"
+#include "wall_blend.h"
 
 static const char *TAG = "bench";
 
@@ -270,6 +271,7 @@ void __wrap_lv_draw_sw_blend(lv_draw_task_t *t, const lv_draw_sw_blend_dsc_t *ds
         bool plain = dsc->opa >= LV_OPA_MAX && !dsc->mask_buf;
         p->calls++;
         if (!dsc->src_buf) *(plain ? &p->fill : &p->blend) += n;
+        else if (plain && wall_fade.on && (const uint8_t *)dsc->src_buf >= wall_fade.under && (const uint8_t *)dsc->src_buf < wall_fade.under + wall_fade.size) p->calls--;   /* not copied: mixed in from where it is (wall_blend.h) */
         else if (plain && (dsc->src_color_format == LV_COLOR_FORMAT_RGB565 || dsc->src_color_format == LV_COLOR_FORMAT_RGB888)) p->copy += n;
         else p->blend += n;
         if (dsc->mask_buf) masks[kind_of(dsc->mask_buf)] += n;

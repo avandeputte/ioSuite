@@ -208,6 +208,9 @@ that, and is worth keeping when a screen is added or changed:
   (measured on the 7B). A call goes out on the connection used last, so the timers' call of every ten seconds keeps
   it open at the server for the feed and the photo of every minute; two calls at once are on two connections. A
   connection the server has closed shows at the next call, which is then made once more on a new one.
+- **A photo fading in is mixed with the one under it in one pass** (`wall_blend.h`, `fade_pass` in `ui_wall.c`):
+  LVGL copies the lower photo to the screen and mixes the upper one with what it reads back, at every frame of the
+  fade; the lower one is left out and read straight from its own pixels. The same picture to the bit.
 - **Behind a view the photo is darkened once,** on the photos' task, and kept beside the photo itself; a view's
   cards over it are one colour, the one they would have over the photo's mean. A see-through black over the whole
   screen and see-through cards over that were a pixel of the photo read, mixed and written for every pixel of

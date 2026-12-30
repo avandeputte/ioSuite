@@ -10,6 +10,7 @@
 #include "src/draw/lv_draw_private.h"
 #include "src/draw/sw/blend/lv_draw_sw_blend_private.h"
 #include "wall.h"
+#include "wall_blend.h"
 #include "ui_home.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -49,6 +50,9 @@ void __wrap_lv_draw_sw_blend(lv_draw_task_t *t, const lv_draw_sw_blend_dsc_t *ds
         bool plain = dsc->opa >= LV_OPA_MAX && !dsc->mask_buf;
         if (dsc->src_buf) {
             bool alpha = dsc->src_color_format != LV_COLOR_FORMAT_RGB565 && dsc->src_color_format != LV_COLOR_FORMAT_RGB888;
+            /* the photo under one that fades in is not copied by the firmware's own drawing (wall_blend.h) */
+            bool left = plain && wall_fade.on && (const uint8_t *)dsc->src_buf >= wall_fade.under && (const uint8_t *)dsc->src_buf < wall_fade.under + wall_fade.size;
+            if (left) n = 0;
             if (plain && !alpha) C.copy += n; else C.blend += n;
         } else if (plain) C.fill += n;
         else C.blend += n;

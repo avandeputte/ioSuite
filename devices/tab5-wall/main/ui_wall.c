@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "icons.h"
 #include "wall.h"
+#include "wall_blend.h"
 
 #define TEXT lv_color_white()
 #define DIM lv_color_hex(0xd8dbe2)
@@ -868,13 +869,43 @@ void ui_wall_tick(void)
 #define SHADE_BOTTOM_PLAIN 190
 #define VIEW_DIM 190             /* under a view: what is behind it far back */
 
+wall_fade_t wall_fade;
+
+/* Whether the photo under the one fading in is left out of the drawing and mixed in from its own pixels
+ * (wall_blend.h): when the two are of one size at one place, the lower one whole, and the upper one see-through
+ * enough for LVGL to draw it at all (it draws nothing at 2 of 255 and less, and the lower one must then be there). */
+static void fade_pass(int32_t v)
+{
+    int top = img_top, low = top == 0 ? 1 : 0;
+    const lv_image_dsc_t *a = top >= 0 ? near_im[top] : NULL, *b = top >= 0 ? near_im[low] : NULL;
+    lv_area_t ca, cb;
+    bool on = v >= 8 && a && b && a != b && a->data && b->data && a->data_size == b->data_size
+              && a->header.w == b->header.w && a->header.h == b->header.h && a->header.stride == b->header.stride
+              && a->header.cf == LV_COLOR_FORMAT_RGB565 && b->header.cf == LV_COLOR_FORMAT_RGB565
+              && lv_image_get_src(img[top]) == a && lv_image_get_src(img[low]) == b
+              && !lv_obj_has_flag(img[low], LV_OBJ_FLAG_HIDDEN) && lv_obj_get_style_opa(img[low], 0) == LV_OPA_COVER;
+    if (on) {
+        lv_obj_get_coords(img[top], &ca);
+        lv_obj_get_coords(img[low], &cb);
+        on = ca.x1 == cb.x1 && ca.y1 == cb.y1 && ca.x2 == cb.x2 && ca.y2 == cb.y2;
+    }
+    wall_fade.on = false;
+    if (!on) return;
+    wall_fade.over = a->data;
+    wall_fade.under = b->data;
+    wall_fade.size = a->data_size;
+    wall_fade.on = true;
+}
+
 static void fade_cb(void *o, int32_t v)
 {
     lv_obj_set_style_opa(o, (lv_opa_t)v, 0);
+    fade_pass(v);
 }
 
 static void fade_done(lv_anim_t *a)
 {
+    wall_fade.on = false;
     if (img_top < 0) return;
     kit_show(img[img_top == 0 ? 1 : 0], false);
     const lv_image_dsc_t *im = lv_image_get_src(img[img_top]);
@@ -971,6 +1002,7 @@ void ui_wall_photo(const lv_image_dsc_t *im, const lv_image_dsc_t *far, const ch
     /* a fade still under way ends here: its photo is the one under the new one, whole */
     lv_anim_delete(img[0], fade_cb);
     lv_anim_delete(img[1], fade_cb);
+    wall_fade.on = false;
     if (!im) {
         kit_show(img[0], false);
         kit_show(img[1], false);

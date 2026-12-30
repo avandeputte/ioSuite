@@ -13,6 +13,20 @@
  * frame of its script with these loops and with LVGL's own and compares them. */
 #pragma once
 
+#include <stdbool.h>
+#include <stdint.h>
+
+/* A photo fading in over the one before it (ui_wall.c), while the upper one is see-through. LVGL copies the lower
+ * photo to the screen and then mixes the upper one with what it reads back from there: on the 7B 19 ms for the copy
+ * and some 55 for the mix, at each of a fade's frames. Here the lower one is not copied, and the upper one is mixed
+ * with it straight from its own pixels: the same picture, the screen written once. */
+typedef struct {
+    const uint8_t *over, *under;   /* the two photos' pixels: of one size, at one place on the screen */
+    uint32_t size;                 /* bytes of each */
+    bool on;
+} wall_fade_t;
+extern wall_fade_t wall_fade;
+
 /* LVGL includes this file from more of its drawing code than the blending: only there are the types below known */
 #ifdef LV_DRAW_SW_BLEND_PRIVATE_H
 
@@ -93,6 +107,14 @@ static inline lv_result_t wall_blend_color_mask_opa(lv_draw_sw_blend_fill_dsc_t 
     return LV_RESULT_OK;
 }
 
+/* a picture as it is: LVGL copies it, but for the photo under one that fades in, which is left to the mix below */
+static inline lv_result_t wall_blend_image(lv_draw_sw_blend_image_dsc_t *dsc)
+{
+    const uint8_t *s = dsc->src_buf;
+    if (wall_fade.on && s >= wall_fade.under && s < wall_fade.under + wall_fade.size) return LV_RESULT_OK;
+    return LV_RESULT_INVALID;
+}
+
 /* a picture, see-through, over what is there: a photo fading in over the one before */
 static inline lv_result_t wall_blend_image_opa(lv_draw_sw_blend_image_dsc_t *dsc)
 {
@@ -101,6 +123,17 @@ static inline lv_result_t wall_blend_image_opa(lv_draw_sw_blend_image_dsc_t *dsc
     uint16_t *d = dsc->dest_buf;
     const uint16_t *s = dsc->src_buf;
     int32_t w = dsc->dest_w;
+    if (wall_fade.on && (const uint8_t *)s >= wall_fade.over && (const uint8_t *)s < wall_fade.over + wall_fade.size) {
+        /* over the photo before it, which was not copied: mixed with that one's own pixels */
+        const uint16_t *u = (const uint16_t *)(wall_fade.under + ((const uint8_t *)s - wall_fade.over));
+        for (int32_t y = dsc->dest_h; y > 0; y--) {
+            for (int32_t x = 0; x < w; x++) d[x] = wall_blend_mix(wall_blend_apart(s[x]), u[x], mix5);
+            d = (uint16_t *)((uint8_t *)d + dsc->dest_stride);
+            s = (const uint16_t *)((const uint8_t *)s + dsc->src_stride);
+            u = (const uint16_t *)((const uint8_t *)u + dsc->src_stride);
+        }
+        return LV_RESULT_OK;
+    }
     for (int32_t y = dsc->dest_h; y > 0; y--) {
         for (int32_t x = 0; x < w; x++) d[x] = wall_blend_mix(wall_blend_apart(s[x]), d[x], mix5);
         d = (uint16_t *)((uint8_t *)d + dsc->dest_stride);
@@ -112,6 +145,7 @@ static inline lv_result_t wall_blend_image_opa(lv_draw_sw_blend_image_dsc_t *dsc
 #define LV_DRAW_SW_COLOR_BLEND_TO_RGB565_WITH_OPA(dsc) wall_blend_color_opa(dsc)
 #define LV_DRAW_SW_COLOR_BLEND_TO_RGB565_WITH_MASK(dsc) wall_blend_color_mask(dsc)
 #define LV_DRAW_SW_COLOR_BLEND_TO_RGB565_MIX_MASK_OPA(dsc) wall_blend_color_mask_opa(dsc)
+#define LV_DRAW_SW_RGB565_BLEND_NORMAL_TO_RGB565(dsc) wall_blend_image(dsc)
 #define LV_DRAW_SW_RGB565_BLEND_NORMAL_TO_RGB565_WITH_OPA(dsc) wall_blend_image_opa(dsc)
 
 #endif
