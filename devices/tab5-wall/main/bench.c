@@ -26,7 +26,7 @@ static lv_indev_t *finger;          /* the finger that is not there */
 static volatile int at_x, at_y;
 static volatile bool down;
 static volatile bool running, fresh;
-#define RESULT_MAX 12000
+#define RESULT_MAX 30000
 static char *result;   /* what the last measuring said, a line per scene: in the PSRAM, the memory inside is short */
 
 /* LVGL turns a touch's point with the screen (lv_indev.c): the finger is put where that ends at at_x, at_y */
@@ -581,6 +581,74 @@ static void settings_again(void *arg)
     ui_show_settings();
 }
 
+static void frame_on(void *arg) { ui_rest_try(1); }
+static void night_on(void *arg) { ui_rest_try(2); }
+static void rest_off(void *arg) { ui_rest_try(0); }
+
+/* Every view in turn, and each scrolled where it scrolls; twice round, for the first time a view is made its
+ * letters are drawn from their outlines and what it shows is still on its way from the start page. A scene is named
+ * after the view it ends on. No finger here, not even the one that is not there: a view has the house's sliders and
+ * switches where a swipe would begin. */
+static void from_here(int percent);
+static void say(const char *what);
+
+static void next_view(void *arg) { ui_views_swipe(1); }
+
+static lv_obj_t *scrolls(lv_obj_t *o)
+{
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return NULL;
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_bottom(o) > 0) return o;
+    uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t *f = scrolls(lv_obj_get_child(o, i));
+        if (f) return f;
+    }
+    return NULL;
+}
+
+static lv_obj_t *volatile scrolled;
+
+static void scroll_down(void *arg)
+{
+    scrolled = scrolls(lv_screen_active());
+    if (scrolled) lv_obj_scroll_by(scrolled, 0, -LV_MIN(lv_obj_get_scroll_bottom(scrolled), WALL_H / 3), LV_ANIM_ON);
+}
+
+static void scroll_back(void *arg)
+{
+    /* the view may have been made anew meanwhile, with what the start page said */
+    if (scrolled && lv_obj_is_valid(scrolled)) lv_obj_scroll_to_y(scrolled, 0, LV_ANIM_ON);
+    scrolled = NULL;
+}
+
+static void views_round(bool again)
+{
+    char was[24] = "", name[24], what[64];
+    for (int v = 0; v < VIEWS; v++) {
+        from_here(10);
+        on_ui(next_view);
+        wait_ms(1500);
+        ui_lock();
+        strlcpy(name, ui_views_now(), sizeof name);
+        ui_unlock();
+        if (!name[0] || !strcmp(name, was)) break;   /* past the last one: the wall */
+        strlcpy(was, name, sizeof was);
+        snprintf(what, sizeof what, "To %s%s", name, again ? " again" : "");
+        say(what);
+        if (!again) continue;
+        from_here(0);
+        on_ui(scroll_down);
+        wait_ms(900);
+        if (!scrolled) continue;
+        on_ui(scroll_back);
+        wait_ms(900);
+        snprintf(what, sizeof what, "%s scrolled down and back", name);
+        say(what);
+    }
+    on_ui(home);
+    wait_ms(800);
+}
+
 /* the frames from here on are counted: those that send this share of the screen or more (0: every one) */
 static void from_here(int percent)
 {
@@ -792,23 +860,14 @@ static void run(void *arg)
     on_ui(home);
     wait_ms(1500);
 
+    views_round(false);
+    on_ui(next_view);
+    wait_ms(1200);
     from_here(10);
-    drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
-    wait_ms(1200);
-    say("A swipe to a view");
-    from_here(10);
-    drag(WALL_W / 4, WALL_H / 2, WALL_W * 3 / 4, WALL_H / 2, 200);
-    wait_ms(1200);
-    say("A swipe back");
-    /* and once more: the first time, the view's letters are drawn from their outlines */
-    from_here(10);
-    drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
-    wait_ms(1200);
-    say("A swipe to the view again");
-    drag(WALL_W / 4, WALL_H / 2, WALL_W * 3 / 4, WALL_H / 2, 200);
-    wait_ms(1200);
     on_ui(home);
-    wait_ms(800);
+    wait_ms(1200);
+    say("Back to the wall");
+    views_round(true);
 
     /* the wall as it stands, all of it, ten times: a photo copied and the text over it, a whole screen sent */
     from_here(10);
@@ -822,6 +881,25 @@ static void run(void *arg)
     feed_next_photo();
     wait_ms(7000);   /* fetched, unpacked and faded in */
     say("The next photo");
+
+    /* the wall at rest: the photo by itself (decoded again, shaded for that, faded in) and back at a touch (there
+     * at once), then the night's clock and the wall again */
+    from_here(10);
+    on_ui(frame_on);
+    wait_ms(2500);
+    say("The photo frame begins");
+    from_here(10);
+    on_ui(rest_off);
+    wait_ms(1500);
+    say("The photo frame ends");
+    from_here(10);
+    on_ui(night_on);
+    wait_ms(1500);
+    say("The night's clock comes");
+    from_here(10);
+    on_ui(rest_off);
+    wait_ms(1200);
+    say("The night's clock goes");
 
 #if defined(WALL_BOARD_WAVESHARE7B)
     if (!strncmp(wall_version(), "pr", 2)) {

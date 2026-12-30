@@ -23,6 +23,7 @@ static lv_obj_t *frame, *f_clock, *f_date, *f_icon, *f_temp, *f_caption;
 static lv_obj_t *night, *n_clock, *n_alarm;
 static bool framed, dark;
 static int shown_min = -1;
+static int tried;   /* the measuring has one of the two shown now: 1 the frame, 2 the night's clock */
 
 static void say_time(void)
 {
@@ -67,11 +68,13 @@ static void say_time(void)
 
 static bool night_wanted(void)
 {
+    if (tried) return tried == 2;
     return !NIGHT_WALL && S.night_bright > 0 && ui_night() && !alarm_ringing() && !kit_panel_open() && ui_wall_showing();
 }
 
 static bool frame_wanted(void)
 {
+    if (tried) return tried == 1 && ui_wall_photo_covers();
     if (!FRAME_MIN || dark || ui_views_showing() || kit_panel_open() || alarm_ringing() || timer_any()) return false;
     if (!ui_wall_photo_covers() || FEED->nalerts) return false;
     return lv_display_get_inactive_time(NULL) > (uint32_t)FRAME_MIN * 60000u;
@@ -112,12 +115,19 @@ void ui_rest_tick(void)
 bool ui_rest_touched(void)
 {
     bool was = framed || dark;
+    tried = 0;
     set_frame(false);
     set_dark(false);
     return was;
 }
 
 bool ui_rest_framed(void) { return framed; }
+
+void ui_rest_try(int what)
+{
+    tried = what;
+    ui_rest_tick();
+}
 
 void ui_rest_init(lv_obj_t *scr)
 {

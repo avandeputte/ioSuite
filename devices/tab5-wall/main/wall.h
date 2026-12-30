@@ -292,6 +292,7 @@ void ui_rest_init(lv_obj_t *scr);
 void ui_rest_tick(void);
 bool ui_rest_touched(void);      /* a finger comes down; true: it only brought the wall back */
 bool ui_rest_framed(void);
+void ui_rest_try(int what);      /* for the measuring: 1 the photo frame now, 2 the night's clock, 0 neither */
 void ui_wall_framed(bool on);    /* the wall's own parts go, the photo stays as it is */
 bool ui_wall_photo_covers(void); /* a photo fills the wall */
 const char *ui_wall_caption(void); /* what the photo on it is of */
@@ -307,6 +308,7 @@ bool ui_views_showing(void);
 void ui_views_reset(void);
 void ui_views_tick(void);
 const char *ui_views_name(int i);
+const char *ui_views_now(void);  /* the one on screen; "": the wall */
 bool ui_views_has(int i);        /* the start page has it for this person */
 void views_poll(void);           /* on the feed's task, after each feed */
 void ui_views_named(void);       /* the view on screen has another name now */

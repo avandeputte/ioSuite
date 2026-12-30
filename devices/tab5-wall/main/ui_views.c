@@ -443,6 +443,7 @@ void ui_views_tick(void)
 }
 
 const char *ui_views_name(int i) { return i >= 0 && i < VIEWS ? KINDS[i].name : ""; }
+const char *ui_views_now(void) { return cur >= 0 ? KINDS[cur].name : ""; }
 bool ui_views_has(int i) { return i == V_HOME ? ui_home_has() : i == V_NEWS ? ui_news_has() : i >= 0 && i < VIEWS && (avail >> i & 1); }
 
 /* on the feed's task, after each feed: which views there are (now and then), and the one on screen once more */
