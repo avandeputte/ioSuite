@@ -38,8 +38,21 @@ typedef struct {
     uint16_t total[GRID_DAYS];
 } span_t;
 
-/* the five weeks from this one, and the month turned to */
-static span_t SPAN[2];
+/* The five weeks from this one and the month turned to, an event read to list it and the one opened: some 8 K, asked
+ * of malloc in one piece so that they are in the memory outside the chip, where there is room. */
+static struct {
+    span_t span[2];
+    wall_event_t ev, open;
+} *M;
+#define SPAN (M->span)
+#define EV (M->ev)
+#define OPEN (M->open)
+
+static bool ready(void)
+{
+    if (!M) M = calloc(1, sizeof *M);
+    return M != NULL;
+}
 
 /* a day of the weeks as it is drawn */
 typedef struct {
@@ -53,7 +66,7 @@ typedef struct {
         lv_color_t who[2];
         lv_color_t bar;
     } ln[LINES];
-    char more[16];
+    char more[24];
 } cell_t;
 
 static cell_t *CELL;
@@ -62,7 +75,6 @@ static int mon_y, mon_m;             /* the month on screen; mon_y 0: the five w
 static int g_start, g_weeks;         /* the weeks on screen: their first day, how many */
 static int cw, ch, hh, lines, pitch; /* a day's width and height, the weekdays' line, events a day and from one to the next */
 static lv_obj_t *root, *grid, *list, *bar, *today_btn;
-static wall_event_t EV, OPEN;        /* an event read to list it, and the one opened */
 static char title[40];
 
 static const char *MON[] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
@@ -192,6 +204,7 @@ static void frame(void)
 
 const char *ui_month_title(void)
 {
+    if (!ready()) return "Calendar";
     if (!today) {
         today = picked = today_no();
         frame();
@@ -592,6 +605,7 @@ static void ask(span_t *s);
 /* another month, or other weeks: all of it anew */
 void ui_month_turned(void)
 {
+    if (!ready()) return;
     frame();
     fill();
     ui_views_named();
@@ -605,7 +619,7 @@ void ui_month_build(lv_obj_t *body)
     lv_obj_set_size(root, lv_pct(100), lv_pct(100));
     lv_obj_add_event_cb(root, on_root_gone, LV_EVENT_DELETE, NULL);
     ui_month_title();
-    fill();
+    if (M) fill();
 }
 
 static void step(int by)
@@ -729,6 +743,7 @@ static void ask(span_t *s)
 /* the view comes on: the weeks from this one again, with today in full */
 void ui_month_shown(void)
 {
+    if (!ready()) return;
     today = today_no();
     mon_y = 0;
     picked = today;
@@ -740,12 +755,14 @@ void ui_month_shown(void)
 /* something was added to the calendar: the weeks are asked for again */
 void ui_month_stale(void)
 {
-    for (int i = 0; i < 2; i++) SPAN[i].at = 0;
+    for (int i = 0; M && i < 2; i++) SPAN[i].at = 0;
 }
 
 /* every second, holding the UI lock */
 void ui_month_tick(bool showing)
 {
+    if (!M && !showing) return;   /* not looked at yet */
+    if (!ready()) return;
     int t = today_no();
     if (t != today) {   /* midnight, or the clock was set */
         if (picked == today) picked = t;
@@ -761,7 +778,7 @@ void ui_month_tick(bool showing)
 
 void ui_month_reset(void)
 {
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; M && i < 2; i++) {
         cJSON *old = SPAN[i].j;
         bool asking = SPAN[i].asking;
         memset(&SPAN[i], 0, sizeof SPAN[i]);
