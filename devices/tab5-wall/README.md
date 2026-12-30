@@ -12,8 +12,8 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
   and the week's (a tap on Week), birthdays,
   today's tasks, Home Assistant tiles, and ioPix photos behind it all (or a sky, or black: the start page's wall
   setting).
-- **Views a swipe away:** swipe left or right on the wall for the house, the calendar, today's tasks,
-  the papers to renew and the weather, each over the photo, darkened. Money and health are never on a wall display, not even as
+- **Views a swipe away:** swipe left or right on the wall for the house, the calendar, the weather, the headlines,
+  today's tasks and the papers to renew, each over the photo, darkened. Money and health are never on a wall display, not even as
   views to turn on: whoever walks by reads a wall. Tasks and documents are the start page's TRMNL screens (`/api/trmnl/<screen>`), so a view is there when
   the person signed in may see its app. Settings on the device chooses which are swiped to; a view left alone for
   three minutes goes back to the wall.
@@ -24,6 +24,10 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
 - **The weather:** now, with what it feels like, and the day's facts (high, low, wind, humidity, UV, air, sunrise,
   sunset); the next twelve hours as a line with the chance of rain under it; the coming days with how far each
   one's temperature goes within the week's; the warnings in force (`/api/weather`).
+- **The headlines:** the newest articles of the feeds the person signed in follows on the start page (its Feeds
+  page, `/api/news`), the newest one large and the others down the side. A tap opens one to read, as far as its
+  feed gives it, with a code to go on with it on a phone. Words only, no pictures; nothing is marked read from a
+  wall. The view is there when the person follows a feed.
 - **The house (Home):** the Home Assistant things chosen for this display, a tile each, under their rooms' names: a
   tap switches a light, a switch or a fan and runs a scene; a light's tile has its brightness and a fan's its speed,
   a thermostat's − and +, a blind's Open, Stop and Close. The corner of a tile opens the thing whole: a
@@ -123,6 +127,7 @@ never updates itself; `WALL_VERSION=1.2 idf.py build` gives it a version.
 | `main/ui_views.c` | the views beside the wall (`/api/trmnl/<screen>`) and the swipe between them |
 | `main/ui_month.c` | the calendar by the week and the month (`/api/wall/days`), drawn as one part |
 | `main/ui_weather.c` | the weather in full (`/api/weather`): the hours and the days each drawn as one part |
+| `main/ui_news.c` | the headlines (`/api/news/items`) and an article opened; the list drawn as one part |
 | `main/ui_home.c`, `ui_home_thing.c`, `ui_home_choose.c` | the house's view (`/api/ha/display`): its tiles, one thing whole, and what the display shows chosen |
 | `main/home_icons.c` | the tiles' icons (Material Icons, Apache 2.0: `main/fonts/MaterialIcons-LICENSE.txt`), made by `tools/make_home_icons.py` |
 | `main/ui.c`, `ui_wall.c`, `ui_setup.c`, `ui_panels.c` | the screens (LVGL), laid out for 1280 × 720; `P()` brings each size to the board's screen |

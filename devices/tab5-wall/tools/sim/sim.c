@@ -200,6 +200,9 @@ api_resp_t api_request_auth(const char *method, const char *path, const char *bo
     else if (!strncmp(path, "/api/wall/photo/", 16)) strcpy(name, "feed.json");   /* any bytes: the decoder here makes its own picture */
     else if (!strcmp(path, "/api/trmnl")) strcpy(name, "trmnl.json");
     else if (!strcmp(path, "/api/weather")) strcpy(name, "weather-full.json");
+    else if (!strcmp(path, "/api/news")) strcpy(name, "news-feeds.json");
+    else if (!strncmp(path, "/api/news/items?", 16)) strcpy(name, "news.json");
+    else if (!strncmp(path, "/api/news/items/", 16)) strcpy(name, "news-item.json");
     else if (!strncmp(path, "/api/trmnl/", 11)) {
         snprintf(name, sizeof name, "%s", path + 11);
         char *q = strchr(name, '?');
@@ -748,6 +751,22 @@ int main(int argc, char **argv)
         report(name);
         snprintf(name, sizeof name, "view-%d", i + 2);
         shot(name);
+        if (i == 2) {
+            /* the headlines: one of the list opened, with its own text when it has come */
+            int x = WALL_W - P(48) - P(200), y = P(150) + P(60);
+            tap(x, y);
+            run(600);
+            shot("news-article");
+            if (!kit_panel_open() || !find_text("The Kitchen Bench", 0)) printf("!!! a headline tapped does not open\n");
+            kit_close_panel();
+            run(200);
+            tap(P(48) + P(200), P(150) + P(200));
+            run(800);
+            shot("news-lead");
+            if (!kit_panel_open() || !find_text("21 min ago  ·  Dana Whitfield", 0)) printf("!!! the newest one does not open\n");
+            kit_close_panel();
+            run(200);
+        }
         if (i == 0) {
             /* the calendar: a day tapped, the month after and the one after that, a day of the month before it,
                an event opened, one added for a day of the month, and back to the weeks from this one */

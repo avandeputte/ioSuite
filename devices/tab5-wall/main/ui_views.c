@@ -1,8 +1,8 @@
 /* The views beside the wall, a swipe away: the house (Home Assistant's rooms and things as this display shows them,
- * ui_home.c), the calendar by the week and the month (ui_month.c), today's tasks, the papers to renew and the weather
- * (ui_weather.c).
+ * ui_home.c), the calendar by the week and the month (ui_month.c), the weather (ui_weather.c), the headlines (ui_news.c),
+ * today's tasks and the papers to renew.
  * Never money, never health: a wall is read by everyone who walks by, and those are nobody else's business. Each but
- * those three is one of the start page's TRMNL screens (/api/trmnl/<screen>: the same data, already worded, as
+ * tasks and papers draws itself from the start page's own answers; those two are the start page's TRMNL screens (/api/trmnl/<screen>: the same data, already worded, as
  * the person the device is signed in as), drawn here over the wall's photo, darkened. Which ones there are is the
  * start page's answer (/api/trmnl: the apps this person may see); which of those are swiped to is chosen in Settings.
  *
@@ -40,14 +40,15 @@ static void draw_docs(const cJSON *d);
 /* in the order of their bits in VIEWS_OFF, which Settings keeps */
 static const kind_t KINDS[VIEWS] = {
     {"calendar", "Calendar", NULL}, {"tasks", "Tasks", draw_tasks}, {"docs", "Documents", draw_docs}, {"weather", "Weather", NULL},
-    {"home", "Home", NULL},
+    {"home", "Home", NULL}, {"news", "Headlines", NULL},
 };
 #define V_HOME 4
 #define V_CAL 0    /* the calendar by the week and the month draws itself too (ui_month.c) */
 #define V_WX 3     /* and the weather (ui_weather.c) */
-#define OWN(k) ((k) == V_HOME || (k) == V_CAL || (k) == V_WX)   /* not one of the start page's screens */
+#define V_NEWS 5   /* and the headlines (ui_news.c) */
+#define OWN(k) ((k) == V_HOME || (k) == V_CAL || (k) == V_WX || (k) == V_NEWS)   /* not one of the start page's screens */
 /* and in the order they are swiped to: the house is the first one beside the wall */
-static const int ORDER[VIEWS] = {V_HOME, 0, 1, 2, 3};
+static const int ORDER[VIEWS] = {V_HOME, V_CAL, V_WX, V_NEWS, 1, 2};
 
 static lv_obj_t *layer, *title, *clock_lbl, *date_lbl, *body, *dots, *choose, *turn;
 static int cur = -1;             /* the view on screen; -1: the wall */
@@ -270,7 +271,7 @@ static void draw(void)
     place_choose();
     draw_dots();
     draw_clock();
-    if (cur == V_CAL || cur == V_WX) {
+    if (cur == V_CAL || cur == V_WX || cur == V_NEWS) {
         char day[48] = "";
         time_t now = time(NULL);
         struct tm t;
@@ -284,7 +285,8 @@ static void draw(void)
             lv_obj_clean(body);
             built = cur;
             if (cur == V_CAL) ui_month_build(body);
-            else ui_weather_build(body);
+            else if (cur == V_WX) ui_weather_build(body);
+            else ui_news_build(body);
         }
         return;
     }
@@ -419,6 +421,7 @@ void ui_views_reset(void)
     ui_home_reset();
     ui_month_reset();
     ui_weather_reset();
+    ui_news_reset();
 }
 
 void ui_views_tick(void)
@@ -427,6 +430,7 @@ void ui_views_tick(void)
     ui_home_tick(cur == V_HOME);
     ui_month_tick(cur == V_CAL);
     ui_weather_tick(cur == V_WX);
+    ui_news_tick(cur == V_NEWS);
     if (cur < 0) return;
     if (lv_display_get_inactive_time(NULL) > BACK_AFTER_MS && !kit_panel_open()) {
         show(-1);
@@ -439,7 +443,7 @@ void ui_views_tick(void)
 }
 
 const char *ui_views_name(int i) { return i >= 0 && i < VIEWS ? KINDS[i].name : ""; }
-bool ui_views_has(int i) { return i == V_HOME ? ui_home_has() : i >= 0 && i < VIEWS && (avail >> i & 1); }
+bool ui_views_has(int i) { return i == V_HOME ? ui_home_has() : i == V_NEWS ? ui_news_has() : i >= 0 && i < VIEWS && (avail >> i & 1); }
 
 /* on the feed's task, after each feed: which views there are (now and then), and the one on screen once more */
 void views_poll(void)
@@ -460,7 +464,7 @@ void views_poll(void)
             const cJSON *s;
             cJSON_ArrayForEach(s, list(j, "screens")) {
                 for (int i = 0; i < VIEWS; i++) {
-                    if (i != V_HOME && !strcmp(str(s, "key"), KINDS[i].key)) m |= 1u << i;
+                    if (i != V_HOME && i != V_NEWS && !strcmp(str(s, "key"), KINDS[i].key)) m |= 1u << i;
                 }
             }
             cJSON_Delete(j);
@@ -474,6 +478,7 @@ void views_poll(void)
             ESP_LOGW(TAG_WALL, "which views there are: %d %s", r.status, r.why);
         }
         api_free(&r);
+        if (!(VIEWS_OFF >> V_NEWS & 1)) ui_news_poll();   /* and the headlines, when the person follows a feed */
     }
     if (stale) fetch((void *)(intptr_t)k);
 }

@@ -283,7 +283,7 @@ void ui_wall_tick(void);         /* every second: the clock, timers */
 void ui_wall_viewing(bool on);   /* a view is over the wall: its own parts go, the photo darkens */
 
 /* the views a swipe away from the wall (ui_views.c) */
-#define VIEWS 5
+#define VIEWS 6
 void ui_views_init(lv_obj_t *parent);
 void ui_views_swipe(int dir);    /* 1: the next one, -1: the one before */
 void ui_views_home(void);        /* back to the wall */
@@ -304,6 +304,13 @@ void ui_month_turned(void);
 void ui_month_stale(void);       /* the calendar has something new */
 void ui_month_tick(bool showing);
 void ui_month_reset(void);
+
+/* the headlines of the feeds the person follows, one of the views (ui_news.c) */
+void ui_news_build(lv_obj_t *body);
+bool ui_news_has(void);          /* the person follows a feed */
+void ui_news_poll(void);         /* on the feed's task: asks whether they do */
+void ui_news_tick(bool showing);
+void ui_news_reset(void);
 
 /* the weather in full, one of the views (ui_weather.c) */
 void ui_weather_build(lv_obj_t *body);
