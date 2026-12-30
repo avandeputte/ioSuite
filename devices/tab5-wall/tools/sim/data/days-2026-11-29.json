@@ -1,0 +1,389 @@
+{
+ "days": [
+  {
+   "date": "2026-12-01",
+   "items": [
+    {
+     "title": "Book club",
+     "place": "",
+     "location": "",
+     "allDay": false,
+     "s": 1796169600,
+     "e": 1796175000,
+     "day": "2026-12-01",
+     "endDay": "2026-12-01",
+     "color": "#3f86c9",
+     "who": [
+      {
+       "name": "Sam",
+       "color": "#e0703a"
+      }
+     ],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2026-12-03",
+   "items": [
+    {
+     "title": "Parent-teacher conference",
+     "place": "Lincoln Elementary",
+     "location": "Lincoln Elementary, 12 Main St, Springfield",
+     "allDay": false,
+     "s": 1796329800,
+     "e": 1796331600,
+     "day": "2026-12-03",
+     "endDay": "2026-12-03",
+     "color": "#3f86c9",
+     "who": [
+      {
+       "name": "Alex",
+       "color": "#3f86c9"
+      },
+      {
+       "name": "Sam",
+       "color": "#e0703a"
+      }
+     ],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2026-12-05",
+   "items": [
+    {
+     "title": "Holiday lights",
+     "place": "Botanical Garden",
+     "location": "Botanical Garden, 12 Main St, Springfield",
+     "allDay": false,
+     "s": 1796508000,
+     "e": 1796515200,
+     "day": "2026-12-05",
+     "endDay": "2026-12-05",
+     "color": "#3f86c9",
+     "who": [],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2026-12-08",
+   "items": [
+    {
+     "title": "Car service",
+     "place": "Main St Garage",
+     "location": "Main St Garage, 12 Main St, Springfield",
+     "allDay": false,
+     "s": 1796734800,
+     "e": 1796738400,
+     "day": "2026-12-08",
+     "endDay": "2026-12-08",
+     "color": "#3f86c9",
+     "who": [
+      {
+       "name": "Alex",
+       "color": "#3f86c9"
+      }
+     ],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2026-12-11",
+   "items": [
+    {
+     "title": "School concert",
+     "place": "Lincoln Elementary",
+     "location": "Lincoln Elementary, 12 Main St, Springfield",
+     "allDay": false,
+     "s": 1797031800,
+     "e": 1797037200,
+     "day": "2026-12-11",
+     "endDay": "2026-12-11",
+     "color": "#3f86c9",
+     "who": [
+      {
+       "name": "Mia",
+       "color": "#f2c94c"
+      },
+      {
+       "name": "Leo",
+       "color": "#4caf7d"
+      }
+     ],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2026-12-12",
+   "items": [
+    {
+     "title": "Leo's birthday party",
+     "place": "Jump Zone",
+     "location": "Jump Zone, 12 Main St, Springfield",
+     "allDay": false,
+     "s": 1797102000,
+     "e": 1797111000,
+     "day": "2026-12-12",
+     "endDay": "2026-12-12",
+     "color": "#3f86c9",
+     "who": [
+      {
+       "name": "Leo",
+       "color": "#4caf7d"
+      }
+     ],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2026-12-15",
+   "items": [
+    {
+     "title": "Orthodontist",
+     "place": "",
+     "location": "",
+     "allDay": false,
+     "s": 1797346800,
+     "e": 1797349500,
+     "day": "2026-12-15",
+     "endDay": "2026-12-15",
+     "color": "#3f86c9",
+     "who": [
+      {
+       "name": "Mia",
+       "color": "#f2c94c"
+      }
+     ],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2026-12-18",
+   "items": [
+    {
+     "title": "Last day of school",
+     "place": "",
+     "location": "",
+     "allDay": true,
+     "s": 0,
+     "e": 0,
+     "day": "2026-12-18",
+     "endDay": "2026-12-19",
+     "color": "#8a8f98",
+     "who": [],
+     "people": [],
+     "calendar": "School",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2026-12-19",
+   "items": [
+    {
+     "title": "Ski trip",
+     "place": "Stowe",
+     "location": "Stowe, 12 Main St, Springfield",
+     "allDay": true,
+     "s": 0,
+     "e": 0,
+     "day": "2026-12-19",
+     "endDay": "2026-12-23",
+     "color": "#4caf7d",
+     "who": [
+      {
+       "name": "Alex",
+       "color": "#3f86c9"
+      },
+      {
+       "name": "Sam",
+       "color": "#e0703a"
+      },
+      {
+       "name": "Mia",
+       "color": "#f2c94c"
+      },
+      {
+       "name": "Leo",
+       "color": "#4caf7d"
+      }
+     ],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2026-12-24",
+   "items": [
+    {
+     "title": "Christmas Eve dinner",
+     "place": "Grandma's",
+     "location": "Grandma's, 12 Main St, Springfield",
+     "allDay": false,
+     "s": 1798153200,
+     "e": 1798164000,
+     "day": "2026-12-24",
+     "endDay": "2026-12-24",
+     "color": "#3f86c9",
+     "who": [],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2026-12-25",
+   "items": [
+    {
+     "title": "Christmas Day",
+     "place": "",
+     "location": "",
+     "allDay": true,
+     "s": 0,
+     "e": 0,
+     "day": "2026-12-25",
+     "endDay": "2026-12-26",
+     "color": "#c0504d",
+     "who": [],
+     "people": [],
+     "calendar": "Holidays",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2026-12-31",
+   "items": [
+    {
+     "title": "New Year's Eve",
+     "place": "",
+     "location": "",
+     "allDay": false,
+     "s": 1798765200,
+     "e": 1798779540,
+     "day": "2026-12-31",
+     "endDay": "2026-12-31",
+     "color": "#3f86c9",
+     "who": [
+      {
+       "name": "Alex",
+       "color": "#3f86c9"
+      },
+      {
+       "name": "Sam",
+       "color": "#e0703a"
+      }
+     ],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2027-01-01",
+   "items": [
+    {
+     "title": "New Year's Day",
+     "place": "",
+     "location": "",
+     "allDay": true,
+     "s": 0,
+     "e": 0,
+     "day": "2027-01-01",
+     "endDay": "2027-01-02",
+     "color": "#c0504d",
+     "who": [],
+     "people": [],
+     "calendar": "Holidays",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2027-01-04",
+   "items": [
+    {
+     "title": "School starts again",
+     "place": "",
+     "location": "",
+     "allDay": true,
+     "s": 0,
+     "e": 0,
+     "day": "2027-01-04",
+     "endDay": "2027-01-05",
+     "color": "#8a8f98",
+     "who": [],
+     "people": [],
+     "calendar": "School",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2027-01-07",
+   "items": [
+    {
+     "title": "Vet: Biscuit",
+     "place": "",
+     "location": "",
+     "allDay": false,
+     "s": 1799357400,
+     "e": 1799359200,
+     "day": "2027-01-07",
+     "endDay": "2027-01-07",
+     "color": "#3f86c9",
+     "who": [
+      {
+       "name": "Sam",
+       "color": "#e0703a"
+      }
+     ],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  }
+ ],
+ "more": 0
+}

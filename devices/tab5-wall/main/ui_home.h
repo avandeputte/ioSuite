@@ -56,7 +56,6 @@ void ui_home_take(cJSON *j);
 void ui_home_changed(void);
 void ui_home_reset(void);
 void ui_home_tick(bool showing);
-void ui_views_named(void);          /* the view's name may be another one now */
 
 /* ui_home_thing.c */
 void ui_home_open_thing(const char *id);

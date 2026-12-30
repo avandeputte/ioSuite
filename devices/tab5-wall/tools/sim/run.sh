@@ -37,7 +37,7 @@ trap 'rm -rf "$B"' EXIT
 CF="-O2 -g -Wall -Wno-format-truncation -D_GNU_SOURCE -include stdlib.h -include assert.h -I$MAIN -I$HERE/stub -I$LV -I$LV/src -I$SRC/cJSON $DEFS"
 [ "$BOARD" = 7b ] && CF="$CF -DWALL_BOARD_WAVESHARE7B"
 (cd "$MAIN/fonts" && for f in Inter-Regular.ttf Inter-SemiBold.ttf InterDisplay-Light.ttf; do ld -r -b binary -z noexecstack -o "$B/$f.o" "$f"; done)
-for s in ui.c ui_wall.c ui_views.c ui_home.c ui_home_thing.c ui_home_choose.c home_icons.c ui_panels.c ui_setup.c icons.c alarm.c words.c power.c; do gcc $CF -c "$MAIN/$s" -o "$B/$s.o" & done
+for s in ui.c ui_wall.c ui_views.c ui_month.c ui_home.c ui_home_thing.c ui_home_choose.c home_icons.c ui_panels.c ui_setup.c icons.c alarm.c words.c power.c; do gcc $CF -c "$MAIN/$s" -o "$B/$s.o" & done
 gcc $CF -c sim.c -o "$B/sim.o" &
 gcc $CF -w -c "$SRC/cJSON/cJSON.c" -o "$B/cJSON.o" &
 wait

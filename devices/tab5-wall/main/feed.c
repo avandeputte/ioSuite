@@ -79,6 +79,9 @@ static bool jcolor(const cJSON *o, const char *k, uint32_t *out)
     return false;
 }
 
+static void parse_event(const cJSON *o, wall_event_t *e);
+void feed_event(const cJSON *o, wall_event_t *e) { parse_event(o, e); }
+
 static void parse_event(const cJSON *o, wall_event_t *e)
 {
     memset(e, 0, sizeof *e);

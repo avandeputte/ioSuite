@@ -213,6 +213,9 @@ static void add_call(void *arg)
     ui_unlock();
     api_free(&r);
     free(j);
+    ui_lock();
+    ui_month_stale();
+    ui_unlock();
     feed_refresh();
 }
 
@@ -240,6 +243,7 @@ static void on_add_kind(lv_event_t *e)
 {
     add_event_kind = (intptr_t)lv_event_get_user_data(e) == 1;
     if (add_event_kind && add_day < 0) add_day = 0;
+    if (!add_event_kind && add_day > 1) add_day = -1;   /* a task: today, tomorrow or no date */
     light_chips(add_kinds, lv_event_get_target(e));
     draw_add_options();
 }
@@ -263,7 +267,18 @@ static void draw_add_options(void)
     static const char *W[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     if (!add_event_kind) chip(add_days, "No date", on_add_day, (void *)(intptr_t)-1, add_day == -1);
     time_t now = time(NULL);
-    for (int d = 0; d < 7; d++) {
+    if (add_day > 6) {   /* a day of the month, from the calendar: that day and no other */
+        char key[11], head[48];
+        struct tm on;
+        localtime_r(&now, &on);
+        on.tm_mday += add_day;
+        on.tm_hour = 12;
+        on.tm_isdst = -1;
+        date_of(mktime(&on), key, sizeof key);
+        fmt_day_head(head, sizeof head, key);
+        chip(add_days, head, on_add_day, (void *)(intptr_t)add_day, true);
+    }
+    for (int d = 0; d < 7 && add_day <= 6; d++) {
         char t[16];
         if (d == 0) strlcpy(t, "Today", sizeof t);
         else if (d == 1) strlcpy(t, "Tomorrow", sizeof t);
@@ -285,6 +300,15 @@ static void on_add_closed(lv_event_t *e)
     add_ta = add_kb = add_status = add_days = add_times = add_kinds = NULL;   /* the keyboard goes with the panel */
 }
 
+static int add_ahead = -1;   /* the day an event is added for, in days from today; -1: a task or an event, as chosen */
+
+void ui_open_add_on(int ahead)
+{
+    add_ahead = ahead < 0 ? 0 : ahead;
+    ui_open_add();
+    add_ahead = -1;
+}
+
 void ui_open_add(void)
 {
     if (!FEED->can_add_task && !FEED->can_add_event) {
@@ -295,8 +319,8 @@ void ui_open_add(void)
     lv_obj_align(kit_panel_card(), LV_ALIGN_TOP_MID, 0, P(4));   /* the card, above the keyboard */
     lv_obj_set_style_pad_row(c, P(12), 0);
     lv_obj_add_event_cb(c, on_add_closed, LV_EVENT_DELETE, NULL);
-    add_event_kind = !FEED->can_add_task;
-    add_day = add_event_kind ? 0 : -1;
+    add_event_kind = !FEED->can_add_task || (add_ahead >= 0 && FEED->can_add_event);
+    add_day = add_ahead >= 0 && add_event_kind ? add_ahead : add_event_kind ? 0 : -1;
     add_minutes = -1;
     lv_obj_t *top = hrow(c, 10);
     add_kinds = top;

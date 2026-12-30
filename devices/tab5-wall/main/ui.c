@@ -383,6 +383,46 @@ const lv_image_dsc_t *kit_icon(int kind, int px)
     return im;
 }
 
+/* A badge for each member of the family an event is for, in their colour: the first name, or its first letter when
+ * they are many. Returns how wide they are together; nothing, and 0, when it is nobody's. */
+int kit_badges(lv_obj_t *parent, const wall_event_t *ev, int size)
+{
+    if (!ev->nwho) return 0;
+    int wide = 0;
+    lv_obj_t *r = lv_obj_create(parent);
+    lv_obj_remove_style_all(r);
+    lv_obj_set_size(r, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(r, P(6), 0);
+    for (int i = 0; i < ev->nwho; i++) {
+        lv_color_t c = ev->who[i].has_color ? color_hex(ev->who[i].color) : lv_color_hex(0x3f86c9);
+        bool light = 299 * c.red + 587 * c.green + 114 * c.blue > 153000;
+        char name[32];
+        const char *from = ev->who[i].name;
+        while (*from == ' ') from++;
+        strlcpy(name, from, sizeof name);
+        if (ev->nwho > 3) {
+            size_t n = name[0] ? 1 : 0;
+            while (n && n < 4 && ((unsigned char)name[n] & 0xC0) == 0x80) n++;
+            name[n] = 0;
+            if (n == 1 && name[0] >= 'a' && name[0] <= 'z') name[0] = (char)(name[0] - 32);
+        } else {
+            char *sp = strchr(name, ' ');
+            if (sp) *sp = 0;
+        }
+        lv_obj_t *l = kit_label(r, font_bold(size), light ? lv_color_hex(0x14181f) : lv_color_white(), name);
+        lv_obj_set_style_bg_color(l, c, 0);
+        lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(l, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_pad_hor(l, P(size * 11 / 20), 0);
+        lv_obj_set_style_pad_ver(l, P(2), 0);
+        wide += (i ? P(6) : 0) + lv_text_get_width(name, strlen(name), font_bold(size), 0) + 2 * P(size * 11 / 20);
+    }
+    return wide;
+}
+
 lv_obj_t *kit_button(lv_obj_t *p, const char *text, lv_event_cb_t cb, void *ud, bool primary)
 {
     lv_obj_t *b = lv_button_create(p);

@@ -1,7 +1,7 @@
 /* The views beside the wall, a swipe away: the house (Home Assistant's rooms and things as this display shows them,
- * ui_home.c), the calendar's week, today's tasks, the papers to renew and the weather.
+ * ui_home.c), the calendar by the week and the month (ui_month.c), today's tasks, the papers to renew and the weather.
  * Never money, never health: a wall is read by everyone who walks by, and those are nobody else's business. Each but
- * the house is one of the start page's TRMNL screens (/api/trmnl/<screen>: the same data, already worded, as
+ * the house and the calendar is one of the start page's TRMNL screens (/api/trmnl/<screen>: the same data, already worded, as
  * the person the device is signed in as), drawn here over the wall's photo, darkened. Which ones there are is the
  * start page's answer (/api/trmnl: the apps this person may see); which of those are swiped to is chosen in Settings.
  *
@@ -33,21 +33,21 @@ typedef struct {
     void (*draw)(const cJSON *d);
 } kind_t;
 
-static void draw_calendar(const cJSON *d);
 static void draw_tasks(const cJSON *d);
 static void draw_docs(const cJSON *d);
 static void draw_weather(const cJSON *d);
 
 /* in the order of their bits in VIEWS_OFF, which Settings keeps */
 static const kind_t KINDS[VIEWS] = {
-    {"calendar", "Calendar", draw_calendar}, {"tasks", "Tasks", draw_tasks}, {"docs", "Documents", draw_docs}, {"weather", "Weather", draw_weather},
+    {"calendar", "Calendar", NULL}, {"tasks", "Tasks", draw_tasks}, {"docs", "Documents", draw_docs}, {"weather", "Weather", draw_weather},
     {"home", "Home", NULL},
 };
 #define V_HOME 4
+#define V_CAL 0    /* the calendar by the week and the month draws itself too (ui_month.c) */
 /* and in the order they are swiped to: the house is the first one beside the wall */
 static const int ORDER[VIEWS] = {V_HOME, 0, 1, 2, 3};
 
-static lv_obj_t *layer, *title, *clock_lbl, *date_lbl, *body, *dots, *choose;
+static lv_obj_t *layer, *title, *clock_lbl, *date_lbl, *body, *dots, *choose, *turn;
 static int cur = -1;             /* the view on screen; -1: the wall */
 static uint32_t avail;           /* the views the start page has for this person, a bit each */
 static bool listed;
@@ -157,63 +157,6 @@ static lv_obj_t *glyph(lv_obj_t *parent, int n, bool big)
     lv_obj_set_style_image_recolor(i, k == ICON_MOON || k == ICON_PARTLY_NIGHT ? lv_color_hex(0xe8ecff) : SUNNY, 0);
     lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
     return i;
-}
-
-/* ------------------------------------------------------------------ the calendar: today and the coming days */
-
-static void draw_calendar(const cJSON *d)
-{
-    const cJSON *days = list(d, "days"), *day, *ev;
-    if (!num(d, "count")) {
-        message("Nothing on the calendar for the coming days");
-        return;
-    }
-    const lv_font_t *ft = font_text(26), *fh = font_bold(26);
-    int rh = lv_font_get_line_height(ft) + P(6), hh = lv_font_get_line_height(fh) + P(6), gap = P(18);
-    /* as many events of each day as lets the whole week fit in three columns: a full week shows fewer per day */
-    int cap = 6;
-    for (; cap > 1; cap--) {
-        int col = 0, y = 0, i = 0;
-        cJSON_ArrayForEach(day, days) {
-            int n = count(list(day, "events"));
-            if (!n && i++) continue;
-            i++;
-            int h = hh + (n > cap ? cap + 1 : n ? n : 1) * rh;
-            if (y && y + h > BODY_H) { col++; y = 0; }
-            y += h + gap;
-        }
-        if (col < 3) break;
-    }
-    lv_obj_t *w = box(body);
-    lv_obj_set_size(w, BODY_W, BODY_H);
-    lv_obj_set_flex_flow(w, LV_FLEX_FLOW_COLUMN_WRAP);
-    lv_obj_set_style_pad_row(w, gap, 0);
-    lv_obj_set_style_pad_column(w, P(28), 0);
-    int cw = (BODY_W - 2 * P(28)) / 3, i = 0;
-    cJSON_ArrayForEach(day, days) {
-        const cJSON *evs = list(day, "events");
-        int n = count(evs), k = 0;
-        if (!n && i++) continue;   /* an empty day is left out, but for today */
-        i++;
-        lv_obj_t *b = column(w, 0);
-        lv_obj_set_width(b, cw);
-        lv_obj_t *h = row(b, 12);
-        lv_obj_set_height(h, hh);
-        label(h, fh, TEXT, str(day, "label"));
-        label(h, font_text(22), DIM, str(day, "date"));
-        if (!n) line(b, ft, DIM, "Nothing left today", cw, false);
-        cJSON_ArrayForEach(ev, evs) {
-            if (k++ >= cap) break;
-            lv_obj_t *r = row(b, 10);
-            lv_obj_set_size(r, cw, rh);
-            line(r, font_text(22), DIM, str(ev, "time"), P(98), false);
-            char t[160];
-            const char *place = str(ev, "place");
-            snprintf(t, sizeof t, "%s%s%s", str(ev, "title"), place[0] ? " @ " : "", place);
-            line(r, ft, TEXT, t, 0, true);
-        }
-        more_line(b, n - cap);
-    }
 }
 
 /* ------------------------------------------------------------------ tasks: what is due today */
@@ -385,13 +328,15 @@ static void draw_clock(void)
     kit_set_text(clock_lbl, at);
 }
 
-/* beside the house's name: what this display shows of it is chosen there (ui_home_choose.c) */
+/* beside the house's name: what this display shows of it is chosen there (ui_home_choose.c); beside the calendar's:
+ * its arrows (ui_month.c) */
 static void place_choose(void)
 {
     kit_show(choose, cur == V_HOME);
-    if (cur != V_HOME) return;
+    kit_show(turn, cur == V_CAL);
+    if (cur != V_HOME && cur != V_CAL) return;
     lv_obj_update_layout(title);
-    lv_obj_align_to(choose, title, LV_ALIGN_OUT_RIGHT_BOTTOM, P(28), -P(22));
+    lv_obj_align_to(cur == V_HOME ? choose : turn, title, LV_ALIGN_OUT_RIGHT_BOTTOM, P(28), -P(22));
 }
 
 static void on_choose(lv_event_t *e) { ui_home_open_choose(); }
@@ -399,10 +344,27 @@ static void on_choose(lv_event_t *e) { ui_home_open_choose(); }
 static void draw(void)
 {
     if (cur < 0) return;
-    kit_set_text(title, cur == V_HOME ? ui_home_title() : KINDS[cur].name);
+    kit_set_text(title, cur == V_HOME ? ui_home_title() : cur == V_CAL ? ui_month_title() : KINDS[cur].name);
     place_choose();
     draw_dots();
     draw_clock();
+    if (cur == V_CAL) {
+        char day[48] = "";
+        time_t now = time(NULL);
+        struct tm t;
+        localtime_r(&now, &t);
+        if (clock_is_set()) {
+            strftime(day, sizeof day, "%a, %b", &t);
+            snprintf(day + strlen(day), sizeof day - strlen(day), " %d", t.tm_mday);
+        }
+        kit_set_text(date_lbl, day);
+        if (built != cur) {
+            lv_obj_clean(body);
+            built = cur;
+            ui_month_build(body);
+        }
+        return;
+    }
     if (cur == V_HOME) {   /* its parts follow the house by themselves (ui_home.c), also while another view shows */
         kit_set_text(date_lbl, "");
         if (built != cur) {
@@ -429,7 +391,7 @@ static void draw(void)
 static void fetch(void *arg)
 {
     int k = (int)(intptr_t)arg;
-    if (k < 0 || k >= VIEWS || k == V_HOME || !S.token[0]) return;
+    if (k < 0 || k >= VIEWS || k == V_HOME || k == V_CAL || !S.token[0]) return;
     char path[160];
     snprintf(path, sizeof path, "/api/trmnl/%s?clock=%d%s%s", KINDS[k].key, S.clock24 ? 24 : 12, S.tz[0] ? "&tz=" : "", S.tz);
     api_resp_t r = api_request("GET", path, NULL, 32 * 1024, NULL);
@@ -476,16 +438,18 @@ static void show(int k)
     }
     kit_show(layer, true);
     if (!was) ui_wall_viewing(true);
+    if (k == V_CAL) ui_month_shown();
     draw();
     if (k == V_HOME) ui_home_ask();
-    else if (!data[k] || time(NULL) - got_at[k] > 20) feed_run(fetch, (void *)(intptr_t)k);
+    else if (k != V_CAL && (!data[k] || time(NULL) - got_at[k] > 20)) feed_run(fetch, (void *)(intptr_t)k);
 }
 
-/* the house's view is named after its room when this display has the things of one */
+/* the house's view is named after its room when this display has the things of one, the calendar's after the weeks
+ * or the month it shows */
 void ui_views_named(void)
 {
-    if (!layer || cur != V_HOME) return;
-    kit_set_text(title, ui_home_title());
+    if (!layer || (cur != V_HOME && cur != V_CAL)) return;
+    kit_set_text(title, cur == V_HOME ? ui_home_title() : ui_month_title());
     place_choose();
 }
 
@@ -527,15 +491,17 @@ void ui_views_reset(void)
     }
     listed = false;
     avail = 0;
-    if (built == V_HOME && body) lv_obj_clean(body);
+    if ((built == V_HOME || built == V_CAL) && body) lv_obj_clean(body);
     built = -1;
     ui_home_reset();
+    ui_month_reset();
 }
 
 void ui_views_tick(void)
 {
     if (!layer) return;
     ui_home_tick(cur == V_HOME);
+    ui_month_tick(cur == V_CAL);
     if (cur < 0) return;
     if (lv_display_get_inactive_time(NULL) > BACK_AFTER_MS && !kit_panel_open()) {
         show(-1);
@@ -558,7 +524,7 @@ void views_poll(void)
     ui_lock();
     bool ask = !listed || now - listed_at > 1800 || now < listed_at;
     int k = cur;
-    bool stale = k >= 0 && k != V_HOME && now - got_at[k] >= FRESH_S;
+    bool stale = k >= 0 && k != V_HOME && k != V_CAL && now - got_at[k] >= FRESH_S;
     ui_unlock();
     ui_home_poll(!(VIEWS_OFF >> V_HOME & 1));
     if (ask) {
@@ -609,6 +575,8 @@ void ui_views_init(lv_obj_t *parent)
     label(choose, font_text(24), TEXT, "Choose");
     lv_obj_add_event_cb(choose, on_choose, LV_EVENT_SHORT_CLICKED, NULL);
     lv_obj_add_flag(choose, LV_OBJ_FLAG_HIDDEN);
+    turn = ui_month_bar(layer);
+    lv_obj_add_flag(turn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *tr = column(layer, 0);
     lv_obj_set_flex_align(tr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_align(tr, LV_ALIGN_TOP_RIGHT, -P(48), P(36));

@@ -206,6 +206,14 @@ api_resp_t api_request_auth(const char *method, const char *path, const char *bo
         strcat(name, ".json");
     }
     else if (!strcmp(path, "/api/timers") && !strcmp(method, "GET") && sim_timers_file) strcpy(name, sim_timers_file);
+    /* six weeks of the calendar from a day: a file for the weeks the script turns to, and weeks with nothing on */
+    else if (!strncmp(path, "/api/wall/days?start=", 21)) {
+        snprintf(name, sizeof name, "days-%.10s.json", path + 21);
+        r.body = slurp(name, &r.len);
+        if (!r.body) { r.body = strdup("{\"days\":[],\"more\":0}"); r.len = strlen(r.body); }
+        r.status = 200;
+        return r;
+    }
     /* the house: what this display shows (the same after it is chosen anew), the rooms, one room */
     else if (!strcmp(path, "/api/ha/display")) strcpy(name, sim_home_file);
     else if (!strcmp(path, "/api/ha/rooms")) strcpy(name, "ha-rooms.json");
@@ -739,6 +747,48 @@ int main(int argc, char **argv)
         report(name);
         snprintf(name, sizeof name, "view-%d", i + 2);
         shot(name);
+        if (i == 0) {
+            /* the calendar: a day tapped, the month after and the one after that, a day of the month before it,
+               an event opened, one added for a day of the month, and back to the weeks from this one */
+            int cw = (WALL_W - 2 * P(48) - P(336) - P(22)) / 7, top = P(150) + P(24), ch = (WALL_H - P(150) - P(56) - P(24)) / 5;
+            tap(P(48) + 6 * cw + cw / 2, top + ch / 2);          /* Saturday the 28th */
+            run(300);
+            shot("month-day");
+            if (!find_text("Saturday, November 28", 0)) printf("!!! the day tapped is not the one in full\n");
+            if (tap_text("Swim meet", 0, 0)) {
+                run(400);
+                shot("month-event");
+                if (!find_text("Leo", 0)) printf("!!! the event opened does not say whose it is\n");
+                kit_close_panel();
+                run(200);
+            }
+            tap_text(LV_SYMBOL_RIGHT, 0, 0);
+            run(400);
+            shot("month-next");
+            if (strcmp(ui_month_title(), "December 2026")) printf("!!! after the weeks ahead comes %s\n", ui_month_title());
+            tap_text(LV_SYMBOL_RIGHT, 0, 0);
+            run(400);
+            shot("month-six-weeks");
+            if (strcmp(ui_month_title(), "January 2027")) printf("!!! then comes %s\n", ui_month_title());
+            ch = (WALL_H - P(150) - P(56) - P(24)) / 6;
+            tap(P(48) + 4 * cw + cw / 2, top + ch / 2);          /* Thursday, December 31: the month before */
+            run(400);
+            if (strcmp(ui_month_title(), "December 2026") || !find_text("New Year's Eve", 0)) printf("!!! a day of the month before does not turn to it\n");
+            if (tap_text("Add an event", 0, 0)) {
+                run(500);
+                shot("month-add");
+                if (!find_text("Thu 31 December", 0)) printf("!!! the event is not added for the day tapped\n");
+                kit_close_panel();
+                run(200);
+            }
+            tap_text(LV_SYMBOL_LEFT, 0, 0);
+            run(400);
+            if (strcmp(ui_month_title(), "November 2026")) printf("!!! a month back is %s\n", ui_month_title());
+            shot("month-back");
+            tap_text("Today", 0, 0);
+            run(400);
+            if (!find_text("Monday, November 23", 0)) printf("!!! Today does not go back to today\n");
+        }
     }
     report("a swipe back to the wall");
     shot("wall-again");

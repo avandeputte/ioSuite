@@ -1,0 +1,103 @@
+{
+ "days": [
+  {
+   "date": "2026-12-31",
+   "items": [
+    {
+     "title": "New Year's Eve",
+     "place": "",
+     "location": "",
+     "allDay": false,
+     "s": 1798765200,
+     "e": 1798779540,
+     "day": "2026-12-31",
+     "endDay": "2026-12-31",
+     "color": "#3f86c9",
+     "who": [
+      {
+       "name": "Alex",
+       "color": "#3f86c9"
+      },
+      {
+       "name": "Sam",
+       "color": "#e0703a"
+      }
+     ],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2027-01-01",
+   "items": [
+    {
+     "title": "New Year's Day",
+     "place": "",
+     "location": "",
+     "allDay": true,
+     "s": 0,
+     "e": 0,
+     "day": "2027-01-01",
+     "endDay": "2027-01-02",
+     "color": "#c0504d",
+     "who": [],
+     "people": [],
+     "calendar": "Holidays",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2027-01-04",
+   "items": [
+    {
+     "title": "School starts again",
+     "place": "",
+     "location": "",
+     "allDay": true,
+     "s": 0,
+     "e": 0,
+     "day": "2027-01-04",
+     "endDay": "2027-01-05",
+     "color": "#8a8f98",
+     "who": [],
+     "people": [],
+     "calendar": "School",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  },
+  {
+   "date": "2027-01-07",
+   "items": [
+    {
+     "title": "Vet: Biscuit",
+     "place": "",
+     "location": "",
+     "allDay": false,
+     "s": 1799357400,
+     "e": 1799359200,
+     "day": "2027-01-07",
+     "endDay": "2027-01-07",
+     "color": "#3f86c9",
+     "who": [
+      {
+       "name": "Sam",
+       "color": "#e0703a"
+      }
+     ],
+     "people": [],
+     "calendar": "Family",
+     "notes": "",
+     "recurring": false
+    }
+   ]
+  }
+ ],
+ "more": 0
+}

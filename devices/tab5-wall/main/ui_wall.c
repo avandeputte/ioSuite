@@ -265,6 +265,8 @@ static void on_swipe(lv_event_t *e)
 
 /* ------------------------------------------------------------------ the agenda */
 
+#define AGENDA_W P(660)
+
 static void on_event_row(lv_event_t *e)
 {
     const wall_event_t *ev = lv_event_get_user_data(e);
@@ -289,7 +291,8 @@ static void event_row(lv_obj_t *parent, const wall_event_t *ev, bool show_when)
     char when[24];
     fmt_event_when(when, sizeof when, ev);
     lv_obj_t *w = label(r, font_text(24), DIM, show_when ? when : "");
-    lv_obj_set_width(w, S.clock24 ? P(76) : P(112));
+    int when_w = S.clock24 ? P(76) : P(112);
+    lv_obj_set_width(w, when_w);
     /* "Dinner @ Nan Xiang Soup Dumplings" on one line; the place without what follows " - " (a branch, a town) */
     char line[176];
     if (ev->place[0]) {
@@ -303,8 +306,16 @@ static void event_row(lv_obj_t *parent, const wall_event_t *ev, bool show_when)
     }
     lv_obj_t *t = label(r, font_text(28), TEXT, line);
     one_line(t, font_text(28));
-    lv_obj_set_flex_grow(t, 1);
-    lv_obj_set_style_min_width(t, P(80), 0);
+    /* whose it is, right after what it is: the line is as wide as its words, or as what the badges leave it (short
+       of the agenda's edge, which the tasks beside it reach) */
+    int badges = kit_badges(r, ev, 18);
+    if (badges) {
+        int room = AGENDA_W - P(12) - when_w - 3 * P(12) - badges - P(24), words = lv_text_get_width(line, strlen(line), font_text(28), 0) + 2;
+        lv_obj_set_width(t, words < room ? words : room);
+    } else {
+        lv_obj_set_flex_grow(t, 1);
+        lv_obj_set_style_min_width(t, P(80), 0);
+    }
 }
 
 static void head(lv_obj_t *parent, const char *text)
@@ -1085,7 +1096,7 @@ static void build(void)
 
     /* the agenda: bottom left */
     agenda = column(scr, 6);
-    lv_obj_set_size(agenda, P(660), WALL_H - P(280) - P(20));   /* down to the screen's edge, whatever its height */
+    lv_obj_set_size(agenda, AGENDA_W, WALL_H - P(280) - P(20));   /* down to the screen's edge, whatever its height */
     lv_obj_set_pos(agenda, P(40), P(280));
     lv_obj_add_flag(agenda, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *tabs = row(agenda, 6);

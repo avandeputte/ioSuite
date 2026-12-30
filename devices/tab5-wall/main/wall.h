@@ -255,6 +255,9 @@ bool feed_photo_is_favorite(void);
 void feed_set_photo_favorite(bool on);
 /** Run fn(arg) on the feed's task (an HTTP call that should not hold up the screen). */
 void feed_run(void (*fn)(void *), void *arg);
+/** An event as the start page gives it (the feed's, /api/wall/days'), read into `e`. */
+struct cJSON;
+void feed_event(const struct cJSON *o, wall_event_t *e);
 
 /* ------------------------------------------------------------------ ui.c and its parts */
 
@@ -290,11 +293,23 @@ void ui_views_tick(void);
 const char *ui_views_name(int i);
 bool ui_views_has(int i);        /* the start page has it for this person */
 void views_poll(void);           /* on the feed's task, after each feed */
+void ui_views_named(void);       /* the view on screen has another name now */
+
+/* the calendar by the week and the month, one of the views (ui_month.c) */
+void ui_month_build(lv_obj_t *body);
+lv_obj_t *ui_month_bar(lv_obj_t *parent);   /* its arrows and Today, for beside its name */
+const char *ui_month_title(void);
+void ui_month_shown(void);       /* the view comes on */
+void ui_month_turned(void);
+void ui_month_stale(void);       /* the calendar has something new */
+void ui_month_tick(bool showing);
+void ui_month_reset(void);
 void ui_toast(const char *text);
 void ui_toast_ms(const char *text, int ms);   /* the same, shown this long */
 void ui_show_settings(void);
 void ui_open_event(const wall_event_t *ev);
 void ui_open_add(void);
+void ui_open_add_on(int ahead);  /* an event, for the day that many days from today */
 void ui_open_timers(void);
 void ui_open_alarms(void);
 void ui_ringing(bool on, const char *what);
@@ -313,6 +328,7 @@ void kit_show(lv_obj_t *o, bool on);
  *  an icon LVGL resizes is resized at every redraw of it. */
 const lv_image_dsc_t *kit_icon(int kind, int px);
 lv_obj_t *kit_button(lv_obj_t *p, const char *text, lv_event_cb_t cb, void *ud, bool primary);
+int kit_badges(lv_obj_t *p, const wall_event_t *ev, int size);   /* whose an event is; returns their width */
 lv_obj_t *kit_textarea(lv_obj_t *p, const char *placeholder, bool password);
 lv_obj_t *kit_keyboard(lv_obj_t *p, lv_obj_t *ta, lv_event_cb_t on_ready, void *ud);
 /** A card over the screen with a title and a close button; returns the column its rows are put in, which scrolls

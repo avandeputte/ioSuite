@@ -13,7 +13,7 @@ if("$ENV{WALL_BOARD}" STREQUAL "waveshare7b" AND NOT "$ENV{WALL_CHIP}" STREQUAL 
 endif()
 idf_component_register(
     SRCS "main.c" "settings.c" "net.c" "api.c" "feed.c" "alarm.c" "words.c" "ota.c" "boot.c" "power.c" "bench.c" "send.c" "voice.c"
-         "ui.c" "ui_wall.c" "ui_views.c" "ui_home.c" "ui_home_thing.c" "ui_home_choose.c" "ui_setup.c" "ui_panels.c" "icons.c"
+         "ui.c" "ui_wall.c" "ui_views.c" "ui_month.c" "ui_home.c" "ui_home_thing.c" "ui_home_choose.c" "ui_setup.c" "ui_panels.c" "icons.c"
          "home_icons.c"
     INCLUDE_DIRS "."
     EMBED_FILES "fonts/Inter-Regular.ttf" "fonts/Inter-SemiBold.ttf" "fonts/InterDisplay-Light.ttf"
