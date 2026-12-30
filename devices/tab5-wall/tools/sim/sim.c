@@ -25,6 +25,8 @@ static uint32_t now_ms = 1000;
 static lv_display_t *disp;
 static lv_indev_t *indev;
 static uint16_t *fb;            /* what the panel shows */
+static uint16_t *seen[8];       /* each view as it was when first swiped to */
+static int nseen;
 static int touch_x, touch_y;
 static bool touch_down;
 
@@ -759,6 +761,8 @@ int main(int argc, char **argv)
         report(name);
         snprintf(name, sizeof name, "view-%d", i + 2);
         shot(name);
+        seen[nseen] = malloc((size_t)WALL_W * WALL_H * 2);
+        memcpy(seen[nseen++], fb, (size_t)WALL_W * WALL_H * 2);
         if (i == 2) {
             /* the headlines: one of the list opened, with its own text when it has come */
             int x = WALL_W - P(48) - P(200), y = P(150) + P(60);
@@ -824,6 +828,28 @@ int main(int argc, char **argv)
     }
     report("a swipe back to the wall");
     shot("wall-again");
+    /* every view once more: its parts were kept, and it looks as it did (but for the minute of its clock) */
+    drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
+    run(1500);
+    for (int i = 0; i < nseen && ui_views_showing(); i++) {
+        reset();
+        drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
+        run(1500);
+        if (!ui_views_showing()) break;
+        char name[40];
+        snprintf(name, sizeof name, "a swipe to view %d again", i + 2);
+        report(name);
+        int other = 0;
+        for (int p = 0; p < WALL_W * WALL_H; p++) other += fb[p] != seen[i][p];
+        if (other > WALL_W * WALL_H / 100) {
+            printf("!!! view %d come back to is not as it was: %d pixels differ\n", i + 2, other);
+            snprintf(name, sizeof name, "view-%d-again", i + 2);
+            shot(name);
+        }
+        free(seen[i]);
+    }
+    ui_views_home();
+    run(600);
     /* the wall at rest: left alone a minute it is a photo frame, and the touch that ends that is not a tap on the
        wall; in the night's hours it is a large clock */
     FRAME_MIN = 1;

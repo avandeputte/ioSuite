@@ -28,6 +28,7 @@
 #define BODY_H (WALL_H - P(150) - P(56))
 #define BACK_AFTER_MS 180000   /* left alone this long: the wall again */
 #define FRESH_S 55             /* a view on screen is asked again this often */
+#define KEEP_MS 600000         /* a view's parts are made anew when it comes on after this long: "5 min ago" is not kept for an hour */
 
 typedef struct {
     const char *key, *name;
@@ -51,6 +52,7 @@ static const kind_t KINDS[VIEWS] = {
 static const int ORDER[VIEWS] = {V_HOME, V_CAL, V_WX, V_NEWS, 1, 2};
 
 static lv_obj_t *layer, *title, *clock_lbl, *date_lbl, *body, *dots, *choose, *turn;
+static lv_obj_t *bodies[VIEWS];  /* each view's own parts, kept while another view or the wall shows */
 static int cur = -1;             /* the view on screen; -1: the wall */
 static uint32_t avail;           /* the views the start page has for this person, a bit each */
 static bool listed;
@@ -59,7 +61,8 @@ static cJSON *data[VIEWS];
 static time_t got_at[VIEWS];
 static char why[VIEWS][96];
 static int shown_min = -1;
-static int built = -1;           /* the view whose parts the body holds, made from its data as it is now; -1: none */
+static uint32_t made;            /* the views whose parts are in their body, made from their data as it is now */
+static uint32_t made_ms[VIEWS];
 
 /* ------------------------------------------------------------------ small parts */
 
@@ -264,6 +267,21 @@ static void place_choose(void)
 
 static void on_choose(lv_event_t *e) { ui_home_open_choose(); }
 
+/* The view on screen has its own body, and its parts stay there while another view or the wall shows. Making a
+ * view's parts and laying them out is much of what a swipe to it took (measured on the 7B: the calendar's 51 ms to
+ * make and 26 to lay out, the headlines' 35, the weather's 26 and 13, before the 60 to 100 of drawing them). True:
+ * the body is empty and its parts are to be made. */
+static bool take_body(void)
+{
+    for (int i = 0; i < VIEWS; i++) kit_show(bodies[i], i == cur);
+    body = bodies[cur];
+    if (made >> cur & 1) return false;
+    lv_obj_clean(body);
+    made |= 1u << cur;
+    made_ms[cur] = lv_tick_get();
+    return true;
+}
+
 static void draw(void)
 {
     if (cur < 0) return;
@@ -281,9 +299,7 @@ static void draw(void)
             snprintf(day + strlen(day), sizeof day - strlen(day), " %d", t.tm_mday);
         }
         kit_set_text(date_lbl, day);
-        if (built != cur) {
-            lv_obj_clean(body);
-            built = cur;
+        if (take_body()) {   /* each follows what the start page says by itself, also while another view shows */
             if (cur == V_CAL) ui_month_build(body);
             else if (cur == V_WX) ui_weather_build(body);
             else ui_news_build(body);
@@ -292,21 +308,13 @@ static void draw(void)
     }
     if (cur == V_HOME) {   /* its parts follow the house by themselves (ui_home.c), also while another view shows */
         kit_set_text(date_lbl, "");
-        if (built != cur) {
-            lv_obj_clean(body);
-            built = cur;
-            ui_home_build(body);
-        }
+        if (take_body()) ui_home_build(body);
         return;
     }
     const cJSON *d = data[cur];
     kit_set_text(date_lbl, d ? str(d, "date_short") : "");
-    /* The view that was shown last, and the start page has said nothing new for it since: its parts are there as
-     * they were. Making a view's parts and laying them out is most of what a swipe to it takes (measured on the 7B:
-     * some 120 ms to make them and 70 to lay them out, then 110 to draw them). */
-    if (built == cur) return;
-    lv_obj_clean(body);
-    built = cur;
+    /* the start page has said nothing new for it since its parts were made: they are there as they were */
+    if (!take_body()) return;
     if (!d) message(why[cur][0] ? why[cur] : "Asking the start page…");
     else if (str(d, "missing")[0]) message(str(d, "missing"));
     else KINDS[cur].draw(d);
@@ -345,11 +353,18 @@ static void fetch(void *arg)
         got_at[k] = time(NULL);
     }
     strlcpy(why[k], w, sizeof why[k]);
-    if (built == k && (j ? !same : !data[k])) built = -1;   /* its parts say something else now */
+    if (j ? !same : !data[k]) made &= ~(1u << k);   /* its parts say something else now */
     /* what is on screen stays when the start page does not answer for a moment */
     if (cur == k && !same && (j || !data[k])) draw();
     ui_unlock();
     if (old) cJSON_Delete(old);
+}
+
+/* a list that was scrolled is at its top again when its view is come back to from the wall */
+static void to_top(lv_obj_t *o)
+{
+    if (lv_obj_get_scroll_y(o)) lv_obj_scroll_to_y(o, 0, LV_ANIM_OFF);
+    for (uint32_t i = 0, n = lv_obj_get_child_count(o); i < n; i++) to_top(lv_obj_get_child(o, i));
 }
 
 static void show(int k)
@@ -358,11 +373,15 @@ static void show(int k)
     cur = k;
     if (k < 0) {
         kit_show(layer, false);
-        if (was) ui_wall_viewing(false);
+        if (was) {
+            ui_wall_viewing(false);
+            for (int i = 0; i < VIEWS; i++) to_top(bodies[i]);
+        }
         return;
     }
     kit_show(layer, true);
     if (!was) ui_wall_viewing(true);
+    if ((made >> k & 1) && lv_tick_elaps(made_ms[k]) > KEEP_MS) made &= ~(1u << k);
     if (k == V_CAL) ui_month_shown();
     draw();
     if (k == V_HOME) ui_home_ask();
@@ -416,8 +435,8 @@ void ui_views_reset(void)
     }
     listed = false;
     avail = 0;
-    if (built >= 0 && OWN(built) && body) lv_obj_clean(body);
-    built = -1;
+    for (int i = 0; i < VIEWS && layer; i++) lv_obj_clean(bodies[i]);
+    made = 0;
     ui_home_reset();
     ui_month_reset();
     ui_weather_reset();
@@ -513,11 +532,15 @@ void ui_views_init(lv_obj_t *parent)
     lv_obj_align(tr, LV_ALIGN_TOP_RIGHT, -P(48), P(36));
     clock_lbl = label(tr, font_light(46), TEXT, "");
     date_lbl = label(tr, font_text(26), DIM, "");
-    body = box(layer);
-    lv_obj_set_size(body, BODY_W, BODY_H);
-    lv_obj_set_pos(body, BODY_X, BODY_Y);
+    for (int i = 0; i < VIEWS; i++) {
+        bodies[i] = box(layer);
+        lv_obj_set_size(bodies[i], BODY_W, BODY_H);
+        lv_obj_set_pos(bodies[i], BODY_X, BODY_Y);
+        lv_obj_add_flag(bodies[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    body = bodies[0];
     dots = row(layer, 12);
     lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -P(20));
     cur = -1;
-    built = -1;
+    made = 0;
 }

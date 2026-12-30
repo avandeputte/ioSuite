@@ -654,12 +654,14 @@ static void ask(span_t *s)
 void ui_month_shown(void)
 {
     if (!ready()) return;
+    /* its weeks are there as they were left, these very ones: nothing of them is made again */
+    bool there = grid && !mon_y && today == today_no();
     today = today_no();
     mon_y = 0;
     picked = today;
-    ui_month_turned();
+    if (!there) ui_month_turned();
     span_t *s = span();
-    if (s->j && time(NULL) - s->at > 20) ask(s);
+    if (!s->j || time(NULL) - s->at > 20) ask(s);
 }
 
 /* something was added to the calendar: the weeks are asked for again */
