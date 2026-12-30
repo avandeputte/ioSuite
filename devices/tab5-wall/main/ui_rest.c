@@ -106,6 +106,7 @@ void ui_rest_tick(void)
     set_dark(night_wanted());
     set_frame(frame_wanted());
     if (!framed && !dark) return;
+    if (framed) kit_set_text(f_caption, ui_wall_caption());   /* of the photo that is up now: they change within a minute */
     time_t now = time(NULL);
     struct tm t;
     localtime_r(&now, &t);

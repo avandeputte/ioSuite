@@ -295,20 +295,26 @@ static void send(const char *id, const char *action, char *body)
     strlcpy(j->action, action ? action : "", sizeof j->action);
     j->body = body;
     hold_until = home_ms() + 4000;
-    feed_run(call, j);
+    if (!feed_run(call, j)) {
+        free(j->body);
+        free(j);
+    }
 }
 
 /* toggle | on | off; a switchable thing shows the other state at once, and the start page's answer after */
 void home_act(const char *id, const char *action)
 {
-    cJSON *it = home_item(id);
+    /* the id is a tile's or a control's own, and those are made again with what changed() draws anew */
+    char own[72];
+    strlcpy(own, id, sizeof own);
+    cJSON *it = home_item(own);
     cJSON *on = it ? cJSON_GetObjectItemCaseSensitive(it, "on") : NULL;
     if (!strcmp(action, "toggle") && cJSON_IsBool(on)) {
         cJSON_ReplaceItemInObjectCaseSensitive(it, "on", cJSON_CreateBool(!cJSON_IsTrue(on)));
         changed();
     }
     sound_beep(30);
-    send(id, action, NULL);
+    send(own, action, NULL);
 }
 
 /* a brightness, a temperature, open / close / stop: body is the JSON, and is freed */
@@ -876,8 +882,7 @@ void ui_home_fetch(void *arg)
 void ui_home_ask(void)
 {
     if (asking) return;
-    asking = true;
-    feed_run(ui_home_fetch, NULL);
+    asking = feed_run(ui_home_fetch, NULL);
 }
 
 /* what a display's choice answered (ui_home_choose.c): the page as it is now */

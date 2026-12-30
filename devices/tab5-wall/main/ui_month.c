@@ -187,6 +187,7 @@ static void frame(void)
     }
     span_t *s = span();
     if (s->start != g_start) {   /* other weeks than the ones it has: asked for at the next tick */
+        if (day_list) kit_close_panel();   /* a day left open: its rows are of the answer that goes */
         cJSON *old = s->j;
         memset(s, 0, sizeof *s);
         s->start = g_start;
@@ -645,9 +646,8 @@ static void fetch(void *arg)
 static void ask(span_t *s)
 {
     if (s->asking || !s->start || !S.token[0]) return;
-    s->asking = true;
     s->tried_ms = esp_timer_get_time() / 1000;
-    feed_run(fetch, s);
+    s->asking = feed_run(fetch, s);
 }
 
 /* the view comes on: the weeks from this one again, with today in full */
@@ -690,6 +690,7 @@ void ui_month_tick(bool showing)
 
 void ui_month_reset(void)
 {
+    if (day_list) kit_close_panel();   /* its rows are of an answer that goes */
     for (int i = 0; M && i < 2; i++) {
         cJSON *old = SPAN[i].j;
         bool asking = SPAN[i].asking;

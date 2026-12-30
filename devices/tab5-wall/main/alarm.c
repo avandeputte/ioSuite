@@ -127,12 +127,13 @@ void sound_beep(int ms)
 
 /* ------------------------------------------------------------------ ringing */
 
-static void ring(const char *what)
+/* timer: what rings is a timer (a minute more instead of snoozing); the ringing screen asks as it is made */
+static void ring(const char *what, bool timer)
 {
     strlcpy(ring_what, what && what[0] ? what : "Alarm", sizeof ring_what);
     ringing = true;
     held = false;
-    ring_timer_now = false;
+    ring_timer_now = timer;
     ring_id = 0;
     ring_follows = false;
     ring_started = now_ms();
@@ -218,10 +219,8 @@ static void ring_timer(const char *label, long id)
     char what[40];
     if (label && label[0]) snprintf(what, sizeof what, "%s timer", label);
     else strlcpy(what, "Timer done", sizeof what);
-    ring_timer_now = true;   /* before the ringing screen is made: it asks */
     strlcpy(ring_label, label ? label : "", sizeof ring_label);
-    ring(what);
-    ring_timer_now = true;
+    ring(what, true);
     ring_id = id;
     ring_follows = id != 0;
 }
@@ -288,8 +287,9 @@ static void timers_sync(void *arg)
         if (ringing && id == ring_id && at <= ms + 1500) rings_still = ended = true;   /* the one that rings: the two clocks are that close */
         if (ended) {   /* it rings here once, unless that was before this display looked */
             if (was_rung(id)) continue;
+            if (ringing) continue;   /* one at a time: at a later look, when what rings now is stopped */
             set_rung(id, true);
-            if ((synced || at > ms - 90000) && !ringing) {
+            if (synced || at > ms - 90000) {
                 ring_timer(name, id);
                 rings_still = true;
             }
@@ -344,13 +344,32 @@ static void timer_job(void *arg)
         api_resp_t r = api_request("POST", "/api/timers", body, 4096, NULL);
         cJSON *a = r.status == 200 ? cJSON_Parse(r.body) : NULL;
         const cJSON *id = cJSON_GetObjectItemCaseSensitive(a, "id");
+        long got = cJSON_IsNumber(id) ? (long)id->valuedouble : 0;
         api_free(&r);
+        if (a) cJSON_Delete(a);
+        bool here = false;
+        int more = 0;
         ui_lock();
-        for (int i = 0; i < TIMERS && cJSON_IsNumber(id); i++) {
-            if (TIMER[i].on && !TIMER[i].id && TIMER[i].put_ms == j->put_ms) TIMER[i].id = (long)id->valuedouble;
+        for (int i = 0; i < TIMERS && got; i++) {
+            wall_timer_t *t = &TIMER[i];
+            if (!t->on || t->id || t->made_ms != j->put_ms) continue;
+            t->id = got;
+            more = t->more_s;
+            t->more_s = 0;
+            here = true;
         }
         ui_unlock();
-        if (a) cJSON_Delete(a);
+        /* what was done to it here before the start page had named it: stopped (or it rang), or given more time */
+        if (got && !here) {
+            snprintf(path, sizeof path, "/api/timers/%ld", got);
+            r = api_request("DELETE", path, NULL, 4096, NULL);
+            api_free(&r);
+        } else if (more) {
+            snprintf(path, sizeof path, "/api/timers/%ld/more", got);
+            snprintf(body, sizeof body, "{\"seconds\":%d}", more);
+            r = api_request("POST", path, body, 4096, NULL);
+            api_free(&r);
+        }
     } else if (j->kind == T_GONE) {
         snprintf(path, sizeof path, "/api/timers/%ld", j->id);
         api_resp_t r = api_request("DELETE", path, NULL, 4096, NULL);
@@ -371,7 +390,7 @@ static void timer_send(int kind, long id, int seconds, const char *label, int64_
     if (!j) return;
     *j = (timer_job_t){.kind = kind, .id = id, .seconds = seconds, .put_ms = put_ms};
     strlcpy(j->label, label ? label : "", sizeof j->label);
-    feed_run(timer_job, j);
+    if (!feed_run(timer_job, j)) free(j);
 }
 
 int timer_add(int seconds, const char *label)
@@ -379,6 +398,7 @@ int timer_add(int seconds, const char *label)
     for (int i = 0; i < TIMERS; i++) {
         if (TIMER[i].on) continue;
         TIMER[i] = (wall_timer_t){.on = true, .total_s = seconds, .put_ms = now_ms()};
+        TIMER[i].made_ms = TIMER[i].put_ms;
         TIMER[i].ends_ms = TIMER[i].put_ms + (int64_t)seconds * 1000;
         strlcpy(TIMER[i].label, label ? label : "", sizeof TIMER[i].label);
         timer_send(T_NEW, 0, seconds, TIMER[i].label, TIMER[i].put_ms);
@@ -401,6 +421,7 @@ void timer_more(int i, int seconds)
     TIMER[i].total_s += seconds;
     TIMER[i].put_ms = now_ms();
     if (TIMER[i].id) timer_send(T_MORE, TIMER[i].id, seconds, NULL, 0);
+    else TIMER[i].more_s += seconds;   /* the start page has not named it yet: told when it has (timer_job) */
 }
 
 bool timer_any(void)
@@ -655,24 +676,24 @@ void alarm_tick(void)
     int64_t ms = now_ms();
     for (int i = 0; i < TIMERS; i++) {
         if (TIMER[i].on && ms >= TIMER[i].ends_ms) {
+            if (ringing) continue;   /* one at a time: it rings when what rings now is stopped */
             TIMER[i].on = false;
             if (TIMER[i].id) set_rung(TIMER[i].id, true);
-            if (!ringing) ring_timer(TIMER[i].label, TIMER[i].id);
+            ring_timer(TIMER[i].label, TIMER[i].id);
         }
     }
     /* the family's timers: every few seconds while one of them runs or rings, now and then otherwise */
     bool theirs = ringing && ring_follows;
     for (int i = 0; i < TIMERS; i++) theirs |= TIMER[i].on && TIMER[i].id;
     if (S.token[0] && net_state() == NET_UP && !sync_asked && ms - sync_at >= (theirs ? 3000 : 10000)) {
-        sync_asked = true;
-        feed_run(timers_sync, NULL);
+        sync_asked = feed_run(timers_sync, NULL);
     }
     if (ringing && ms - ring_started > RING_MAX_S * 1000LL) unring();
     if (held && ms - held_at > 45000) held = false;   /* whatever listened did not say it was through */
     if (snooze_until && ms >= snooze_until && !ringing) {
         char what[32];
         strlcpy(what, ring_what, sizeof what);
-        ring(what);
+        ring(what, false);
         ring_id = snooze_id;   /* Stop then dismisses it on every screen */
         snooze_id = 0;
     }
@@ -697,7 +718,7 @@ void alarm_tick(void)
                 settings_save_days();
             }
         }
-        ring(a->label[0] ? a->label : "Alarm");
+        ring(a->label[0] ? a->label : "Alarm", false);
         break;
     }
 }

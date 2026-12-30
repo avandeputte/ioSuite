@@ -128,7 +128,7 @@ static void save_call(void *arg)
 static void save(void)
 {
     char *body = cJSON_PrintUnformatted(choice);
-    if (body) feed_run(save_call, body);
+    if (body && !feed_run(save_call, body)) cJSON_free(body);
 }
 
 /* ------------------------------------------------------------------ parts */
@@ -421,7 +421,7 @@ static void on_tap_word(lv_event_t *e)
     if (!j) return;
     strlcpy(j->id, p->id, sizeof j->id);
     j->on = p->tap;
-    feed_run(tap_call, j);
+    if (!feed_run(tap_call, j)) free(j);
 }
 
 static void room_call(void *arg)

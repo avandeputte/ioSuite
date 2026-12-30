@@ -250,6 +250,8 @@ void feed_init(void);
 void feed_start(void);
 /** Ask again now (after a change made here, or a tap on Refresh). */
 void feed_refresh(void);
+/** Ask again now, and show a photo of the answer at once (other photos were chosen for this display). */
+void feed_refresh_photos(void);
 /** The next photo now (a tap on the background). */
 void feed_next_photo(void);
 /** The photo on screen, or NULL. */
@@ -258,7 +260,7 @@ const wall_photo_t *feed_current_photo(void);
 bool feed_photo_is_favorite(void);
 void feed_set_photo_favorite(bool on);
 /** Run fn(arg) on the feed's task (an HTTP call that should not hold up the screen). */
-void feed_run(void (*fn)(void *), void *arg);
+bool feed_run(void (*fn)(void *), void *arg);   /* false: its queue is full and fn will not run (what was set or allocated for it is the caller's to undo) */
 /** An event as the start page gives it (the feed's, /api/wall/days'), read into `e`. */
 struct cJSON;
 void feed_event(const struct cJSON *o, wall_event_t *e);
@@ -431,6 +433,8 @@ typedef struct {
     long id;               /* the start page's; 0: this display's alone, or not taken there yet */
     char by[16];           /* who started it, when it was someone elsewhere */
     int64_t put_ms;        /* esp_timer time it was started or changed here */
+    int64_t made_ms;       /* esp_timer time it was started here: what the start page's answer to that is known by */
+    int more_s;            /* seconds added here before the start page had named it */
 } wall_timer_t;
 
 extern wall_timer_t TIMER[TIMERS];

@@ -234,7 +234,10 @@ static void on_add_go(lv_event_t *e)
     j->day = add_day;
     j->minutes = add_minutes;
     lv_label_set_text(add_status, "Adding…");
-    feed_run(add_call, j);
+    if (!feed_run(add_call, j)) {
+        free(j);
+        lv_label_set_text(add_status, "Busy just now. Try again.");
+    }
 }
 
 static void draw_add_options(void);

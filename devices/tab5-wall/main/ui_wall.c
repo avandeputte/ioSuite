@@ -220,7 +220,7 @@ static void toggle_favorite(void)
     if (!lv_obj_has_flag(bar, LV_OBJ_FLAG_HIDDEN)) {
         lv_obj_set_style_text_color(lv_obj_get_child(fav_btn, 0), j->on ? lv_color_hex(0xff6b81) : TEXT, 0);
     }
-    feed_run(fav_call, j);
+    if (!feed_run(fav_call, j)) free(j);
 }
 
 static void on_bar(lv_event_t *e)
@@ -496,7 +496,7 @@ static void on_task(lv_event_t *e)
     task_job_t *j = calloc(1, sizeof *j);
     if (!j) return;
     strlcpy(j->id, t->id, sizeof j->id);
-    feed_run(task_call, j);
+    if (!feed_run(task_call, j)) free(j);
     sound_beep(40);
     ui_wall_feed_changed();
 }
@@ -588,7 +588,7 @@ static void on_ha(lv_event_t *e)
         ui_wall_feed_changed();
     }
     sound_beep(30);
-    feed_run(ha_call, j);
+    if (!feed_run(ha_call, j)) free(j);
 }
 
 static void draw_ha(void)

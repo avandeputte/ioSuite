@@ -98,7 +98,7 @@ static void call(void *arg)
     if (col) show();
     ui_unlock();
     api_free(&r);
-    if (body && j) feed_refresh();   /* the photos of the new choice */
+    if (body && j) feed_refresh_photos();   /* the photos of the new choice, and one of them now */
 }
 
 static void save(void)
@@ -109,8 +109,8 @@ static void save(void)
     char *body = cJSON_PrintUnformatted(b);
     cJSON_Delete(b);
     if (!body) return;
-    saving++;
-    feed_run(call, body);
+    if (feed_run(call, body)) saving++;
+    else cJSON_free(body);
 }
 
 static void on_kind(lv_event_t *e)

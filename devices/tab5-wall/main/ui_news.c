@@ -457,9 +457,8 @@ void ui_news_tick(bool showing)
     int64_t now = esp_timer_get_time() / 1000;
     if (tried_ms && now - tried_ms < 10000) return;
     if (NEWS && time(NULL) - got_at < FRESH_S) return;
-    asking = true;
     tried_ms = now ? now : 1;
-    feed_run(fetch, NULL);
+    asking = feed_run(fetch, NULL);
 }
 
 /* on the feed's task, now and then: does the person follow any feed? Without one there is no such view. */

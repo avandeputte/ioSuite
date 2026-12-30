@@ -138,7 +138,7 @@ static bool open_all(void)
     ready = true;
     ESP_LOGI(TAG_WALL, "voice: listening for %s, %d samples at a time", name, chunk);
 out:
-    if (was) {
+    if (was && VOICE_ON == 2) {   /* switched off meanwhile (voice_set): that stands */
         VOICE_ON = ready ? 1 : 0;
         settings_save_voice();
     }

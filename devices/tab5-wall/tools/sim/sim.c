@@ -426,11 +426,12 @@ static void center(lv_obj_t *o, int *x, int *y)
     *y = (a.y1 + a.y2) / 2;
 }
 
-/* the label that says this, in a panel before the screen under it; nth: the one after that many others */
+/* the label that says this, on the ringing screen, in a panel, then on the screen under it; nth: the one after that
+ * many others */
 static lv_obj_t *find_text(const char *text, int nth)
 {
-    lv_obj_t *tops[2] = {kit_panel_open() ? kit_panel_layer() : lv_layer_top(), lv_screen_active()};
-    for (int t = 0; t < 2; t++) {
+    lv_obj_t *tops[3] = {lv_layer_sys(), kit_panel_open() ? kit_panel_layer() : lv_layer_top(), lv_screen_active()};
+    for (int t = 0; t < 3; t++) {
         lv_obj_t *l;
         for (int i = 0;; i++) {
             int skip = i;
@@ -653,6 +654,20 @@ int main(int argc, char **argv)
     kit_close_panel();
     timer_cancel(0);
     run(1200);
+    /* two timers end one after the other: the first rings with a minute more to give it, not an alarm's snooze; the
+       second waits and rings when the first is stopped */
+    timer_add(2, "Eggs");
+    timer_add(3, "Pasta");
+    run(4500);
+    shot("timer-rings");
+    if (!alarm_ringing() || !find_text("Eggs timer", 0)) printf("!!! the timer that ended does not ring\n");
+    if (!find_text("+1 min", 0) || find_text("Snooze 9 min", 0)) printf("!!! a ringing timer is not offered a minute more\n");
+    alarm_stop();
+    run(1500);
+    if (!alarm_ringing() || !find_text("Pasta timer", 0)) printf("!!! the timer that ended meanwhile does not ring after it\n");
+    alarm_stop();
+    run(1500);
+    if (alarm_ringing() || timer_any()) printf("!!! a timer is left after both rang\n");
     /* by voice: what was heard after "Jarvis", and what the display did of it (the clock stands at a Monday morning) */
     {
         static const struct { const char *heard, *said; } SAID[] = {

@@ -18,6 +18,7 @@
 
 wall_feed_t *FEED;
 static TaskHandle_t feed_task, photo_task;
+static volatile bool photos_now;   /* other photos were chosen: one of the next answer is shown at once */
 static QueueHandle_t jobs;
 
 /* ------------------------------------------------------------------ JSON */
@@ -339,7 +340,8 @@ static void fetch_once(void)
             if (FEED->tasks[j].done && !strcmp(FEED->tasks[j].id, f->tasks[i].id)) f->tasks[i].done = true;
         }
     }
-    bool photos_changed = FEED->nphotos != f->nphotos || strcmp(FEED->bg, f->bg);
+    bool photos_changed = FEED->nphotos != f->nphotos || strcmp(FEED->bg, f->bg) || photos_now;
+    photos_now = false;
     /* into the feed the screens read, not in its place: the wall's rows point at its events, tasks and switches, and
      * the wall makes again only the rows of what changed (ui_wall_feed_changed) */
     memcpy(FEED, f, sizeof *FEED);
@@ -373,6 +375,12 @@ void feed_refresh(void)
     if (feed_task) {
         xTaskNotifyGive(feed_task);
     }
+}
+
+void feed_refresh_photos(void)
+{
+    photos_now = true;
+    feed_refresh();
 }
 
 /* ------------------------------------------------------------------ the photos */
@@ -636,12 +644,14 @@ static void job_loop(void *arg)
     }
 }
 
-void feed_run(void (*fn)(void *), void *arg)
+bool feed_run(void (*fn)(void *), void *arg)
 {
     job_t j = {fn, arg};
     if (!jobs || xQueueSend(jobs, &j, 0) != pdTRUE) {
         ESP_LOGW(TAG_WALL, "busy: a tap was dropped");
+        return false;
     }
+    return true;
 }
 
 /* what the screens need from their first moment: a feed to read (empty), and the task that runs their calls */
