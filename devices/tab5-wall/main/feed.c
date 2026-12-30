@@ -445,32 +445,16 @@ static bool photo_setup(void)
     return true;
 }
 
-/* one photo: fetched, decoded into the frame not on screen, handed to the wall */
-static bool show_photo(const wall_photo_t *p)
+static size_t in_len;        /* the JPEG of the photo shown, kept: the photo frame has it shaded its own way */
+static bool for_frame;       /* how the photo shown is shaded */
+static volatile bool reframe;
+
+/* the JPEG that is in, decoded into the frame not on screen and handed to the wall: fading in, or there at once */
+static bool put_photo(const wall_photo_t *p, bool now)
 {
-    char path[96];
-    snprintf(path, sizeof path, "/api/wall/photo/%s.jpg?w=%d&h=%d", p->id, WALL_W, WALL_H);
-    api_resp_t r = api_request("GET", path, NULL, 3 * 1024 * 1024, NULL);
-    if (r.status != 200 || r.len < 100) {
-        ESP_LOGW(TAG_WALL, "photo %s: %d %s", p->id, r.status, r.why);
-        api_free(&r);
-        return false;
-    }
-    if (r.len > in_size) {
-        if (in_buf) free(in_buf);
-        jpeg_decode_memory_alloc_cfg_t ic = {.buffer_direction = JPEG_DEC_ALLOC_INPUT_BUFFER};
-        in_buf = jpeg_alloc_decoder_mem(r.len + 4096, &ic, &in_size);
-        if (!in_buf) {
-            in_size = 0;
-            api_free(&r);
-            return false;
-        }
-    }
-    memcpy(in_buf, r.body, r.len);
-    size_t len = r.len;
-    api_free(&r);
+    size_t len = in_len;
     jpeg_decode_picture_info_t info;
-    if (jpeg_decoder_get_info(in_buf, len, &info) != ESP_OK || info.width > WALL_W || info.height > WALL_H || !info.width || !info.height) {
+    if (!len || jpeg_decoder_get_info(in_buf, len, &info) != ESP_OK || info.width > WALL_W || info.height > WALL_H || !info.width || !info.height) {
         ESP_LOGW(TAG_WALL, "photo %s: not a JPEG of the screen's size", p->id);
         return false;
     }
@@ -495,7 +479,8 @@ static bool show_photo(const wall_photo_t *p)
         .data_size = w * info.height * 2,
         .data = frame[next],
     };
-    wall_shade_photo(&dsc[next]);  /* here, on this task: the screen's does not wait for it */
+    bool framed = ui_rest_framed();
+    wall_shade_photo(&dsc[next], framed);  /* here, on this task: the screen's does not wait for it */
     /* what that wrote is in the processor's cache for a while; out to the memory now, so that nothing of it is left
      * to land on the next photo the JPEG engine puts into this frame behind the cache's back */
     esp_cache_msync(frame[next], frame_size, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
@@ -504,12 +489,61 @@ static bool show_photo(const wall_photo_t *p)
     else if (p->ago > 1) snprintf(cap, sizeof cap, "%d years ago today", p->ago);
     else if (p->year > 0) snprintf(cap, sizeof cap, "%d", p->year);
     ui_lock();
-    ui_wall_photo(&dsc[next], cap);
+    ui_wall_photo(&dsc[next], cap, now);
     shown_photo = *p;
     has_shown = true;
+    for_frame = framed;
     ui_unlock();
     cur = next;
     return true;
+}
+
+/* one photo: fetched and shown */
+static bool show_photo(const wall_photo_t *p)
+{
+    char path[96];
+    snprintf(path, sizeof path, "/api/wall/photo/%s.jpg?w=%d&h=%d", p->id, WALL_W, WALL_H);
+    api_resp_t r = api_request("GET", path, NULL, 3 * 1024 * 1024, NULL);
+    if (r.status != 200 || r.len < 100) {
+        ESP_LOGW(TAG_WALL, "photo %s: %d %s", p->id, r.status, r.why);
+        api_free(&r);
+        return false;
+    }
+    /* from here the JPEG that is in is no longer the shown photo's */
+    in_len = 0;
+    if (r.len > in_size) {
+        if (in_buf) free(in_buf);
+        jpeg_decode_memory_alloc_cfg_t ic = {.buffer_direction = JPEG_DEC_ALLOC_INPUT_BUFFER};
+        in_buf = jpeg_alloc_decoder_mem(r.len + 4096, &ic, &in_size);
+        if (!in_buf) {
+            in_size = 0;
+            api_free(&r);
+            return false;
+        }
+    }
+    memcpy(in_buf, r.body, r.len);
+    in_len = r.len;
+    api_free(&r);
+    if (put_photo(p, false)) return true;
+    in_len = 0;
+    return false;
+}
+
+/* The photo frame began or ended: the photo shown, decoded again and shaded for where it is now. Into the frame it
+ * fades, for nobody is at the screen; out of it it is there at once, for somebody is. */
+static void photo_reframe(void)
+{
+    reframe = false;
+    bool framed = ui_rest_framed();
+    if (!has_shown || !in_len || framed == for_frame) return;
+    wall_photo_t p = shown_photo;
+    put_photo(&p, !framed);
+}
+
+void feed_photo_reframe(void)
+{
+    reframe = true;
+    if (photo_task) xTaskNotifyGive(photo_task);
 }
 
 static void photo_loop(void *arg)
@@ -517,6 +551,11 @@ static void photo_loop(void *arg)
     int wait_s = 2;
     for (;;) {
         uint32_t asked = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_s * 1000));
+        if (reframe) {
+            /* not a call for the next photo: the one shown, again, and the wait for the next one from here */
+            photo_reframe();
+            continue;
+        }
         if (!asked && bench_running()) continue;   /* while the screen is measured, a photo comes when it asks for one */
         wall_photo_t pick[3];
         int npick = 0;
@@ -529,7 +568,7 @@ static void photo_loop(void *arg)
                 pick[npick++] = FEED->photos[(shown + 1 + k) % FEED->nphotos];
             }
         } else if (has_shown) {
-            ui_wall_photo(NULL, "");
+            ui_wall_photo(NULL, "", true);
             has_shown = false;
         }
         ui_unlock();

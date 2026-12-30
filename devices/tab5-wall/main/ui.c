@@ -186,6 +186,8 @@ void ui_apply_brightness(void)
     bright_shown = want;
 }
 
+bool ui_night(void) { return night_now() && esp_timer_get_time() > woken_until; }
+
 bool ui_screen_dark(void)
 {
     return bright_shown == 0;
@@ -245,6 +247,7 @@ static void tick(lv_timer_t *t)
 {
     alarm_tick();
     ui_wall_tick();
+    ui_rest_tick();
     static int n;
     if (++n % 10 == 0) {
         ui_apply_brightness();
@@ -257,6 +260,7 @@ static void on_any_press(lv_event_t *e)
 {
     bool was_dark = ui_screen_dark();
     ui_wake();
+    if (ui_rest_touched()) was_dark = true;   /* a photo frame, the night's clock: the touch brings the wall back, no more */
     if (was_dark) {
         lv_indev_t *in = lv_indev_active();
         if (in) lv_indev_wait_release(in);

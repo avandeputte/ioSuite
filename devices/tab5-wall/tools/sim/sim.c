@@ -141,6 +141,8 @@ void settings_reset(void) {}
 uint8_t VOICE_ON = 1;
 bool VOICE_STOPPED;
 void settings_save_voice(void) { sim_saves++; }
+uint8_t FRAME_MIN = 10, NIGHT_WALL;
+void settings_save_rest(void) { sim_saves++; }
 void voice_start(void) {}
 bool voice_built(void) { return true; }
 void voice_set(bool on) { VOICE_ON = on; }
@@ -326,7 +328,13 @@ static void step(void)
     now_ms += 5;
 }
 
-static void run(int ms) { for (int i = 0; i < ms / 5; i++) step(); }
+static void run(int ms)
+{
+    for (int i = 0; i < ms / 5; i++) {
+        step();
+        if (reframe) photo_reframe();   /* the photos' task, here */
+    }
+}
 
 static void tap(int x, int y)
 {
@@ -812,6 +820,39 @@ int main(int argc, char **argv)
     }
     report("a swipe back to the wall");
     shot("wall-again");
+    /* the wall at rest: left alone a minute it is a photo frame, and the touch that ends that is not a tap on the
+       wall; in the night's hours it is a large clock */
+    FRAME_MIN = 1;
+    int alerts = FEED->nalerts;
+    FEED->nalerts = 0;   /* while the house has something to say the wall stays */
+    run(62000);
+    shot("frame");
+    if (!ui_rest_framed()) printf("!!! the wall left alone is no photo frame\n");
+    if (!for_frame) printf("!!! the photo frame's photo is shaded as the wall's\n");
+    if (find_text("Week", 0)) printf("!!! the wall's own parts show in the photo frame\n");
+    tap(P(190), P(297));   /* where Week is */
+    run(400);
+    if (ui_rest_framed() || !find_text("TOMORROW", 0)) printf("!!! a touch on the photo frame does not just bring the wall back\n");
+    if (for_frame) printf("!!! back from the photo frame, the photo is not shaded for the wall\n");
+    shot("wall-after-frame");
+    FRAME_MIN = 0;
+    FEED->nalerts = alerts;
+    S.night_from = 9;
+    S.night_to = 11;
+    run(32000);
+    shot("night");
+    lv_obj_t *face = NULL;
+    for (int m = 0; m < 10 && !face; m++) {
+        char at[8];
+        snprintf(at, sizeof at, "10:0%d", m);
+        face = find_text(at, 0);
+    }
+    if (!face || !lv_obj_is_visible(face)) printf("!!! no clock at night\n");
+    tap(WALL_W / 2, WALL_H / 2);
+    run(400);
+    if (face && lv_obj_is_visible(face)) printf("!!! a touch does not end the night's clock\n");
+    S.night_from = S.night_to = 0;
+    run(1200);
     reset();
     drag(WALL_W * 3 / 4, WALL_H / 2, WALL_W / 4, WALL_H / 2, 200);
     run(1500);
@@ -856,7 +897,7 @@ int main(int argc, char **argv)
     run(1500);
     shot("edge-two-photos");
     ui_lock();
-    ui_wall_photo(NULL, "");
+    ui_wall_photo(NULL, "", true);
     has_shown = false;
     ui_unlock();
     run(300);
@@ -876,7 +917,7 @@ int main(int argc, char **argv)
     run(600);
     shot("edge-back-from-view");
     strcpy(FEED->bg, "black");
-    ui_wall_photo(NULL, "");
+    ui_wall_photo(NULL, "", true);
     ui_wall_feed_changed();
     run(300);
     shot("edge-black");

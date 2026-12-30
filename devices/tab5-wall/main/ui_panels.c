@@ -746,6 +746,30 @@ static lv_obj_t *setting(lv_obj_t *c, const char *name)
     return r;
 }
 
+/* the row's first part is its name */
+static void light_row(lv_event_t *e)
+{
+    lv_obj_t *on = lv_event_get_target(e), *row = lv_obj_get_parent(on);
+    for (uint32_t i = 1; i < lv_obj_get_child_count(row); i++) {
+        lv_obj_t *c = lv_obj_get_child(row, i);
+        lv_obj_set_style_bg_color(c, c == on ? ACCENT : lv_color_hex(0x2a2c31), 0);
+    }
+}
+
+static void on_night_wall(lv_event_t *e)
+{
+    NIGHT_WALL = (uint8_t)(intptr_t)lv_event_get_user_data(e);
+    settings_save_rest();
+    light_row(e);
+}
+
+static void on_frame_after(lv_event_t *e)
+{
+    FRAME_MIN = (uint8_t)(intptr_t)lv_event_get_user_data(e);
+    settings_save_rest();
+    light_row(e);
+}
+
 static lv_obj_t *slider(lv_obj_t *r, uint8_t *v, int min)
 {
     lv_obj_t *s = lv_slider_create(r);
@@ -811,7 +835,20 @@ void ui_show_settings(void)
 
     r = setting(c, "Brightness at night");
     slider(r, &S.night_bright, 0);
-    line(c, 22, DIM, "At night the screen dims (all the way down: off) and a touch lights it for half a minute.");
+    line(c, 22, DIM, "At night the screen dims (all the way down: off) and shows a large clock, or the wall as it is. A touch lights the wall for half a minute.");
+
+    r = setting(c, "At night");
+    chip(r, "A large clock", on_night_wall, (void *)0, !NIGHT_WALL);
+    chip(r, "The wall", on_night_wall, (void *)1, NIGHT_WALL);
+
+    r = setting(c, "Photo frame");
+    static const int AFTER[] = {0, 5, 10, 20, 30, 60};
+    for (size_t i = 0; i < sizeof AFTER / sizeof AFTER[0]; i++) {
+        if (AFTER[i]) snprintf(t, sizeof t, "%d min", AFTER[i]);
+        else strlcpy(t, "Off", sizeof t);
+        chip(r, t, on_frame_after, (void *)(intptr_t)AFTER[i], FRAME_MIN == AFTER[i]);
+    }
+    line(c, 22, DIM, "The wall left alone this long shows the photo by itself, with a small clock; a touch brings the wall back.");
 
     r = setting(c, "Volume");
     slider(r, &S.volume, 0);

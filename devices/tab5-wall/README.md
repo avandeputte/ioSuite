@@ -59,8 +59,12 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
 - **The time** comes from the network: the time server the router's DHCP names, the internet's, the router itself,
   and the start page's feed until one of them answers. So after a power cut the clock is right, and alarms ring,
   as soon as the Wi-Fi and the start page are back, with or without the internet. The board keeps no time while it has no power.
-- **Night:** dims from 22:00 to 06:00 by default (or turns the screen off); a touch lights it for 30 seconds.
-  Hours and brightness are in Settings on the device.
+- **Night:** dims from 22:00 to 06:00 by default (or turns the screen off) and shows the clock of a dark room: the
+  hour and the minute as large as the screen, with the next alarm under them. A touch brings the wall back, lit,
+  for 30 seconds. Hours, brightness, and the wall instead of the clock are in Settings on the device.
+- **A photo frame:** left alone for ten minutes (Settings: another time, or never) the wall with a photo on it
+  shows the photo by itself, with a small clock, the weather and the year it was taken. A touch brings the wall
+  back. Not while a timer runs or the house has something to say.
 - **On its battery** (Tab5): how full it is, beside the date, while the battery is in use (with a charge mark
   while USB power fills it). Settings › Power shows the readings as they are. The Waveshare board has nothing that
   measures its battery.
@@ -128,6 +132,7 @@ never updates itself; `WALL_VERSION=1.2 idf.py build` gives it a version.
 | `main/ui_month.c` | the calendar by the week and the month (`/api/wall/days`), drawn as one part |
 | `main/ui_weather.c` | the weather in full (`/api/weather`): the hours and the days each drawn as one part |
 | `main/ui_news.c` | the headlines (`/api/news/items`) and an article opened; the list drawn as one part |
+| `main/ui_rest.c` | the wall at rest: the photo frame and the night's clock |
 | `main/ui_home.c`, `ui_home_thing.c`, `ui_home_choose.c` | the house's view (`/api/ha/display`): its tiles, one thing whole, and what the display shows chosen |
 | `main/home_icons.c` | the tiles' icons (Material Icons, Apache 2.0: `main/fonts/MaterialIcons-LICENSE.txt`), made by `tools/make_home_icons.py` |
 | `main/ui.c`, `ui_wall.c`, `ui_setup.c`, `ui_panels.c` | the screens (LVGL), laid out for 1280 × 720; `P()` brings each size to the board's screen |

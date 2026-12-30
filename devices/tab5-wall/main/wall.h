@@ -83,6 +83,10 @@ extern uint32_t ALARM_DAY[ALARMS];
 void settings_save_days(void);
 extern bool VOICE_STOPPED;
 void settings_save_voice(void);
+/** The wall at rest (ui_rest.c): after so many minutes left alone it is a photo frame (0: never), and at night the
+ *  wall stays, dimmed, instead of the large clock. Kept beside the rest, as the views are. */
+extern uint8_t FRAME_MIN, NIGHT_WALL;
+void settings_save_rest(void);
 
 /* ------------------------------------------------------------------ net.c */
 
@@ -277,10 +281,22 @@ void ui_show_wall(void);
 void ui_wall_feed_changed(void); /* FEED has other things in it: the parts of the wall that show them are drawn again */
 /** A photo just decoded, before the wall has it: darkened where the wall's text is, as much as it is bright there.
  *  Plain work on its pixels, for the photos' task and not the screen's. */
-void wall_shade_photo(lv_image_dsc_t *img);
-void ui_wall_photo(const lv_image_dsc_t *img, const char *caption); /* a new photo to fade in; NULL: none */
+void wall_shade_photo(lv_image_dsc_t *img, bool framed); /* framed: for the photo frame, dark only under its clock */
+void ui_wall_photo(const lv_image_dsc_t *img, const char *caption, bool now); /* a new photo to fade in, or there at once; NULL: none */
+void feed_photo_reframe(void); /* the photo frame began or ended: the photo shown again, shaded for that */
 void ui_wall_tick(void);         /* every second: the clock, timers */
 void ui_wall_viewing(bool on);   /* a view is over the wall: its own parts go, the photo darkens */
+
+/* the wall at rest: a photo frame when left alone, a large clock at night (ui_rest.c) */
+void ui_rest_init(lv_obj_t *scr);
+void ui_rest_tick(void);
+bool ui_rest_touched(void);      /* a finger comes down; true: it only brought the wall back */
+bool ui_rest_framed(void);
+void ui_wall_framed(bool on);    /* the wall's own parts go, the photo stays as it is */
+bool ui_wall_photo_covers(void); /* a photo fills the wall */
+const char *ui_wall_caption(void); /* what the photo on it is of */
+bool ui_wall_showing(void);      /* the wall's screen is the one on, not the set-up's */
+bool ui_night(void);             /* the night's hours, and no touch in the last half minute */
 
 /* the views a swipe away from the wall (ui_views.c) */
 #define VIEWS 6
