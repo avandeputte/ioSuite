@@ -152,6 +152,7 @@ int net_scan(net_ap_t *out, int max) { return 0; }
 void net_init(void) {}
 void net_connect(const char *ssid, const char *pass) {}
 bool clock_is_set(void) { return true; }
+bool clock_from_network(void) { return true; }
 void clock_set_zone(const char *posix) {}
 
 /* ota.c */
