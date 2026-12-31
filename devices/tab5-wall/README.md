@@ -59,9 +59,10 @@ Firmware that puts the start page's wall (`#/wall`) on its own screen, on USB po
 - **The time** comes from the network: the time server the router's DHCP names, the internet's, the router itself,
   and the start page's feed until one of them answers. So after a power cut the clock is right, and alarms ring,
   as soon as the Wi-Fi and the start page are back, with or without the internet. The board keeps no time while it has no power.
-- **Night:** dims from 22:00 to 06:00 by default (or turns the screen off) and shows the clock of a dark room: the
-  hour and the minute as large as the screen, with the next alarm under them. A touch brings the wall back, lit,
-  for 30 seconds. Hours, brightness, and the wall instead of the clock are in Settings on the device.
+- **Night:** from 22:00 to 06:00 by default the screen is off. A touch lights it for 30 seconds, at the night's
+  brightness, and shows the clock of a dark room: the hour and the minute as large as the screen, with every alarm
+  that is on under them. A touch on that clock brings the wall. An alarm or a timer that rings lights the screen
+  as by day. The hours, the brightness, and the wall at once instead of the clock are in Settings on the device.
 - **A photo frame:** left alone for ten minutes (Settings: another time, or never) the wall with a photo on it
   shows the photo by itself, with a small clock, the weather and the year it was taken. A touch brings the wall
   back. Not while a timer runs or the house has something to say.

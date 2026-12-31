@@ -56,7 +56,7 @@ typedef struct {
     bool clock24;
     bool flip;             /* landscape the other way round (the USB-C port on the other side) */
     uint8_t night_from, night_to;  /* hours; the same: no night */
-    uint8_t day_bright, night_bright; /* percent; night 0: the screen goes off */
+    uint8_t day_bright, night_bright; /* percent; the night's is that of the half minute after a touch */
     uint8_t volume;        /* percent */
     bool auto_update;
     uint16_t snooze_min;
@@ -83,8 +83,8 @@ extern uint32_t ALARM_DAY[ALARMS];
 void settings_save_days(void);
 extern bool VOICE_STOPPED;
 void settings_save_voice(void);
-/** The wall at rest (ui_rest.c): after so many minutes left alone it is a photo frame (0: never), and at night the
- *  wall stays, dimmed, instead of the large clock. Kept beside the rest, as the views are. */
+/** The wall at rest (ui_rest.c): after so many minutes left alone it is a photo frame (0: never), and a touch at
+ *  night lights the wall instead of the large clock. Kept beside the rest, as the views are. */
 extern uint8_t FRAME_MIN, NIGHT_WALL;
 void settings_save_rest(void);
 
@@ -291,17 +291,17 @@ void feed_photo_reframe(void); /* the photo frame began or ended: the photo show
 void ui_wall_tick(void);         /* every second: the clock, timers */
 void ui_wall_viewing(bool on);   /* a view is over the wall: its own parts go, the photo darkens */
 
-/* the wall at rest: a photo frame when left alone, a large clock at night (ui_rest.c) */
+/* the wall at rest: a photo frame when left alone, a large clock for a touch at night (ui_rest.c) */
 void ui_rest_init(lv_obj_t *scr);
 void ui_rest_tick(void);
-bool ui_rest_touched(void);      /* a finger comes down; true: it only brought the wall back */
+bool ui_rest_touched(bool was_dark); /* a finger comes down, on a screen that was off or not; true: the touch was for the wall at rest alone */
 bool ui_rest_framed(void);
 void ui_rest_try(int what);      /* for the measuring: 1 the photo frame now, 2 the night's clock, 0 neither */
 void ui_wall_framed(bool on);    /* the wall's own parts go, the photo stays as it is */
 bool ui_wall_photo_covers(void); /* a photo fills the wall */
 const char *ui_wall_caption(void); /* what the photo on it is of */
 bool ui_wall_showing(void);      /* the wall's screen is the one on, not the set-up's */
-bool ui_night(void);             /* the night's hours, and no touch in the last half minute */
+bool ui_night(void);             /* the night's hours */
 
 /* the views a swipe away from the wall (ui_views.c) */
 #define VIEWS 6
@@ -348,8 +348,9 @@ void ui_open_add_on(int ahead);  /* an event, for the day that many days from to
 void ui_open_timers(void);
 void ui_open_alarms(void);
 void ui_ringing(bool on, const char *what);
-void ui_wake(void);              /* a touch: full brightness for a while at night */
+void ui_wake(void);              /* a touch, a word of "Jarvis": at night the screen is lit for half a minute */
 void ui_apply_brightness(void);
+void ui_try_brightness(int percent); /* one being set in Settings: the screen shows it for two seconds */
 void ui_apply_rotation(void);
 bool ui_screen_dark(void);      /* the night has turned the backlight off */
 
@@ -460,8 +461,11 @@ int alarm_add(int hour, int minute, int days, int in_days, const char *label);
 /** What was heard after "Jarvis", when it is about a timer or an alarm (words.c): done here, and `said` is the
  *  answer to show. False: the words are about something else, and Home Assistant's answer stands. Holding the UI lock. */
 bool alarm_by_voice(const char *heard, char *said, size_t n);
-/** The next alarm that is on: its time, or 0. */
+/** The next alarm that is on: its time, or 0. A ring that was snoozed counts. */
 time_t alarm_next(void);
+/** When alarm i rings next (0: it is off, or not within a week), and when a ring that was snoozed comes back (0: none). */
+time_t alarm_next_of(int i);
+time_t alarm_snoozed(void);
 void sound_beep(int ms);
 /** Plays sound (16-bit, mono, at rate) on the speaker and returns when it is through; a ring stops it. */
 void sound_pcm(const int16_t *mono, size_t n, int rate);

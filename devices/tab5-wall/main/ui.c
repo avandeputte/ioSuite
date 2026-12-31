@@ -156,7 +156,12 @@ void fmt_event_when(char *out, size_t n, const wall_event_t *e)
 
 /* ------------------------------------------------------------------ brightness, the night, the turn */
 
-static int64_t woken_until;  /* a touch at night: full brightness till then (µs) */
+/* In the night's hours the screen is off. A touch lights it for half a minute, at the night's brightness, and does
+ * nothing else; what it lights is the night's large clock or the wall (ui_rest.c). An alarm or a timer that rings
+ * lights the screen as by day, and so does what "Jarvis" has to say, at the night's brightness. */
+static int64_t woken_until;  /* at night: the screen is lit till then (µs) */
+static int64_t tried_until;  /* a brightness is being set in Settings: the screen shows it till then */
+static int tried;
 
 static bool night_now(void)
 {
@@ -172,23 +177,27 @@ static int bright_shown = -1;
 
 void ui_apply_brightness(void)
 {
+    int64_t now = esp_timer_get_time();
     int want = S.day_bright;
-    if (night_now() && esp_timer_get_time() > woken_until && !alarm_ringing()) {
-        want = S.night_bright;
-    }
+    if (night_now() && !alarm_ringing()) want = now > woken_until ? 0 : S.night_bright;
+    if (now < tried_until) want = tried;
     if (want < 0) want = 0;
     if (want > 100) want = 100;
     if (want == bright_shown) return;
     if (want == 0) {
         bsp_display_backlight_off();
+        ESP_LOGI(TAG_WALL, "night: the screen is off");
     } else {
-        if (bright_shown == 0) bsp_display_backlight_on();
+        if (bright_shown == 0) {
+            bsp_display_backlight_on();
+            ESP_LOGI(TAG_WALL, "night: the screen is lit at %d%%%s", want, alarm_ringing() ? " (it rings)" : "");
+        }
         bsp_display_brightness_set(want);
     }
     bright_shown = want;
 }
 
-bool ui_night(void) { return night_now() && esp_timer_get_time() > woken_until; }
+bool ui_night(void) { return night_now(); }
 
 bool ui_screen_dark(void)
 {
@@ -198,6 +207,13 @@ bool ui_screen_dark(void)
 void ui_wake(void)
 {
     woken_until = esp_timer_get_time() + 30LL * 1000000;
+    ui_apply_brightness();
+}
+
+void ui_try_brightness(int percent)
+{
+    tried = percent;
+    tried_until = esp_timer_get_time() + 2LL * 1000000;
     ui_apply_brightness();
 }
 
@@ -249,20 +265,20 @@ static void tick(lv_timer_t *t)
 {
     alarm_tick();
     ui_wall_tick();
+    ui_apply_brightness();   /* the night begins and ends, its half minute of light is over */
     ui_rest_tick();
     static int n;
     if (++n % 10 == 0) {
-        ui_apply_brightness();
         power_tick();
     }
 }
 
-/* any touch: the night's dim screen lights up; the first touch on a dark screen does nothing else */
+/* any touch: at night the screen lights up; the first touch on a dark screen does nothing else */
 static void on_any_press(lv_event_t *e)
 {
     bool was_dark = ui_screen_dark();
     ui_wake();
-    if (ui_rest_touched()) was_dark = true;   /* a photo frame, the night's clock: the touch brings the wall back, no more */
+    if (ui_rest_touched(was_dark)) was_dark = true;   /* a photo frame, the night's clock: the touch brings the wall back, no more */
     if (was_dark) {
         lv_indev_t *in = lv_indev_active();
         if (in) lv_indev_wait_release(in);

@@ -659,10 +659,7 @@ static void on_slider(lv_event_t *e)
         settings_save();
         if (v == &S.volume) sound_beep(150);
     }
-    if (v == &S.day_bright || v == &S.night_bright) {
-        /* a preview while it moves */
-        ui_wake();
-    }
+    if (v == &S.day_bright || v == &S.night_bright) ui_try_brightness(*v);   /* the screen shows it while it moves */
 }
 
 static void on_hour(lv_event_t *e)
@@ -837,10 +834,10 @@ void ui_show_settings(void)
     kit_label(r, font_text(22), DIM, "the same: no night");
 
     r = setting(c, "Brightness at night");
-    slider(r, &S.night_bright, 0);
-    line(c, 22, DIM, "At night the screen dims (all the way down: off) and shows a large clock, or the wall as it is. A touch lights the wall for half a minute.");
+    slider(r, &S.night_bright, 1);
+    line(c, 22, DIM, "At night the screen is off. A touch lights it for half a minute, at the night's brightness, and shows a large clock or the wall.");
 
-    r = setting(c, "At night");
+    r = setting(c, "A touch shows");
     chip(r, "A large clock", on_night_wall, (void *)0, !NIGHT_WALL);
     chip(r, "The wall", on_night_wall, (void *)1, NIGHT_WALL);
 
