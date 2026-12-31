@@ -157,8 +157,9 @@ void fmt_event_when(char *out, size_t n, const wall_event_t *e)
 /* ------------------------------------------------------------------ brightness, the night, the turn */
 
 /* In the night's hours the screen is off. A touch lights it for half a minute, at the night's brightness, and does
- * nothing else; what it lights is the night's large clock or the wall (ui_rest.c). An alarm or a timer that rings
- * lights the screen as by day, and so does what "Jarvis" has to say, at the night's brightness. */
+ * nothing else; what it lights is the night's large clock or the wall (ui_rest.c). What "Jarvis" has to say lights
+ * it the same way. An alarm or a timer that rings lights it as by day, and the screens of the set-up stay lit as by
+ * day too: a code to scan is looked at for longer than half a minute, without a touch. */
 static int64_t woken_until;  /* at night: the screen is lit till then (µs) */
 static int64_t tried_until;  /* a brightness is being set in Settings: the screen shows it till then */
 static int tried;
@@ -179,7 +180,7 @@ void ui_apply_brightness(void)
 {
     int64_t now = esp_timer_get_time();
     int want = S.day_bright;
-    if (night_now() && !alarm_ringing()) want = now > woken_until ? 0 : S.night_bright;
+    if (night_now() && !alarm_ringing() && ui_wall_showing()) want = now > woken_until ? 0 : S.night_bright;
     if (now < tried_until) want = tried;
     if (want < 0) want = 0;
     if (want > 100) want = 100;

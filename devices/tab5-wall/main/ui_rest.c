@@ -4,7 +4,7 @@
  * Not while something counts down or the house has something to say, and only over a photo.
  *
  * At night the screen is off (ui.c), and what a touch lights for half a minute is the clock of a dark room: the hour
- * and the minute as large as the screen has room for, in a blue that is not bright, with the next alarm under them.
+ * and the minute as large as the screen has room for, in a blue that is not bright, with the alarms that are on under them.
  * A touch on that clock brings the wall, until the screen is off again. Settings has the wall at once instead. The
  * board has nothing that sees the room's light, so the night is the night's hours of Settings.
  *
@@ -124,8 +124,8 @@ static void say_time(void)
 static bool night_wanted(void)
 {
     if (tried) return tried == 2;
-    /* put up while the screen is off, so that the touch that lights it finds the clock there. Not over a view or a
-       panel that was left open: the touch lights those as they are. */
+    /* put up while the screen is off, so that the touch that lights it finds the clock there. Not over a panel
+       that was left open: the touch lights that as it is. */
     if (NIGHT_WALL || !ui_night()) clock_next = false;
     else if (ui_screen_dark()) clock_next = true;
     return clock_next && !alarm_ringing() && !kit_panel_open() && ui_wall_showing();
@@ -181,7 +181,7 @@ bool ui_rest_touched(bool was_dark)
     tried = 0;
     set_frame(false);
     if (dark && was_dark) return true;   /* the clock comes with the light, and stays until a touch on it */
-    clock_next = false;                  /* the wall, a view, a panel: the clock comes when the screen was off again */
+    clock_next = false;                  /* the wall or a panel is up: the clock comes when the screen was off again */
     set_dark(false);
     return was;
 }
