@@ -449,35 +449,43 @@ static bool alarm_on_day(const wall_alarm_t *a, int wday)
     return a->days == 0 || (a->days & (1 << wday));
 }
 
-time_t alarm_next(void)
+time_t alarm_next_of(int i)
 {
-    if (!clock_is_set()) return 0;
-    time_t now = time(NULL), best = 0;
+    if (i < 0 || i >= ALARMS || !S.alarms[i].on || !clock_is_set()) return 0;
+    const wall_alarm_t *a = &S.alarms[i];
+    time_t now = time(NULL);
     struct tm t;
     localtime_r(&now, &t);
-    for (int i = 0; i < ALARMS; i++) {
-        const wall_alarm_t *a = &S.alarms[i];
-        if (!a->on) continue;
-        for (int d = 0; d < 8; d++) {
-            struct tm c = t;
-            c.tm_mday += d;
-            c.tm_hour = a->hour;
-            c.tm_min = a->minute;
-            c.tm_sec = 0;
-            c.tm_isdst = -1;
-            time_t at = mktime(&c);
-            if (at <= now) continue;
-            struct tm w;
-            localtime_r(&at, &w);
-            if (!alarm_on_day(a, w.tm_wday)) continue;
-            if (a->days == 0 && ALARM_DAY[i] && (uint32_t)at < ALARM_DAY[i]) continue;   /* once, on a later day */
-            if (!best || at < best) best = at;
-            break;
-        }
+    for (int d = 0; d < 8; d++) {
+        struct tm c = t;
+        c.tm_mday += d;
+        c.tm_hour = a->hour;
+        c.tm_min = a->minute;
+        c.tm_sec = 0;
+        c.tm_isdst = -1;
+        time_t at = mktime(&c);
+        if (at <= now) continue;
+        struct tm w;
+        localtime_r(&at, &w);
+        if (!alarm_on_day(a, w.tm_wday)) continue;
+        if (a->days == 0 && ALARM_DAY[i] && (uint32_t)at < ALARM_DAY[i]) continue;   /* once, on a later day */
+        return at;
     }
-    if (snooze_until) {
-        time_t s = now + (time_t)((snooze_until - now_ms()) / 1000);
-        if (!best || s < best) best = s;
+    return 0;
+}
+
+time_t alarm_snoozed(void)
+{
+    if (!snooze_until || !clock_is_set()) return 0;
+    return time(NULL) + (time_t)((snooze_until - now_ms()) / 1000);
+}
+
+time_t alarm_next(void)
+{
+    time_t best = alarm_snoozed();
+    for (int i = 0; i < ALARMS; i++) {
+        time_t at = alarm_next_of(i);
+        if (at && (!best || at < best)) best = at;
     }
     return best;
 }

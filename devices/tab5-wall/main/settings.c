@@ -65,6 +65,7 @@ void settings_load(void)
         S.ssid[sizeof S.ssid - 1] = 0;
         S.server[sizeof S.server - 1] = 0;
         S.token[sizeof S.token - 1] = 0;
+        if (S.night_bright < 1) S.night_bright = 12;   /* it is that of a screen a touch has lit: there is no "off" to it */
     } else {
         ESP_LOGI(TAG_WALL, "no settings yet (or of another version): set up on the device");
     }

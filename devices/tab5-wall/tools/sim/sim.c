@@ -104,9 +104,10 @@ time_t time(time_t *t)
 
 bool bsp_display_lock(uint32_t t) { return true; }
 void bsp_display_unlock(void) {}
+static int backlight = -1;   /* what the firmware last set it to, in percent; 0: off */
 void bsp_display_backlight_on(void) {}
-void bsp_display_backlight_off(void) {}
-void bsp_display_brightness_set(int pct) {}
+void bsp_display_backlight_off(void) { backlight = 0; }
+void bsp_display_brightness_set(int pct) { backlight = pct; }
 void bsp_display_rotate(lv_display_t *d, lv_display_rotation_t r) {}
 lv_indev_t *bsp_display_get_input_dev(void) { return indev; }
 void *bsp_audio_codec_speaker_init(void) { return NULL; }
@@ -960,17 +961,70 @@ int main(int argc, char **argv)
     shot("wall-after-frame");
     FRAME_MIN = 0;
     FEED->nalerts = alerts;
+    /* The night's hours: the screen is off. A touch lights it at the night's brightness and shows the large clock,
+       and is not a tap on the wall; a touch on the clock brings the wall, and half a minute after the last touch
+       the screen is off again. */
     S.night_from = 9;
     S.night_to = 11;
+    /* two alarms on, 7:00 on weekdays and one for once: under the clock, the one that rings next first */
+    wall_alarm_t alarms_were[ALARMS];
+    memcpy(alarms_were, S.alarms, sizeof alarms_were);
+    memset(S.alarms, 0, sizeof S.alarms);
+    S.alarms[0] = (wall_alarm_t){.hour = 7, .minute = 0, .days = 0x3e, .on = true};
+    S.alarms[2] = (wall_alarm_t){.hour = 13, .minute = 30, .on = true};
     run(32000);
-    shot("night");
+    if (backlight != 0) printf("!!! at night the screen is not off (%d)\n", backlight);
     /* the wall's own clock says the same under it: the night's is the second of the two */
     char at[8] = "";
     for (int m = 0; m < 10 && !find_text(at, 0); m++) snprintf(at, sizeof at, "10:0%d", m);
-    if (!find_text(at, 1)) printf("!!! no clock at night\n");
-    tap(WALL_W / 2, WALL_H / 2);
+    tap(P(190), P(297));   /* where Week is */
     run(400);
-    if (find_text(at, 1)) printf("!!! a touch does not end the night's clock\n");
+    shot("night");
+    if (backlight != S.night_bright) printf("!!! a touch at night lights the screen at %d, not at the night's %d\n", backlight, S.night_bright);
+    if (!find_text(at, 1)) printf("!!! a touch at night shows no large clock\n");
+    if (!find_text("TODAY", 0)) printf("!!! the touch that lit the screen was a tap on the wall too\n");
+    lv_obj_t *first = find_text(LV_SYMBOL_BELL "  1:30 PM", 0), *second = find_text(LV_SYMBOL_BELL "  7:00 AM  weekdays", 0);
+    if (!first || !second) printf("!!! the night's clock does not say the alarms that are on\n");
+    else {
+        int x1, y1, x2, y2;
+        center(first, &x1, &y1);
+        center(second, &x2, &y2);
+        if (x1 >= x2) printf("!!! under the night's clock the alarm that rings next is not first\n");
+    }
+    /* all four on: they take a second row, and the clock makes room */
+    S.alarms[1] = (wall_alarm_t){.hour = 8, .minute = 30, .days = 0x41, .on = true};
+    S.alarms[3] = (wall_alarm_t){.hour = 12, .minute = 0, .days = 0x2a, .on = true};
+    run(1200);
+    shot("night-alarms");
+    if (!find_text(LV_SYMBOL_BELL "  12:00 PM  Mon Wed Fri", 0) || !find_text(LV_SYMBOL_BELL "  8:30 AM  weekends", 0)) printf("!!! four alarms on are not all under the night's clock\n");
+    S.alarms[1].on = S.alarms[3].on = false;
+    run(18000);
+    tap(P(190), P(297));
+    run(400);
+    shot("night-wall");
+    if (find_text(LV_SYMBOL_BELL "  1:30 PM", 0)) printf("!!! a touch on the night's clock does not bring the wall\n");
+    if (!find_text("TODAY", 0)) printf("!!! the touch that ended the night's clock was a tap on the wall too\n");
+    if (backlight != S.night_bright) printf("!!! the wall at night is lit at %d, not at the night's %d\n", backlight, S.night_bright);
+    run(20000);
+    if (backlight == 0) printf("!!! the screen went off less than half a minute after the last touch\n");
+    run(12000);
+    if (backlight != 0) printf("!!! half a minute after the last touch at night the screen is not off (%d)\n", backlight);
+    /* the wall instead of the clock: the touch lights the wall, and the next one is a tap on it */
+    NIGHT_WALL = 1;
+    run(1200);
+    tap(P(190), P(297));
+    run(400);
+    if (backlight != S.night_bright) printf("!!! with the wall chosen, a touch at night lights the screen at %d\n", backlight);
+    if (find_text(LV_SYMBOL_BELL "  1:30 PM", 0)) printf("!!! with the wall chosen, a touch at night shows the clock\n");
+    if (!find_text("TODAY", 0)) printf("!!! with the wall chosen, the touch that lit the screen was a tap on it too\n");
+    tap(P(190), P(297));
+    run(600);
+    if (find_text("TODAY", 0)) printf("!!! the wall lit at night does not take a tap\n");
+    tap(P(90), P(297));   /* and back to today, as the script goes on from there */
+    run(600);
+    if (!find_text("TODAY", 0)) printf("!!! the wall is not back on today\n");
+    NIGHT_WALL = 0;
+    memcpy(S.alarms, alarms_were, sizeof alarms_were);
     S.night_from = S.night_to = 0;
     run(1200);
     reset();
