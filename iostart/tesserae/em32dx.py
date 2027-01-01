@@ -10,7 +10,8 @@ replaced by an admin with an app password (PUT /api/tesserae/em32dx/<file>: api.
 Content-Length and no chunked answer, which a file answered whole has.
 
 The package goes first and the description after it: the description is what tells the panel there is something new,
-so it is only taken when the package it describes is the one kept here."""
+so it is only taken when the package it describes is the one kept here. From the page (Settings › Tesserae) the package
+is sent alone, and its description is written here from the package itself (publish)."""
 from __future__ import annotations
 
 import io
@@ -23,6 +24,7 @@ from iostart.tesserae import config
 PACKAGE, DESCRIPTION = "TessEM32dx.wgt", "sssp_config.xml"
 TYPES = {PACKAGE: "application/widget", DESCRIPTION: "application/xml"}
 WIDGET = "TessEM32dx"   # the package's id: the launcher fetches <widgetname>.wgt
+KIND = "samsung_em32dx"   # what Tesserae calls the panel among its screens
 
 
 class Refused(ValueError):
@@ -64,20 +66,34 @@ def file(name: str) -> Path | None:
     return folder() / name if name in TYPES and state()["published"] else None
 
 
+def _checked(raw: bytes) -> str:
+    """A package as the panel would take it; the text of its config.xml."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            names = set(z.namelist())
+            about = z.read("config.xml").decode("utf-8", errors="replace") if "config.xml" in names else None
+    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError):   # not a zip, or one that cannot be read
+        raise Refused("That is not a .wgt package") from None
+    if about is None:
+        raise Refused("That is not a Tizen app: it has no config.xml")
+    if not {"author-signature.xml", "signature1.xml"} <= names:
+        raise Refused("That package is not signed: the panel would refuse it")
+    return about
+
+
+def _put(name: str, raw: bytes) -> None:
+    folder().mkdir(parents=True, exist_ok=True)
+    new = folder() / (name + ".new")
+    new.write_bytes(raw)
+    new.replace(folder() / name)
+
+
 def keep(name: str, raw: bytes) -> dict:
     """Keep one of the two files, whole or not at all (written beside and then moved into place). Returns state()."""
     if name not in TYPES:
         raise Refused(f"Only {PACKAGE} and {DESCRIPTION} are kept here")
     if name == PACKAGE:
-        try:
-            with zipfile.ZipFile(io.BytesIO(raw)) as z:
-                names = set(z.namelist())
-        except zipfile.BadZipFile:
-            raise Refused("That is not a .wgt package") from None
-        if "config.xml" not in names:
-            raise Refused("That is not a Tizen app: it has no config.xml")
-        if not {"author-signature.xml", "signature1.xml"} <= names:
-            raise Refused("That package is not signed: the panel would refuse it")
+        _checked(raw)
     else:
         d = _described(raw.decode("utf-8", errors="replace"))
         if not d["version"] or d["size"] < 0 or d["widget"] != WIDGET:
@@ -85,8 +101,22 @@ def keep(name: str, raw: bytes) -> dict:
         package = folder() / PACKAGE
         if not package.is_file() or package.stat().st_size != d["size"]:
             raise Refused(f"Send {PACKAGE} first: the one kept here is not the {d['size']} bytes this file describes", 409)
-    folder().mkdir(parents=True, exist_ok=True)
-    new = folder() / (name + ".new")
-    new.write_bytes(raw)
-    new.replace(folder() / name)
+    _put(name, raw)
+    return state()
+
+
+def publish(raw: bytes) -> dict:
+    """Keep a package sent alone, and tell the panel of it: its description is written from the package's own
+    config.xml (the version) and its size, as the app's tools/package.sh writes it. Returns state()."""
+    about = _checked(raw)
+    version = re.search(r"<widget\b[^>]*?\sversion=\"([^\"]*)\"", about, re.S)
+    package = re.search(r"<tizen:application\b[^>]*?\spackage=\"([^\"]*)\"", about, re.S)
+    if not package or package.group(1) != WIDGET:
+        raise Refused(f"That package is another app: the panel's is {WIDGET}")
+    if not version or not re.fullmatch(r"\d+(\.\d+){1,2}", version.group(1)):
+        raise Refused("That package does not say its version (config.xml: version=\"1.2.3\")")
+    _put(PACKAGE, raw)   # the description still names the size of the one before: nothing is given out in between
+    _put(DESCRIPTION, ('<?xml version="1.0" encoding="UTF-8"?>\n<widget>\n'
+                       f"  <ver>{version.group(1)}</ver>\n  <size>{len(raw)}</size>\n  <widgetname>{WIDGET}</widgetname>\n"
+                       "  <webtype>tizen</webtype>\n</widget>\n").encode())
     return state()

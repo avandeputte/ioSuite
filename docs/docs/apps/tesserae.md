@@ -177,7 +177,12 @@ Type it as the **Custom app URL** in Samsung's E-Paper app, with the address of 
 Use that machine's own address with `http://`, not a name at a reverse proxy that sends everyone on to `https://`,
 and keep it: a panel given another address installs the app afresh and has to be registered in Tesserae again.
 
-An admin sends the two files the build makes, the package first, with an app password:
+Admins see it under **Settings › Tesserae**, in the box *A Samsung EM32DX panel*: the version kept here for the
+panel, the address to type on it, and for each such panel among Tesserae's screens the version it runs, its battery
+and when it was last heard from. **Put a new version here** takes the package the build makes (`TessEM32dx.wgt`);
+the panel installs it the next time it wakes, when its version is newer than the one it has.
+
+A script sends the two files the build makes instead, the package first, with an app password:
 
 ```bash
 curl -u alex:APP-PASSWORD -T dist/TessEM32dx.wgt   http://192.168.1.20/api/tesserae/em32dx/TessEM32dx.wgt
@@ -185,7 +190,8 @@ curl -u alex:APP-PASSWORD -T dist/sssp_config.xml  http://192.168.1.20/api/tesse
 ```
 
 The panel is only told of a version once both files are here and fit together, so it never fetches half an update.
-A package that is not signed is refused. `GET /api/tesserae/em32dx` says which version the panel finds. Anyone in
+A package that is not signed is refused. `GET /api/tesserae/em32dx` says which version the panel finds, and
+`POST /api/tesserae/em32dx/publish` takes the package alone, as the page sends it. Anyone in
 your network can fetch the two files without signing in, because the panel cannot sign in; the package only installs
 on the panel it was signed for. They are kept in the start page's data folder, so updating the suite keeps them.
 

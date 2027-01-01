@@ -14,14 +14,18 @@ Who may call each route is on the route.
     GET  /api/tesserae/widget/<key>/photo  one of ioPix's photos for a cell (?source, w, h); .../photo-sources: what to choose from
     ANY  /api/tesserae/t/<path>            Tesserae's own management API (its /api/mcp/<path>), for the suite's admins: the
                                   suite's sign-in, app passwords and roles in front of it, at the suite's address
-    GET  /api/tesserae/em32dx              the Samsung EM32DX's app as kept here for the panel (em32dx.py): its version
+    GET  /api/tesserae/em32dx              the Samsung EM32DX's app as kept here for the panel (em32dx.py): its version,
+                                  and the address the panel is given
     PUT  /api/tesserae/em32dx/<file>       a new one: TessEM32dx.wgt first, then its sssp_config.xml (the body is the file)
+    POST /api/tesserae/em32dx/publish      a new one from the package alone (the body is the .wgt): its description is
+                                  written here from it
     GET  /em32dx/install/<file>            the two files, for the panel's launcher, which cannot sign in
 """
 from __future__ import annotations
 
 import hmac
-from urllib.parse import urlsplit
+import json
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -59,13 +63,52 @@ def address() -> str | None:
 _screens = {"list": None}   # the screens as last asked, for the page's own repeated looks
 
 
+def _reading(device: str) -> dict:
+    """What a panel that runs on its battery last told Tesserae: {battery: its percent, seen: when it was last heard
+    from}, as Tesserae's own Batteries page has it. {} when there is nothing to read: a Tesserae without that page,
+    a panel that has not said, an admin password the suite does not know."""
+    try:
+        card = json.loads(client.page(f"/devices/battery/{quote(device, safe='')}/card.json?hours=1"))
+    except (client.Away, ValueError):
+        return {}
+    now = card.get("current") if isinstance(card, dict) else None
+    out = {}
+    if isinstance(now, dict):
+        if isinstance(now.get("pct"), (int, float)) and not isinstance(now.get("pct"), bool):
+            out["battery"] = max(0, min(100, int(now["pct"])))
+        if isinstance(now.get("received_at"), (int, float)) and not isinstance(now.get("received_at"), bool):
+            out["seen"] = int(now["received_at"])
+    return out
+
+
+def _screen(d: dict) -> dict:
+    """One of Tesserae's screens, as the page shows it. A Samsung EM32DX also says which version of its app it runs
+    and how its battery is, for the page to set beside the version kept here for it."""
+    out = {"id": d.get("id"), "name": d.get("name") or d.get("id"), "width": d.get("w"), "height": d.get("h"),
+           "kind": str(d.get("kind") or "")}
+    if out["kind"] == em32dx.KIND:
+        out["app"] = str(d.get("firmware_version") or "")
+        out.update(_reading(str(out["id"] or "")))
+    return out
+
+
+def panel_address() -> str | None:
+    """The address a Samsung EM32DX is given for its app ("Custom app URL"): this machine's in the network, over plain
+    HTTP, which is what its launcher was seen to fetch. None when the machine has none to give (a container without
+    INTERNAL_URL): the page then says where to look."""
+    at = suite.local_url(https=False)
+    if not at:
+        return None
+    return (at[:-3] if at.endswith(":80") else at) + em32dx.state()["path"]
+
+
 def _overview(screens: bool = True) -> dict:
     """`screens` false: the screens as last asked, without asking Tesserae again. Each call of its management API
     shows in Tesserae's own pages as an agent at work, so the page asks once and then only looks at the rest."""
     s = RUNNER.state()
     out = {"elsewhere": bool(client.elsewhere()), "address": address(), "own": bool(public.address()), "port": config.PORT_OF_TESSERAE, **s,
            "password": bool(keys.get(keys.PASSWORD)), "token": bool(keys.get(keys.TOKEN)), "screens": None, "signIn": "",
-           "weather": None if client.elsewhere() else weather.state()}
+           "weather": None if client.elsewhere() else weather.state(), "panel": {**em32dx.state(), "address": panel_address()}}
     if not client.elsewhere():
         new = program.latest()
         out["newest"] = new["version"] if new["version"] and program.newer(new["version"], s["version"]) else None
@@ -73,8 +116,7 @@ def _overview(screens: bool = True) -> dict:
     if s["stage"] in ("up", "elsewhere") and not s["error"]:
         if screens or _screens["list"] is None:
             try:
-                _screens["list"] = [{"id": d.get("id"), "name": d.get("name") or d.get("id"), "width": d.get("w"), "height": d.get("h")}
-                                    for d in (client.ask("GET", "/devices", timeout=6).get("devices") or [])]
+                _screens["list"] = [_screen(d) for d in (client.ask("GET", "/devices", timeout=6).get("devices") or [])]
             except client.Away as e:
                 _screens["list"] = None
                 out["error"] = str(e)
@@ -233,7 +275,7 @@ async def through_write(path: str, request: Request):
 
 @router.get("/em32dx", dependencies=[access.admin])
 def em32dx_state():
-    return em32dx.state()
+    return {**em32dx.state(), "address": panel_address()}
 
 
 @router.put("/em32dx/{name}", dependencies=[access.admin_write])
@@ -242,6 +284,17 @@ async def em32dx_keep(name: str, request: Request):
     raw = await request.body()
     try:
         return await run_in_threadpool(em32dx.keep, name, raw)
+    except em32dx.Refused as e:
+        raise HTTPException(e.status, str(e)) from None
+
+
+@router.post("/em32dx/publish", dependencies=[access.admin_write])
+async def em32dx_publish(request: Request):
+    """A new package from the page: the body is the .wgt, and the description that tells the panel of it is written
+    here from the package itself."""
+    raw = await request.body()
+    try:
+        return await run_in_threadpool(em32dx.publish, raw)
     except em32dx.Refused as e:
         raise HTTPException(e.status, str(e)) from None
 
