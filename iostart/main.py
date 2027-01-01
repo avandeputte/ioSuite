@@ -47,7 +47,10 @@ app = application.create(
     open_paths=("/bookmarks", "/bookmarks.webmanifest"), open_prefixes=("/api/wall/pair",
                                                                          # asked by Tesserae's widgets, which cannot sign
                                                                          # in: the key in the address is what lets them
-                                                                         "/api/tesserae/weather/", "/api/tesserae/widget/"),
+                                                                         "/api/tesserae/weather/", "/api/tesserae/widget/",
+                                                                         # the Samsung EM32DX's launcher fetches the
+                                                                         # panel's app there, and cannot sign in either
+                                                                         "/em32dx/install/"),
     related=False,
     routers=(api.router,           # the apps and the layout, the weather, the search, the tiles, the timers, the wall display
              haapi.router,         # /api/ha: the Home Assistant card
@@ -55,6 +58,7 @@ app = application.create(
              newsapi.router,       # /api/news: the feed reader (the Feeds page) and the headlines card
              inboxapi.router,      # /api/inbox: the suite's inbox by email (the Inbox page)
              tesseraeapi.router,   # /api/tesserae: the Tesserae the suite runs for the e-ink panels (Settings › Tesserae)
+             tesseraeapi.panel,    # /em32dx/install: the Samsung EM32DX's app, for the panel to fetch
              bookmarkext.router),  # /dav/ext: the ioStart Bookmarks browser extension (static/extension/)
     page=False)  # two pages (the start page and Bookmarks), served below
 
