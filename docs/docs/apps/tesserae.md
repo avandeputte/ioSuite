@@ -162,6 +162,33 @@ When Tesserae has a name of its own, such as `https://dash.example.com` at a rev
 Tesserae is told the name as its own Public URL, so the links it builds carry it and the forms of pages opened at
 that name are taken. Tesserae starts again by itself to take a new name. The panels can go on asking at port 8765.
 
+## A Samsung EM32DX panel
+
+Samsung's 32 inch colour e-paper sign, the EM32DX, shows Tesserae's dashboards with the
+[tesserae.em32dx](https://github.com/partridgeworks/tesserae.em32dx) app: a signed app that runs on the panel, built
+and signed on your own computer for your own panel. The panel fetches that app, and every later version of it, from
+one address, and the suite can be that address:
+
+```
+http://192.168.1.20/em32dx/install
+```
+
+Type it as the **Custom app URL** in Samsung's E-Paper app, with the address of the machine the start page runs on.
+Use that machine's own address with `http://`, not a name at a reverse proxy that sends everyone on to `https://`,
+and keep it: a panel given another address installs the app afresh and has to be registered in Tesserae again.
+
+An admin sends the two files the build makes, the package first, with an app password:
+
+```bash
+curl -u alex:APP-PASSWORD -T dist/TessEM32dx.wgt   http://192.168.1.20/api/tesserae/em32dx/TessEM32dx.wgt
+curl -u alex:APP-PASSWORD -T dist/sssp_config.xml  http://192.168.1.20/api/tesserae/em32dx/sssp_config.xml
+```
+
+The panel is only told of a version once both files are here and fit together, so it never fetches half an update.
+A package that is not signed is refused. `GET /api/tesserae/em32dx` says which version the panel finds. Anyone in
+your network can fetch the two files without signing in, because the panel cannot sign in; the package only installs
+on the panel it was signed for. They are kept in the start page's data folder, so updating the suite keeps them.
+
 ## A Tesserae that runs elsewhere
 
 If Tesserae already runs on another machine or in a container of its own, give its address under Settings › This app

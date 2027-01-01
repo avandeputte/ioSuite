@@ -109,7 +109,9 @@ this day, last night's sleep…).
   headlines, On this day), gives Tesserae's own weather widgets the start page's weather, and offers the family's
   shared calendars as its feeds. Admins see it under **Settings › Tesserae**; `/api/tesserae/t/…` passes Tesserae's
   management API on behind the suite's sign-in. An install that ran the earlier app ioTesserae carries its Tesserae
-  over once with `tools/tesserae_into_start.py`.
+  over once with `tools/tesserae_into_start.py`. A Samsung EM32DX panel fetches its app (the
+  [tesserae.em32dx](https://github.com/partridgeworks/tesserae.em32dx) client) from the suite at `/em32dx/install/`,
+  without a sign-in; an admin sends a new version with `PUT /api/tesserae/em32dx/<file>` (iostart/tesserae/em32dx.py).
 - **A dot by each app's name**: green when the app answers its `/api/status`, red when it does not. Bookmarks the
   server cannot reach get a red dot too. The server asks each app once a minute and pings each bookmark every five (HEAD, redirects not followed; never its own address or a link-local one).
 - **Three layouts** (Customize the page › Layout, per person or per device; the third is *My own grid*, below). *A card for each app*: each app with something to show

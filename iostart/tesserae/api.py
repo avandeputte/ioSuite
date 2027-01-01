@@ -14,24 +14,28 @@ Who may call each route is on the route.
     GET  /api/tesserae/widget/<key>/photo  one of ioPix's photos for a cell (?source, w, h); .../photo-sources: what to choose from
     ANY  /api/tesserae/t/<path>            Tesserae's own management API (its /api/mcp/<path>), for the suite's admins: the
                                   suite's sign-in, app passwords and roles in front of it, at the suite's address
+    GET  /api/tesserae/em32dx              the Samsung EM32DX's app as kept here for the panel (em32dx.py): its version
+    PUT  /api/tesserae/em32dx/<file>       a new one: TessEM32dx.wgt first, then its sssp_config.xml (the body is the file)
+    GET  /em32dx/install/<file>            the two files, for the panel's launcher, which cannot sign in
 """
 from __future__ import annotations
 
 import hmac
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from iosuite_shared import suite
 from iosuite_shared.http import json_body
 
 from iostart import access
-from iostart.tesserae import cards, client, config, feeds, keys, month, outlook, photos, program, public, weather
+from iostart.tesserae import cards, client, config, em32dx, feeds, keys, month, outlook, photos, program, public, weather
 from iostart.tesserae.runner import RUNNER
 
 router = APIRouter(prefix="/api/tesserae")
+panel = APIRouter(prefix="/em32dx/install")   # what the Samsung EM32DX's launcher fetches (em32dx.py)
 
 
 def who(request: Request) -> str | None:
@@ -223,3 +227,30 @@ async def through_read(path: str, request: Request):
 @router.api_route("/t/{path:path}", methods=["POST", "PUT", "PATCH", "DELETE"], dependencies=[access.admin_write])
 async def through_write(path: str, request: Request):
     return await _through(path, request)
+
+
+# ---------------------------------------------------------------- the Samsung EM32DX's app, kept here for the panel
+
+@router.get("/em32dx", dependencies=[access.admin])
+def em32dx_state():
+    return em32dx.state()
+
+
+@router.put("/em32dx/{name}", dependencies=[access.admin_write])
+async def em32dx_keep(name: str, request: Request):
+    """A new package, or the description that tells the panel of it: the body is the file itself."""
+    raw = await request.body()
+    try:
+        return await run_in_threadpool(em32dx.keep, name, raw)
+    except em32dx.Refused as e:
+        raise HTTPException(e.status, str(e)) from None
+
+
+@panel.api_route("/{name}", methods=["GET", "HEAD"], dependencies=[access.public], include_in_schema=False)
+def em32dx_file(name: str):
+    """One of the two files, whole: the launcher wants a Content-Length and no chunked answer. It asks at every
+    wake, so nothing may keep an older answer for it."""
+    f = em32dx.file(name)
+    if f is None:
+        raise HTTPException(404, "Not found")
+    return FileResponse(f, media_type=em32dx.TYPES[name], headers={"Cache-Control": "no-store"})

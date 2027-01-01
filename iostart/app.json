@@ -291,7 +291,8 @@
   "limits": {
     "json": 2,
     "import": 20,
-    "widget": 32
+    "widget": 32,
+    "panelapp": 16
   },
   "bodies": [
     {
@@ -305,6 +306,10 @@
     {
       "path": "/dav/*",
       "limit": "import"
+    },
+    {
+      "path": "/api/tesserae/em32dx/*",
+      "limit": "panelapp"
     },
     {
       "path": "/api/tesserae/t/*",
