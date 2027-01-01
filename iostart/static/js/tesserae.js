@@ -1,5 +1,6 @@
 /* Settings › Tesserae (admins): the Tesserae the suite runs for the e-ink panels (iostart/tesserae): how it is, where
-   its own pages are, its admin sign-in, its screens, its weather, and the suite's shared calendars as its feeds. */
+   its own pages are, its admin sign-in, its screens, the app a Samsung EM32DX fetches from the suite, its weather, and
+   the suite's shared calendars as its feeds. */
 import { addIcons, confirmDialog, fail, fill, icon, toast } from '../../api/auth/frame.js';
 import { h } from '../../api/auth/ui.js';
 import { api, S } from './core.js';
@@ -49,6 +50,7 @@ export async function setTesserae(el) {
         !at && o.stage === 'up' ? h('p', { class: 'muted small' }, `Its own pages are at this machine’s address in your network, port ${o.port}. When it has a name of its own (a reverse proxy’s), give it under Settings › This app.`) : null),
       ['up', 'elsewhere'].includes(o.stage) ? signInBox(o, again) : null,
       o.screens ? screensBox(o) : null,
+      o.panel ? panelBox(o, again) : null,
       o.weather ? weatherBox(o.weather) : null,
       !o.elsewhere && o.lines.length ? h('div', { class: 'box' }, h('h2', null, icon('list'), 'What it said last'), h('pre', { class: 'tslines' }, o.lines.join('\n'))) : null);
     const pre = state.querySelector('.tslines'); if (pre) pre.scrollTop = pre.scrollHeight;
@@ -91,6 +93,64 @@ function screensBox(o) {
     o.screens.length
       ? h('div', { class: 'tsrows' }, o.screens.map((d) => h('div', { class: 'r' }, h('span', { class: 'nm' }, d.name), h('span', { class: 'muted small' }, d.width && d.height ? `${d.width} × ${d.height}` : ''))))
       : h('p', { class: 'muted' }, 'None yet. A screen is added on Tesserae’s own pages (Devices), where it shows a code to type on the panel.'));
+}
+
+// the app of a Samsung EM32DX, kept by the suite for the panel to fetch (iostart/tesserae/em32dx.py)
+const SAMSUNG = 'samsung_em32dx';
+/** Whether version a ("0.1.8") is after b. */
+const newer = (a, b) => {
+  const x = String(a || '').split('.').map(Number), y = String(b || '').split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
+/** "just now", "5 minutes ago", "3 hours ago", "2 days ago", else the day. */
+const ago = (sec) => {
+  const s = Math.max(0, Date.now() / 1000 - sec), n = (v, w) => `${v} ${w}${v === 1 ? '' : 's'} ago`;
+  if (s < 90) return 'just now';
+  if (s < 3600) return n(Math.round(s / 60), 'minute');
+  if (s < 86400) return n(Math.round(s / 3600), 'hour');
+  if (s < 14 * 86400) return n(Math.round(s / 86400), 'day');
+  return `on ${new Date(sec * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+};
+const kb = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+function panelBox(o, again) {
+  const p = o.panel;
+  const panels = (o.screens || []).filter((d) => d.kind === SAMSUNG);
+  const at = p.address || (location.protocol === 'http:' ? location.origin + p.path : null);
+  /** What one panel is at, beside the version kept here for it. */
+  const told = (d) => {
+    if (!d.app) return h('span', { class: 'muted small' }, 'has not said which version it runs');
+    if (p.published && newer(p.version, d.app)) return h('span', { class: 'small' }, `runs ${d.app}: takes ${p.version} the next time it wakes`);
+    if (p.published && newer(d.app, p.version)) return h('span', { class: 'muted small' }, `runs ${d.app}, newer than the one kept here`);
+    return h('span', { class: p.published ? 'tsok small' : 'muted small' }, `runs ${d.app}`);
+  };
+  const pick = h('input', { type: 'file', accept: '.wgt', hidden: true, onchange: () => send(pick.files[0]) });
+  const btn = h('button', { class: 'pillbtn primary', onclick: () => pick.click() }, icon('upload', 's'), p.published ? 'Put a new version here' : 'Put its app here');
+  const send = async (file) => {
+    pick.value = '';
+    if (!file) return;
+    btn.disabled = true;
+    try {
+      const d = await api('api/tesserae/em32dx/publish', { method: 'POST', body: file, headers: { 'Content-Type': 'application/widget' } });
+      toast(!p.published || newer(d.version, p.version) ? `Version ${d.version} is here for the panel`
+        : `Version ${d.version} is here, and it is not newer than ${p.version}: a panel takes only a newer one`);
+      again();
+    } catch (e) { fail(e); btn.disabled = false; }
+  };
+  return h('div', { class: 'box' }, h('h2', null, icon('wall'), 'A Samsung EM32DX panel'),
+    h('p', { class: 'muted' }, 'Samsung’s colour e-paper sign shows Tesserae’s dashboards with an app of its own, which the panel fetches from the suite: whenever it wakes it looks here, and it takes a version newer than the one it has.'),
+    p.published
+      ? h('p', null, h('b', null, `Version ${p.version}`), ` is kept here for it (${kb(p.size)}, put here ${ago(p.at)}).`)
+      : h('p', { class: p.size ? 'warn' : 'muted' }, p.size ? 'The app kept here is not whole, so the panel is given nothing: put it here again.' : 'No app is kept here yet.'),
+    h('p', { class: 'small' }, 'On the panel, in Samsung’s E-Paper app, the Custom app URL is ',
+      at ? h('span', { class: 'tssecret' }, at) : ['this machine’s address in your network, then ', h('span', { class: 'tssecret' }, p.path)],
+      '. Changing that address on a panel that has the app makes it forget its screen in Tesserae.'),
+    panels.length ? h('div', { class: 'tsrows' }, panels.map((d) => h('div', { class: 'r' }, h('span', { class: 'nm' }, d.name), told(d),
+      d.battery === undefined ? null : h('span', { class: 'muted small' }, `battery ${d.battery} %`),
+      d.seen ? h('span', { class: 'muted small' }, `heard from ${ago(d.seen)}`) : null))) : null,
+    h('div', { class: 'tsbtns' }, btn, pick),
+    h('p', { class: 'muted small' }, 'The app is made and signed for this one panel on a computer that holds its Samsung certificate; what comes out is the file TessEM32dx.wgt, the one to choose here.'));
 }
 
 // the suite's weather in Tesserae's own weather widgets (iostart/tesserae/weather.py)
